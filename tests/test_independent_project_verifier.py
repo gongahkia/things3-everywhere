@@ -3,14 +3,15 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
+
+from applescript_test_support import requires_things_dictionary
 
 from independent_project_fixture import FIELDS, OBSERVED, REQUEST, VERIFIER, area_observed, run_verifier, synthetic_source
 
 
-@unittest.skipUnless(sys.platform == 'darwin', 'Requires AppleScript and Foundation')
+@requires_things_dictionary
 class IndependentProjectVerifierTests(unittest.TestCase):
     def reject(self, observed, key=None):
         result = run_verifier(observed=observed)
@@ -205,15 +206,17 @@ class IndependentProjectVerifierTests(unittest.TestCase):
                 self.assertEqual(result['verification_stage'], 'input')
                 self.assertNotIn('id', result)
 
+    def test_compiles_without_executing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(['/usr/bin/osacompile', '-o', str(Path(directory) / 'verifier.scpt'),
+                str(VERIFIER)], capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+
+class IndependentProjectVerifierSourceTests(unittest.TestCase):
     def test_synthetic_runner_cannot_send_things_events(self):
         source = synthetic_source()
         self.assertNotIn('tell application', source)
         self.assertNotIn('projects whose', source)
         for command in ('open location', 'activate', 'make new', 'delete ', 'set properties'):
             self.assertNotIn(command, source)
-
-    def test_compiles_without_executing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            result = subprocess.run(['/usr/bin/osacompile', '-o', str(Path(directory) / 'verifier.scpt'),
-                str(VERIFIER)], capture_output=True, timeout=20)
-        self.assertEqual(result.returncode, 0, result.stderr.decode())

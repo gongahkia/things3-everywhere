@@ -6,6 +6,8 @@ import sys
 import unittest
 from unittest.mock import Mock
 
+from applescript_test_support import app_free_handlers
+
 from things3_everywhere.adapter import ThingsAppleScriptAdapter
 from things3_everywhere.errors import BridgeError
 from things3_everywhere.handoff import Handoffs
@@ -195,7 +197,7 @@ class HandoffTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'darwin', 'AppleScript guard test requires macOS')
     def test_applescript_kind_guard_without_things(self):
         # execute the production guard with class identifiers, without an app clause.
-        helpers = SCRIPT.read_text().split('on taskRow(t)')[0]
+        helpers = app_free_handlers(SCRIPT.read_text(), 'jsonText', 'requireHandoffKind')
         cases = [
             ('ordinary', '«class tstk»', 1, 0),
             ('ordinary reported as selected', '«class tslt»', 1, 0),
@@ -471,7 +473,7 @@ end run
     @unittest.skipUnless(sys.platform == 'darwin', 'AppleScript date test requires macOS')
     def test_deadline_calendar_roundtrip_across_timezones_and_midnight(self):
         import os
-        helpers = SCRIPT.read_text().split('on taskRow(t)')[0]
+        helpers = app_free_handlers(SCRIPT.read_text(), 'jsonText', 'calendarDate', 'dateText')
         script = helpers + '''
 set d to my calendarDate("2032-02-29")
 set time of d to 0

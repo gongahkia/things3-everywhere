@@ -5,13 +5,15 @@ import subprocess
 import sys
 import unittest
 
+from applescript_test_support import app_free_handlers
+
 SCRIPT = Path('scripts/check_created_project_task.applescript')
 
 
 @unittest.skipUnless(sys.platform == 'darwin', 'AppleScript checks require macOS')
 class IndependentCreationIdentityTests(unittest.TestCase):
     def run_probes(self, probes):
-        helpers = SCRIPT.read_text().split('on run\n')[0]
+        helpers = app_free_handlers(SCRIPT.read_text(), 'requireIndependentIdentity', 'requireIndependentPlacement')
         script = helpers + '''
 on run
     set outcomes to {}
@@ -76,7 +78,8 @@ end run
         self.assertEqual(run.stdout.strip(), b'true, false')
 
     def helper_results(self, expression, setup=""):
-        helpers = SCRIPT.read_text().split('on run\n')[0]
+        helpers = app_free_handlers(SCRIPT.read_text(), 'exactText', 'containsExactTag',
+                                    'exactTagSet', 'independentDateText', 'exactDeadline')
         source = helpers + "\non run\n" + setup + "\n    set result to " + expression + """
     set encoded to current application's NSJSONSerialization's dataWithJSONObject:result options:0 |error|:(missing value)
     return (current application's NSString's alloc()'s initWithData:encoded encoding:4) as text
@@ -169,7 +172,7 @@ end run
             self.assertEqual(json.loads(run.stdout)['error_number'], 7200)
 
     def test_area_identity_and_placement_require_both_supported_class_and_direct_membership(self):
-        helpers = SCRIPT.read_text().split('on run\n')[0]
+        helpers = app_free_handlers(SCRIPT.read_text(), 'requireIndependentIdentity', 'requireIndependentAreaPlacement')
         probes = []
         for kind in ('«class tstk»', '«class tslt»'):
             probes.append('{' + kind + ', "synthetic-task", false, "synthetic-area", missing value, 1, 0}')
@@ -205,10 +208,8 @@ end run
 
     def test_production_area_relationship_filter_excludes_inherited_and_lookup_is_unique(self):
         production = Path('src/things3_everywhere/things.applescript').read_text()
-        helpers = production.split('on taskRow(t)')[0]
-        start = production.index('on requireCreationMatch(')
-        helper = production[start:production.index('end requireCreationMatch', start)+len('end requireCreationMatch')]
-        source = helpers + helper + """
+        helpers = app_free_handlers(production, 'jsonText', 'directAreaMatch', 'requireCreationMatch')
+        source = helpers + """
 on run
     set lookupResults to {}
     repeat with countValue in {0, 1, 2}

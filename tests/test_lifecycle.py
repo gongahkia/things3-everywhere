@@ -6,6 +6,8 @@ import sys
 import unittest
 from unittest.mock import Mock
 
+from applescript_test_support import app_free_handlers
+
 from things3_everywhere.adapter import ThingsAppleScriptAdapter
 from things3_everywhere.errors import BridgeError
 from things3_everywhere.service import ThingsService
@@ -306,7 +308,7 @@ class LifecycleTests(unittest.TestCase):
 class NativeLifecycleDates(unittest.TestCase):
     def test_local_midnights_span_dst_and_calendar_transitions(self):
         source = Path('src/things3_everywhere/workspace.applescript').read_text()
-        helpers = source.split('on taskReferences')[0]
+        helpers = app_free_handlers(source, 'jsonText', 'localBoundary', 'dateTimeText')
         script = helpers + '''
 on run
     set cal to current application's NSCalendar's calendarWithIdentifier:(current application's NSCalendarIdentifierGregorian)

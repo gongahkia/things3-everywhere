@@ -6,6 +6,8 @@ import sys
 import unittest
 from unittest.mock import Mock
 
+from applescript_test_support import app_free_handlers
+
 from things3_everywhere.adapter import ThingsAppleScriptAdapter
 from things3_everywhere.errors import BridgeError
 from things3_everywhere.service import ThingsService
@@ -241,8 +243,8 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn('properties of', source)
         for command in ('make new', 'delete ', 'show ', 'schedule ', 'do shell script', '_private_'):
             self.assertNotIn(command, source)
-        # compile against the app dictionary separately in the authorized live checks.
-        helpers = source.split('on builtinList')[0]
+        # Execute only the guards called by this synthetic probe.
+        helpers = app_free_handlers(source, 'requireBuiltinNames', 'taskCandidate')
         synthetic = helpers + '''
 on run
     my requireBuiltinNames({"Inbox", "Today", "Anytime", "Upcoming", "Someday", "Logbook"})

@@ -6,7 +6,7 @@ jobs:
   verify:
     strategy:
       matrix:
-        # native AppleScript verification runs locally with the installed Things dictionary.
+        # macOS-only helper and dictionary controls are discovered and skipped on Linux.
         os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     env:
@@ -18,7 +18,7 @@ jobs:
           python-version: '3.11.16'
       - run: python -m pip install uv==0.9.21
       - run: uv sync --frozen --python 3.11.16
-      - run: .venv/bin/python -m unittest discover -s tests -v
+      - run: .venv/bin/python scripts/test_offline.py -v
       - run: |
           for checker in mcp workspace capabilities projections batch sorting lifecycle scheduling scheduled_creation batch_creation project_creation area_creation ui tag_creation tag_usage; do
             .venv/bin/python "scripts/check_${checker}.py" --fake || exit 1

@@ -3,7 +3,8 @@ import json
 from pathlib import Path
 import subprocess
 import unittest
-import sys
+
+from applescript_test_support import requires_things_dictionary
 
 from things3_everywhere.errors import BridgeError
 from things3_everywhere.workspace import checked_rows, WorkspaceReads
@@ -17,7 +18,7 @@ INDEPENDENT={'tag_id':'existing-tag','fields':FIELDS}
 TAG={'id':'existing-tag','name':FIELDS['title']}
 
 
-@unittest.skipUnless(sys.platform == 'darwin', 'Native AppleScript requires macOS and the Things dictionary')
+@requires_things_dictionary
 class NativeTagTests(unittest.TestCase):
     def test_title_validation_before_any_creation(self):
         for title in ('', ' ', ' a', 'a ', 'a,b', 'a\nb','a\rb','a\x00b','a\x85b','a\u2028b','x'*81):
@@ -99,7 +100,7 @@ class NativeTagTests(unittest.TestCase):
                 self.assertFalse(r['ok']);self.assertEqual(r['error_number'],code)
 
 
-@unittest.skipUnless(sys.platform == 'darwin', 'Native AppleScript requires macOS and the Things dictionary')
+@requires_things_dictionary
 class IndependentTagTests(unittest.TestCase):
     def test_independent_native_identity_and_exact_name(self):
         r=native_tag(INDEPENDENT,tags=[TAG],independent=True)

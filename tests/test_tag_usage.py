@@ -7,6 +7,8 @@ import unittest
 import sys
 from unittest.mock import Mock, patch
 
+from applescript_test_support import requires_things_dictionary
+
 from things3_everywhere.adapter import ThingsAppleScriptAdapter
 from things3_everywhere.errors import BridgeError
 from things3_everywhere.service import ThingsService
@@ -466,7 +468,7 @@ class TagUsageTests(unittest.TestCase):
         self.assertEqual(self.reads._cursors, {})
 
 
-@unittest.skipUnless(sys.platform == 'darwin', 'Native AppleScript requires macOS and the Things dictionary')
+@requires_things_dictionary
 class NativeUsageTests(unittest.TestCase):
     def test_usage_resolves_typed_identity_and_complete_collision_evidence_without_writing(self):
         result = native_tag({'operation': 'inspect_tag_usage', 'id': 'existing-tag'}, tags=[{'name': 'Exact 雪'}])

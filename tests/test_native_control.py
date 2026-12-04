@@ -4,17 +4,18 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
+
+from applescript_test_support import requires_things_dictionary
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROL = ROOT / 'scripts/native_project_control.applescript'
 BRIDGE = ROOT / 'src/things3_everywhere/things.applescript'
 
 
-@unittest.skipUnless(sys.platform == 'darwin' and Path('/Applications/Things3.app').exists()
-                     and shutil.which('clang'), 'Needs macOS, clang and the installed Things dictionary')
+@requires_things_dictionary
+@unittest.skipUnless(shutil.which("clang"), "Apple Event capture requires clang")
 class NativeControlEvents(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -125,7 +126,7 @@ end tell
         self.assertNotIn('core/crel', event)
 
 
-@unittest.skipUnless(sys.platform == 'darwin', 'AppleScript gates need macOS')
+@requires_things_dictionary
 class NativeControlGates(unittest.TestCase):
     def invoke(self, request):
         result = subprocess.run(['/usr/bin/osascript', str(CONTROL)], input=json.dumps(request).encode(),

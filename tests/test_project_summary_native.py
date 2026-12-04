@@ -1,10 +1,11 @@
-import sys
 import unittest
+
+from applescript_test_support import requires_things_dictionary
 
 from project_summary_native_fixture import native_summary, native_active_membership
 
 
-@unittest.skipUnless(sys.platform == 'darwin', 'AppleScript helper tests require macOS')
+@requires_things_dictionary
 class NativeProjectSummaryTests(unittest.TestCase):
     def test_projected_active_ids_preserve_exact_unique_identity_guards(self):
         for ids, expected in (([], 'missing'), (['task-a'], 'verified'), (['task-a', 'task-a'], '7112'),

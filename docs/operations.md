@@ -136,12 +136,15 @@ lose snapshots; approvals and baseline state do not transfer to a new session.
 
 ## Verification
 
+The [target architecture](architecture.md) records the planned boundaries for
+remote deployment. The current runtime remains local.
+
 Current CLI connection observations, the source-drift experiment and exact pending
 desktop/restart steps are recorded in [Tranche 10](tranche-10-report.md).
 Do not treat a successful standalone stdio checker as a Codex restart test.
 
 ```sh
-THINGS_ALLOW_WRITES=false .venv/bin/python -m unittest discover -s tests -v
+THINGS_ALLOW_WRITES=false .venv/bin/python scripts/test_offline.py -v
 THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_mcp.py --fake
 .venv/bin/python -m compileall -q src tests scripts
 .venv/bin/python scripts/check_docs.py
@@ -163,10 +166,14 @@ the live checker does. Neither sends Telegram requests. Guarded Logbook lookup
 is separately read-only verified as recorded in the tranche report.
 
 GitHub Actions runs portable Ubuntu tests with Python 3.11.16 and frozen uv
-installation. Native AppleScript tests and all production/script compilation
-require local macOS and the installed Things dictionary, even with mocked events. No personal Automation
-permissions or secrets are required. A workflow committed locally has not thereby
-run on GitHub; external execution requires the user's later push.
+installation. The offline test launcher resolves imports from the checkout and
+accepts unittest discovery options such as `-k NativeAreaContractTests`. On macOS,
+app-free AppleScript helpers run without Things. The suite still discovers
+dictionary-dependent compile and synthetic-event controls and skips them with an
+explicit reason when the Things dictionary is absent. The availability probe
+only compiles an inert script. These tests do not require personal task data,
+Automation consent or credentials. The full production scripts still require
+the installed dictionary to compile.
 
 ## Workspace reads in local Codex
 

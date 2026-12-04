@@ -1,12 +1,13 @@
 """The actual native reverse-membership scan uses synthetic property reads only."""
-import sys
 import unittest
+
+from applescript_test_support import requires_things_dictionary
 
 from independent_project_fixture import area_observed
 from project_area_native_fixture import observe, synthetic_source
 
 
-@unittest.skipUnless(sys.platform == 'darwin', 'Requires AppleScript and Foundation')
+@requires_things_dictionary
 class NativeProjectAreaTests(unittest.TestCase):
     def test_correct_typed_area_and_one_reverse_project_membership(self):
         result = observe(area_observed())

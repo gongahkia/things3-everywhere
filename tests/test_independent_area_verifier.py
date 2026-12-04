@@ -5,7 +5,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-import sys
+
+from applescript_test_support import requires_things_dictionary
 
 SCRIPT = Path('scripts/check_created_area.applescript')
 
@@ -48,7 +49,7 @@ end syntheticName''')
     return json.loads(result.stdout)
 
 
-@unittest.skipUnless(sys.platform == 'darwin', 'Native AppleScript requires macOS and the Things dictionary')
+@requires_things_dictionary
 class IndependentAreaVerifierTests(unittest.TestCase):
     def test_exact_area_id_and_all_empty_area_postconditions(self):
         result = observe()

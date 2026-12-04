@@ -5,6 +5,8 @@ import sys
 import unittest
 from unittest.mock import Mock, patch
 
+from applescript_test_support import app_free_handlers
+
 from things3_everywhere.adapter import ThingsAppleScriptAdapter, parse_task
 from things3_everywhere.errors import BridgeError
 from things3_everywhere.safety import WritePolicy
@@ -131,7 +133,7 @@ class AdapterTests(unittest.TestCase):
     def test_pure_applescript_json_and_calendar_helpers(self):
         # Only the Foundation/date helpers are executed. No Things application
         # clause, task read, or mutation is included in this synthetic test.
-        helpers = SCRIPT.read_text().split("on taskRow(t)")[0]
+        helpers = app_free_handlers(SCRIPT.read_text(), 'jsonText', 'calendarDate', 'dateText')
         script = helpers + '''
 on run
     set raw to current application's NSFileHandle's fileHandleWithStandardInput()'s readDataToEndOfFile()

@@ -19,6 +19,10 @@ VERIFICATION_CODES = frozenset({
 })
 
 
+def _expected_task_creation_properties(fields):
+    return {'notes': '', 'tags': [], 'deadline': None, 'status': 'open', **fields}
+
+
 class ThingsService:
     def __init__(self, adapter: Adapter, policy: WritePolicy = WritePolicy(), *, approved_creation=False):
         self.adapter = adapter
@@ -138,8 +142,8 @@ class ThingsService:
                 from .scheduled_creation import scheduling_preview
                 return scheduling_preview(fields, destination if destination_supplied else None,
                                           resolved, self._preview('create', fields), support_blockers)
-            expected = {"notes": "", "tags": [], "deadline": None, "status": "open", **fields}
             if execution == "preview":
+                expected = _expected_task_creation_properties(fields)
                 result = self._preview("create", fields)
                 result["execution_blockers"].extend(support_blockers)
                 result.update(destination=resolved, creation_backend=backend,
@@ -151,7 +155,7 @@ class ThingsService:
             return self._create_and_verify(fields, destination, backend)
 
     def _create_and_verify(self, fields, destination, backend):
-        expected = {'notes': '', 'tags': [], 'deadline': None, 'status': 'open', **fields}
+        expected = _expected_task_creation_properties(fields)
         result = self._write_and_verify(
             lambda: self.adapter.create_task(fields, execution='execute', destination=destination),
             expected, destination=destination)

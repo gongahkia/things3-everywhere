@@ -11,6 +11,8 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
+from applescript_test_support import app_free_handlers, requires_macos_applescript, requires_things_dictionary
+
 from things3_everywhere import project_creation as pc
 from things3_everywhere.capabilities import operation_capabilities
 from things3_everywhere.errors import BridgeError
@@ -429,9 +431,10 @@ class ProjectContainerTests(unittest.TestCase):
 
 
 class ProjectNativeContractTests(unittest.TestCase):
+    @requires_macos_applescript
     def test_pure_native_project_guard_rejects_task_wrappers(self):
         source=Path('scripts/check_created_project_container.applescript').read_text()
-        handlers=source.split('on run')[0]
+        handlers = app_free_handlers(source, 'requireProject', 'exactText')
         script=handlers + """
 set codes to {}
 repeat with candidate in {{«class tspt», 1, \"id\", \"id\"}, {«class tslt», 1, \"id\", \"id\"}, {«class tstk», 1, \"id\", \"id\"}, {«class tspt», 2, \"id\", \"id\"}, {«class tspt», 1, \"wrong\", \"id\"}}
@@ -448,14 +451,15 @@ return codes
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(result.stdout.strip(),'0, 7104, 7104, 7106, 7105')
 
+    @requires_macos_applescript
     def test_pure_native_title_equality_is_exact_unicode(self):
-        source=SCRIPT.read_text()
-        handler='on projectTitleEquals('+source.split('on projectTitleEquals(')[1].split('end projectTitleEquals')[0]+'end projectTitleEquals'
-        script='use framework "Foundation"\n'+handler+'\nreturn {my projectTitleEquals("A", "a"), my projectTitleEquals("é", "é"), my projectTitleEquals("雪", "雪")}'
+        handlers = app_free_handlers(SCRIPT.read_text(), 'projectTitleEquals')
+        script = handlers + 'return {my projectTitleEquals("A", "a"), my projectTitleEquals("é", "é"), my projectTitleEquals("雪", "雪")}'
         result=subprocess.run(['/usr/bin/osascript','-e',script],capture_output=True,text=True,timeout=10)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(result.stdout.strip(),'false, false, true')
 
+    @requires_things_dictionary
     def test_independent_verifier_rejects_invalid_input_before_app_read(self):
         request={'project_id':'bad/id','fields':FIELDS}
         result=subprocess.run(['/usr/bin/osascript','scripts/check_created_project_container.applescript'],

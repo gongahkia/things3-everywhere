@@ -11,6 +11,8 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
+from applescript_test_support import app_free_handlers, requires_things_dictionary
+
 from things3_everywhere.adapter import ThingsAppleScriptAdapter
 from things3_everywhere import cli
 from things3_everywhere.cli import summarize
@@ -70,15 +72,21 @@ class CreationTests(unittest.TestCase):
         for d in (None, INBOX, PROJECT, {'kind': 'project', 'id': 'project-b'}):
             self.transport.calls.clear()
             supported_fields = fields if d is None or d == INBOX else {'title': fields['title']}
+            preview = self.call(d, fields=supported_fields)
+            defaults = ({'status': 'open'} if d is None or d == INBOX
+                        else {'notes': '', 'tags': [], 'deadline': None, 'status': 'open'})
+            self.assertEqual(preview['default_properties'], defaults)
+            self.assertEqual(self.writes(), [])
             result = self.call(d, 'execute', supported_fields)
             self.assertEqual(result['outcome'], 'verified')
             self.assertEqual(result['task']['recurrence'], 'unknown')
             self.assertEqual(len(self.writes()), 1)
             self.assertEqual(self.transport.calls[-1], ('inspect_creation', {'id': 'new-task', 'destination': d or INBOX}))
             self.assertEqual(result['destination'], d or INBOX)
-            for k, value in supported_fields.items():
+            for k, value in {**defaults, **supported_fields}.items():
                 self.assertEqual(result['task'][k], value)
-            self.assertIn('destination', result['verified_properties'])
+            self.assertEqual(result['verified_properties'],
+                             ['notes', 'tags', 'deadline', 'status', 'title', 'id', 'kind', 'destination'])
 
     def test_preview_readonly_and_enabled_never_dispatches(self):
         for enabled in (False, True):
@@ -342,8 +350,7 @@ class CreationScriptTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin", "Pure AppleScript guard test requires macOS")
     def test_real_identity_tag_and_status_guards_without_things(self):
         source = SCRIPT.read_text()
-        guards = source.split("on requireCreationMatch", 1)[1].split("on requireBuiltinNames", 1)[0]
-        guards = "on requireCreationMatch" + guards
+        guards = app_free_handlers(source, 'requireCreationMatch', 'requireCreationTag', 'requireCreationStatus')
         for handler, arg, expected in (("requireCreationMatch", "0", "7115"),
                                        ("requireCreationMatch", "1", "accepted"),
                                        ("requireCreationMatch", "2", "7112"),
@@ -360,8 +367,8 @@ class CreationScriptTests(unittest.TestCase):
             self.assertEqual(process.stdout.decode().strip(), expected)
 
 
-@unittest.skipUnless(sys.platform == "darwin" and Path("/Applications/Things3.app").exists()
-                     and shutil.which("clang"), "Event inspection needs macOS, clang and the installed Things dictionary")
+@requires_things_dictionary
+@unittest.skipUnless(shutil.which("clang"), "Apple Event capture requires clang")
 class CreationEventTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

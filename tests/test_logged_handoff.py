@@ -4,6 +4,8 @@ import subprocess
 import sys
 import unittest
 
+from applescript_test_support import app_free_handlers
+
 from things3_everywhere.adapter import ThingsAppleScriptAdapter
 from things3_everywhere.errors import BridgeError
 from things3_everywhere.service import ThingsService
@@ -143,7 +145,7 @@ class LoggedHandoffTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == 'darwin', 'AppleScript guard test requires macOS')
     def test_applescript_collection_guard_without_things(self):
-        helpers = SCRIPT.read_text().split('on taskRow(t)')[0]
+        helpers = app_free_handlers(SCRIPT.read_text(), 'jsonText', 'requireHandoffMembership')
         cases = [
             ('active ordinary', 1, 0, False, 0),
             ('logged ordinary', 0, 1, False, 0),

@@ -6,8 +6,9 @@ from pathlib import Path
 import subprocess
 from threading import Thread
 import unittest
-import sys
 from unittest.mock import patch
+
+from applescript_test_support import app_free_handlers, requires_macos_applescript, requires_things_dictionary
 
 from area_creation_fixture import AreaFixture
 from things3_everywhere import area_creation as ac
@@ -284,8 +285,8 @@ class AreaCreationTests(unittest.TestCase):
                 'PROJECT_AREA_UNVERIFIED')
 
 
-@unittest.skipUnless(sys.platform == 'darwin', 'Native AppleScript requires macOS and the Things dictionary')
 class NativeAreaContractTests(unittest.TestCase):
+    @requires_things_dictionary
     def test_native_execute_gate_and_single_dispatch_with_no_things_events(self):
         from area_native_fixture import synthetic_area_native
         request = {'operation': 'create_area', 'fields': FIELDS, 'execution': 'execute'}
@@ -304,6 +305,7 @@ class NativeAreaContractTests(unittest.TestCase):
             self.assertEqual(observed['synthetic_dispatches'], 0)
             self.assertFalse(observed['write_started'])
 
+    @requires_things_dictionary
     def test_native_preview_is_nonmutating_and_zero_areas_is_valid(self):
         from area_native_fixture import synthetic_area_native
         result = synthetic_area_native({'operation': 'prepare_area', 'fields': FIELDS}, enabled=False)
@@ -311,6 +313,7 @@ class NativeAreaContractTests(unittest.TestCase):
         self.assertEqual(result['synthetic_dispatches'], 0)
         self.assertEqual(result['preflight']['scanned_count'], 0)
 
+    @requires_things_dictionary
     def test_native_acknowledged_missing_id_or_wrong_class_does_not_retry(self):
         from area_native_fixture import synthetic_area_native
         request = {'operation': 'create_area', 'fields': FIELDS, 'execution': 'execute'}
@@ -336,9 +339,10 @@ class NativeAreaContractTests(unittest.TestCase):
                 subprocess.CompletedProcess([], 0, source.encode(), b''))
             self.assertIs(summary['area_creation_present'], supported)
 
+    @requires_macos_applescript
     def test_pure_native_guard_and_unicode_title_validation_without_app_events(self):
         source = Path('src/things3_everywhere/area_creation.applescript').read_text()
-        handlers = source.split('on areaPreflight')[0]
+        handlers = app_free_handlers(source, 'requireArea', 'exactText', 'checkedTitle')
         script = handlers + '''
 set codes to {}
 repeat with candidate in {{«class tsaa», 1, "id", "id"}, {«class tspt», 1, "id", "id"}, {«class tstk», 1, "id", "id"}, {«class tsaa», 2, "id", "id"}, {«class tsaa», 1, "wrong", "id"}}
