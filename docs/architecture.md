@@ -1,5 +1,9 @@
 # Target architecture
 
+The immediate product is the [local Things MCP over stdio](tranche-15-roadmap.md#active-roadmap--local-things-mcp-2026-12-04).
+The distributed architecture below remains the long-term deployment target. Its
+further integration follows local native acceptance.
+
 Things3Everywhere keeps Python and the current bridge. The planned deployment is one modular Python service on a conventional Linux VPS, with a lightweight Mac agent. Remote MCP clients need neither Things nor macOS. The Mac connects outbound over an authenticated channel and exposes no public listener. An enrolled iPhone Shortcut can independently send read-only observations directly to the VPS over HTTPS while the Mac is offline.
 
 Native Things is the sole authoritative task store. The VPS read replica publishes observations, including newer evidence from the iPhone where available, and can serve stale observations labelled with their age, coverage and conflicts during a multi-day Mac outage. The VPS can accept deferred commands during that outage. The Mac remains the primary native mutation executor and the only executor planned here. Queue acceptance, native dispatch, acknowledgment, exact-ID local verification and replica visibility are separate outcomes. Preserve uncertain outcomes and recovery IDs. Never blindly replay a possibly dispatched mutation.

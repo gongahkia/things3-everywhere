@@ -69,9 +69,31 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(body['consistency'], 'bounded_non_atomic')
         self.assertNotIn('notes', body['results'][0]['task'])
         self.assertNotIn('parent_context', body['results'][0])
+        self.assertNotIn('membership', body['results'][0])
         self.assertEqual(self.note_reads, 0)
         self.assertEqual(len(self.requests), 1)
         self.assertFalse(self.requests[0]['include_notes'])
+
+    def test_membership_projection_on_found_and_trashed_ids(self):
+        application = {'application': 'present', 'logbook': 'not_observed', 'trash': 'not_observed'}
+        trash = {'application': 'not_observed', 'logbook': 'not_observed', 'trash': 'present'}
+        self.override = {'ok': True, 'results': [
+            {**found(), 'membership': application}, {**missing(), 'membership': trash},
+        ]}
+        body, failed = self.call(ids=['task-a', 'missing'], include_membership=True)
+        self.assertFalse(failed)
+        self.assertTrue(self.requests[0]['include_membership'])
+        self.assertEqual([entry['membership'] for entry in body['results']], [application, trash])
+        self.assertEqual(body['results'][1]['error']['code'], 'NOT_FOUND')
+        self.assertIn('observed in Trash', body['results'][1]['error']['message'])
+        self.assertNotIn('task', body['results'][1])
+        body, failed = self.call(ids=['task-a', 'missing'])
+        self.assertTrue(failed)
+        self.assertEqual(body['error']['code'], 'INVALID_RESPONSE')
+        self.override['results'][1]['membership'] = {**trash, 'trash': 'deleted'}
+        body, failed = self.call(ids=['task-a', 'missing'], include_membership=True)
+        self.assertTrue(failed)
+        self.assertEqual(body['error']['code'], 'INVALID_RESPONSE')
 
     def test_twenty_five_ids_use_one_bounded_invocation_in_input_order(self):
         ids = [f'task-{i:02}' for i in reversed(range(25))]

@@ -147,6 +147,12 @@ for tool in TOOL_DEFINITIONS:
     if tool['name'] in {'things_get_task', 'things_get_tasks', 'things_query_tasks'}:
         tool['inputSchema']['properties']['include_activation_date'] = ACTIVATION
         tool['description'] += ' Optional include_activation_date observes AppleScript activation_date only; it does not establish UI Start/When or reminders. Default omits the property at source; missing values are explicit and unavailable reads fail.'
+    if tool['name'] == 'things_get_tasks':
+        tool['inputSchema']['properties']['include_membership'] = {
+            'type': 'boolean', 'default': False,
+            'description': 'Observe exact IDs in application, Logbook and top-level Trash to-do collections.'}
+        tool['description'] += (' Optional include_membership reports exact-ID observations per scope, including for a missed ID. '
+                                'Trash does not expand trashed containers. A non-observation does not establish deletion or type.')
 
 METHODS = {"things_get_tasks": "get_tasks", "things_server_info": "server_info", "things_today": "today", "things_inbox": "inbox", "things_search": "search",
            "things_get_task": "get_task", "things_get_collection": "get_collection", "things_create_task": "create_task",

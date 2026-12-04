@@ -32,6 +32,8 @@ class LifecycleTransport:
                 ((r[0] not in self.unlogged) if scope == LOGBOOK else (r[0] in self.unlogged))]
         if operation == 'workspace_notes':
             return {'rows': [[r[0], self.notes[r[0]]] for r in rows if r[0] in payload['ids']]}
+        if 'logbook_project_id' in payload:
+            rows = [r for r in rows if r[5] == payload['logbook_project_id']]
         history = payload.get('history')
         if history:
             history = native_history_value(scope, history)

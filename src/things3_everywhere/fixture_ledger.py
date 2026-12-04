@@ -32,6 +32,9 @@ CREATE TABLE cleanup_checks (
     attempt TEXT NOT NULL REFERENCES cleanup(attempt), evidence TEXT NOT NULL,
     PRIMARY KEY (attempt, evidence)
 );
+CREATE TABLE verified_moves (
+    ref TEXT NOT NULL REFERENCES fixtures(ref), before TEXT NOT NULL, after TEXT NOT NULL
+);
 """
 PARENTS = {
     "area": (None,), "project": (None, "area"), "heading": ("project",),
@@ -43,6 +46,7 @@ CONTAINERS = {"area", "project", "heading", "task"}
 SCOPES = {"active", "logbook", "repeating"}
 STOP = "pause_recurrence"
 REMOVE = "move_to_trash"
+REVIEWED_REMOVE = "reviewed_move_to_trash"
 
 
 def _json(value):
@@ -194,10 +198,40 @@ class FixtureLedger:
                 fixtures.append(record)
             return {**self._info(db), "fixtures": fixtures}
 
+    def owned(self, label):
+        """Return an undisputed typed identity and its recorded parent."""
+        with self._transaction() as db:
+            row = db.execute("SELECT * FROM fixtures WHERE label=?", (label,)).fetchone()
+            _require(row is not None and self._owned(db, row), "Fixture ownership is unresolved.")
+            return _row_ref(row["ref"]), _row_ref(row["parent"])
+
     def preview(self, capture):
         with self._transaction() as db:
             items = self._capture(db, capture)
             return self._plan(db, items)
+
+    def record_verified_project_move(self, label, before, after):
+        """Advance the cleanup parent only after both typed fixture locations agree."""
+        with self._transaction(write=True) as db:
+            old, new = self._capture(db, before), self._capture(db, after)
+            row = db.execute("SELECT * FROM fixtures WHERE label=?", (label,)).fetchone()
+            _require(before["capture_id"] != after["capture_id"] and row is not None
+                     and self._owned(db, row) and row["kind"] == "task" and row["role"] == "ordinary"
+                     and row["ref"] in old and row["ref"] in new
+                     and _present(old[row["ref"]], row), "An owned source task and fresh captures are required.")
+            target = new[row["ref"]]
+            _require(not db.execute("SELECT 1 FROM cleanup WHERE ref=?", (row["ref"],)).fetchone(),
+                     "A cleanup attempt is already journaled for this task.")
+            parent_key = _ref(target["parent"])
+            _require(parent_key is not None and parent_key != row["parent"], "The destination must differ.")
+            for key, items in ((row["parent"], old), (parent_key, new)):
+                parent = db.execute("SELECT * FROM fixtures WHERE ref=?", (key,)).fetchone()
+                _require(parent is not None and parent["kind"] == "project" and parent["role"] == "ordinary"
+                         and self._owned(db, parent) and key in items and _present(items[key], parent),
+                         "Both projects must be positively identified owned fixtures.")
+            _require(_present(target, {**dict(row), "parent": parent_key}), "Destination placement is unverified.")
+            db.execute("INSERT INTO verified_moves VALUES (?,?,?)", (row["ref"], _json(before), _json(after)))
+            db.execute("UPDATE fixtures SET parent=? WHERE label=?", (parent_key, label))
 
     def begin(self, label, action, capture):
         """Journal one possibly dispatched step. A replay is never a second handoff."""
@@ -223,6 +257,11 @@ class FixtureLedger:
             _require(row is not None, "Unknown cleanup attempt.")
             if row["after"] is not None:
                 return "verified"
+            if row["action"] == REMOVE and db.execute(
+                "SELECT 1 FROM cleanup WHERE ref=? AND action=?", (row["ref"], REVIEWED_REMOVE)
+            ).fetchone():
+                # A later reviewed dispatch can account for the absence.
+                return "uncertain"
             fixture = db.execute("SELECT * FROM fixtures WHERE ref=?", (row["ref"],)).fetchone()
             item = items.get(row["ref"])
             if json.loads(row["before"])["capture_id"] == capture["capture_id"]:
@@ -239,6 +278,32 @@ class FixtureLedger:
                 return "uncertain"
             db.execute("UPDATE cleanup SET after=? WHERE attempt=?", (payload, attempt))
             return "verified"
+
+    def begin_reviewed_removal(self, label, previous_attempt, capture, *, ref, approval):
+        """Journal a newly authorized action without rewriting the earlier attempt."""
+        text(approval, "explicit operator authorization", 500, nonempty=True)
+        with self._transaction(write=True) as db:
+            items = self._capture(db, capture)
+            key = _ref(ref)
+            row = db.execute("SELECT * FROM fixtures WHERE label=?", (label,)).fetchone()
+            _require(row is not None and row["ref"] == key and self._owned(db, row)
+                     and row["kind"] == "task" and row["role"] == "ordinary", "Reviewed fixture identity differs.")
+            prior = db.execute("SELECT * FROM cleanup WHERE attempt=? AND ref=? AND action=?",
+                               (previous_attempt, key, REMOVE)).fetchone()
+            _require(prior is not None and prior["after"] is None
+                     and capture["capture_id"] != json.loads(prior["before"])["capture_id"]
+                     and db.execute("SELECT 1 FROM cleanup_checks WHERE attempt=?", (previous_attempt,)).fetchone(),
+                     "A reconciled but unverified earlier attempt is required.")
+            existing = db.execute("SELECT attempt,after FROM cleanup WHERE ref=? AND action=?",
+                                  (key, REVIEWED_REMOVE)).fetchone()
+            if existing:
+                return {"attempt": existing["attempt"], "state": "verified" if existing["after"] else "uncertain", "new": False}
+            plan = next(entry for entry in self._plan(db, items, reviewed_key=key) if entry["label"] == label)
+            _require(plan["state"] == "candidate" and plan["action"] == REMOVE, "Reviewed cleanup is blocked.")
+            attempt = uuid4().hex
+            before = {**capture, "review": {"previous_attempt": previous_attempt, "ref": ref, "approval": approval}}
+            db.execute("INSERT INTO cleanup VALUES (?,?,?,?,NULL)", (key, REVIEWED_REMOVE, attempt, _json(before)))
+            return {"attempt": attempt, "state": "uncertain", "new": True}
 
     def record_absent(self, label, capture):
         """Record a confirmed absence when there was no cleanup dispatch."""
@@ -287,11 +352,16 @@ class FixtureLedger:
             "SELECT 1 FROM receipts WHERE candidate=? AND (disputed OR label<>?)",
             (row["ref"], row["label"])).fetchone()
 
-    def _plan(self, db, items):
+    def _plan(self, db, items, reviewed_key=None):
         rows = list(db.execute("SELECT * FROM fixtures ORDER BY label"))
         owned = {row["ref"]: row for row in rows if self._owned(db, row)}
         attempts = {(row["ref"], row["action"]): row["after"] is not None
                     for row in db.execute("SELECT * FROM cleanup")}
+        for key, action in list(attempts):
+            if action == REVIEWED_REMOVE:
+                attempts[key, REMOVE] = attempts[key, action]
+        if reviewed_key is not None:
+            attempts.pop((reviewed_key, REMOVE), None)
         results = []
         for row in rows:
             key = row["ref"]

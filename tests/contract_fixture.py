@@ -17,6 +17,13 @@ def before_ux(definitions):
         assert approved[0]['annotations']['readOnlyHint'] is False
         definitions.remove(approved[0])
     for tool in definitions:
+        if tool['name'] == 'things_get_tasks' and 'include_membership' in tool['inputSchema']['properties']:
+            assert tool['inputSchema']['properties'].pop('include_membership') == {
+                'type': 'boolean', 'default': False,
+                'description': 'Observe exact IDs in application, Logbook and top-level Trash to-do collections.'}
+            before, extension = tool['description'].split(' Optional include_membership', 1)
+            assert 'including for a missed ID' in extension
+            tool['description'] = before
         if tool['name'] == 'things_list_collections' and 'include_open_counts' in tool['inputSchema']['properties']:
             assert tool['inputSchema']['properties'].pop('include_open_counts') == {
                 'type': 'boolean', 'default': False,

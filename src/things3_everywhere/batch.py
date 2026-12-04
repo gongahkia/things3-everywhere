@@ -13,9 +13,10 @@ ITEM_ERRORS = {
     'NOT_FOUND': 'No task exists with that stable ID.',
     'ITEM_KIND_UNSUPPORTED': 'Target is not a verified ordinary task; use things_get_collection for projects and areas.',
 }
+MEMBERSHIP_SCOPES = ("application", "logbook", "trash")
 
 
-def request_value(ids, include_notes=False, include_parent=False, include_activation_date=False):
+def request_value(ids, include_notes=False, include_parent=False, include_activation_date=False, include_membership=False):
     if type(ids) is not list or not 1 <= len(ids) <= MAX_TASKS:
         v.invalid('ids must contain one to 25 distinct stable Things IDs.')
     checked = [v.task_id(id) for id in ids]
@@ -26,6 +27,8 @@ def request_value(ids, include_notes=False, include_parent=False, include_activa
                'include_parent': v.boolean(include_parent, 'include_parent')}
     if include_activation_date:
         request['include_activation_date'] = True
+    if v.boolean(include_membership, 'include_membership'):
+        request['include_membership'] = True
     return request
 
 
@@ -51,14 +54,28 @@ def checked_response(response, request):
             if type(entry) is not dict or entry.get('id') != id:
                 raise ValueError()
             outcome = entry.get('outcome')
+            projection = {}
+            if request.get('include_membership'):
+                scopes = entry.get('membership')
+                if (type(scopes) is not dict or set(scopes) != set(MEMBERSHIP_SCOPES)
+                        or any(value not in ('present', 'not_observed') for value in scopes.values())):
+                    raise ValueError()
+                projection['membership'] = scopes
             if outcome in ('not_found', 'unsupported_kind'):
                 code = 'NOT_FOUND' if outcome == 'not_found' else 'ITEM_KIND_UNSUPPORTED'
-                if set(entry) != {'id', 'outcome', 'error_code'} or entry['error_code'] != code:
+                if set(entry) != {'id', 'outcome', 'error_code'} | projection.keys() or entry['error_code'] != code:
                     raise ValueError()
+                message = ITEM_ERRORS[code]
+                if outcome == 'not_found' and projection:
+                    message = 'The active or Logbook task lookup did not return this ID. See the separate scope observations.'
+                if projection and scopes['trash'] == 'present':
+                    message = 'This ID was observed in Trash. Ordinary task lookup did not return its contents.'
                 results.append({'id': id, 'outcome': outcome,
-                                'error': BridgeError(code, ITEM_ERRORS[code]).public()})
+                                'error': BridgeError(code, message).public(), **projection})
                 continue
-            expected = {'id', 'outcome', 'kind', 'row'} | ({'parent_context'} if request['include_parent'] else set())
+            expected = {'id', 'outcome', 'kind', 'row'} | projection.keys()
+            if request['include_parent']:
+                expected.add('parent_context')
             if outcome != 'found' or set(entry) != expected or entry['kind'] != 'to do':
                 raise ValueError()
             task = parse_task(entry['row'], include_notes=request['include_notes'],
@@ -79,7 +96,7 @@ def checked_response(response, request):
                 raise limit_error()
             public_task = task.public(include_notes=request['include_notes'],
                                       include_activation_date=request.get('include_activation_date', False))
-            result = {'id': id, 'outcome': 'found', 'task': public_task}
+            result = {'id': id, 'outcome': 'found', 'task': public_task, **projection}
             if request['include_parent']:
                 result['parent_context'] = parent_record(entry['parent_context'])
             results.append(result)

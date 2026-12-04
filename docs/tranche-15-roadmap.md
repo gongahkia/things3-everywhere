@@ -1,8 +1,105 @@
 # Tranche 15 — ranked expansion roadmap
 
-## Active priorities — core task-management MCP (2026-11-20)
+## Active roadmap — local Things MCP (2026-12-04)
 
-Current priority is to finish **Tranche 37D individually approved task creation**.
+The immediate product is a reliable local stdio MCP for Things 3 on the personal
+Mac, usable from local Codex through the existing launcher. Things is the
+authoritative task store. Once dependencies are installed, stdio startup and
+local tools work independently of VPS services, remote authentication,
+replication and ingestion. Authorized URL-based creation uses its existing
+bounded loopback callback. Preserve the [M4A–M5C infrastructure and tests](observation-tranches.md) and resume their
+integration after local native acceptance. The [cloud architecture](architecture.md)
+remains a long-term objective.
+
+### P0 · Runtime, registered Codex and fixture operations
+
+M6A.1 verified macOS 26.5.2 build 25F84 on arm64, Things 3.24.1 build 32401504,
+the locked CPython 3.11.16 environment, and the installed AppleScript dictionary.
+`doctor` and `health` passed with writes disabled. The CLI established Automation
+for its launcher and returned the expected misses for generated task and project
+IDs. Exact-ID count probes reached Logbook and Trash for to-dos. Typed project
+filters in those lists returned errors. All 83 dictionary-dependent tests and
+76 targeted offline tests passed, as did a synthetic fixture-ledger CLI smoke.
+Live fixture creation, cleanup and registered Codex on this checkout remain open.
+
+First accept a fresh local Codex stdio connection using the repository launcher
+with `THINGS_ALLOW_WRITES=false`. Check the loaded schema, advertised tools and
+operations, and two consistent `things_server_info` responses. Reconnect to a fresh
+instance and verify Automation through that launcher with a generated exact-ID miss. Compare
+the available registered declarations with the local manifest and record any
+schema details the host does not expose. Use a separately approved fixture run
+for ownership, cleanup and a ledger reopen during an interrupted workflow.
+[Mac setup](mac-setup.md) · [Registered acceptance baseline](tranche-35-acceptance.md)
+
+### Local capability acceptance matrix
+
+P1 establishes reliable reads. P2 covers UI context, human changes and creation.
+P3 covers restricted or missing capabilities. Each tool receives a current local
+Codex disposition for its supported operations, with explicit gaps where a live
+control is unavailable. Historical native evidence applies to the recorded route
+and conditions. A dictionary term, preview, synthetic pass and a live exact-ID
+readback each provide different evidence. Some current descriptors predate the
+historical Area and tag receipts, which remain valid for their recorded controls.
+[Current tool declarations](../src/things3_everywhere/tools.py) · [Capability evidence](capabilities.md)
+
+| Priority and tools | Evidence and current boundary | Next local acceptance |
+| --- | --- | --- |
+| P0 · `things_server_info` | Historical registered metadata and current task-free CLI diagnostics. Current Codex registration pending. | Checks above, including writes disabled and sanitized errors. |
+| P1 · `things_get_task`, `things_get_tasks`, `things_get_collection` | Historical ordinary task, batch and typed project positives. Current CLI misses confirmed. Positive current Area lookup remains open. | Use known fixture IDs for positive, missing and wrong-kind results, parent IDs, notes projection and status across lifecycle changes. Verify exact Area details during a later Area tranche. |
+| P1 · `things_query_tasks`, `things_list_collections` | Historical registered scoped reads, pagination, sorting, notes and completed Logbook windows. Positive canceled history, historical parent filters, and several tag/deadline combinations have synthetic evidence. Project open-count discovery is bounded and non-atomic. | Run a fixture-project query across two pages and verify order, scope, status and continuation. Probe completion and cancellation in Logbook if the fixtures log naturally. Use a disposable library for discovery that would expose unrelated names. Cover Area, notes, tag and deadline combinations with later shared fixtures. |
+| P1 · `things_search`, `things_today`, `things_inbox` | Historical native reads. Search is open-task title matching. The convenience lists return bounded slices of real views. | Search by the fixture run label and compare exact IDs. Exercise populated Today/Inbox in a disposable library or with an explicitly approved bounded scope. |
+| P1 · `things_tag_usage` | Historical empty native scope; positive matching and nonempty cursor continuation have synthetic coverage. Observed tag names carry no direct/inherited provenance. | Reuse a later tagged fixture for a positive, an unmatched control and continuation. |
+| P2 · `things_get_selected_tasks`, `things_show_item` | Historical native single selection. Multi-selection and standalone `show` still need live controls. | Select the exact fixture pair and check both IDs. Exercise task and project show once each with explicit UI intent and check the selected ID. Check Area show when a fixture Area exists. |
+| P2 · `things_prepare_manual_change`, `things_reveal_manual_change`, `things_verify_manual_change` | Historical rename, notes and deadline handoff evidence. Cancellation and movement lack full current native verification. | Reuse a planned lifecycle transition for a separately approved handoff. Check one reveal, exact-ID before/after, unrelated fields and one-use verification. Reopen or restart only at a planned boundary and verify an expired or lost session fails closed. |
+| P2 · `things_create_task`, `things_create_tasks` | Historical Inbox/project task creation, title-only direct Area placement and a two-task project batch. Execution requires per-run authorization and write opt-in. Optional Area fields and scheduled execution remain blocked. | After teardown is proven, prefer one exact title-only request through an existing route. Independently verify the returned ID and placement. Reuse later fixtures to cover optional fields and batch order; exercise uncertainty and recovery failures synthetically. |
+| P2 · `things_create_task_approved` | Historical physical Codex form controls used synthetic Things data. Production integration is disabled. | Finish registered form, field display, refusal, cancellation, expiry and timeout evidence with synthetic backing. A single Inbox task is the first production control after a separate activation decision and physical approval. |
+| P2 · `things_create_project`, `things_create_area`, `things_create_tag` | Historical unfiled project, supported title-only Area placement, empty Area and top-level tag receipts. Some labels still reflect earlier synthetic or unavailable states. Project-in-Area optional fields remain blocked. | Review existing receipts before selecting new controls. When a later tranche needs a container or tag, use it to verify typed creation, empty defaults, exact location and a supported cleanup path. |
+| P3 · `things_update_task`, `things_complete_task` | Preview and refusal have synthetic coverage. Native task and parent recurrence eligibility remains unknown. `RECURRENCE_UNSAFE` blocks automatic execution. | Check previews and guarded refusal on owned fixture IDs. Establish a positive, supported exact-ID eligibility method before any automatic existing-task write. Keep manual handoffs available. |
+| P3 · Capabilities without a supported MCP execution path | Start/When scheduling, reminders, headings, checklists, recurrence rules and classification, direct/inherited tag provenance, automatic move/cancel/reopen/delete, and logged-project discovery remain restricted, unsupported or experimental. Observed activation date has historical read evidence; scheduled creation remains `SCHEDULING_UNVERIFIED`. | Audit the installed version per operation and test documented interfaces with dedicated controls where warranted. Use a disposable library for recurrence or destructive experiments. Keep Things database writes out of scope. |
+
+### Recommended next live tranche — Mac-only identity, lifecycle and cleanup
+
+After fresh read-only Codex acceptance and explicit approval, create **at most
+three Things objects** in the Mac UI. Create one top-level project named
+`<run-id> Identity and Lifecycle` with two ordinary to-dos, both named
+`<run-id> Duplicate "雪"`. Leave all optional fields unset. Use the existing
+private `personal` fixture ledger and record each creation intent, exact copied
+ID, kind and parent before continuing. Record the first to-do's ID before
+creating the second. Cross-device comparison follows local acceptance.
+
+1. Use the same registered Codex connection for exact-ID single/batch reads,
+   typed project details, fixture title search and a two-page project query.
+   Record the positive results, item order, the deliberate miss and project-ID
+   rejection as a task. Keep notes off.
+2. Complete only the first to-do in the Mac UI and read both original IDs. The
+   second to-do is the open control for this phase. Then cancel the second and
+   read both again, with the first as the completed control. This sequence gets
+   both terminal states and an open comparison without a third to-do. If the
+   app logs the fixtures naturally, capture the explicit Logbook windows and
+   observed parent separately. Record unobserved lifecycle or history as such.
+3. On success, failure or interruption, inspect the same ledger. Verify each
+   task's identity, parent and active/Logbook membership before recording
+   `begin(move_to_trash)`. The owner uses the Mac UI to move each exact task
+   to Trash once. Verify both scopes with a new capture and check the same ID
+   in Trash. Reopen the ledger after one verified leaf cleanup and confirm that
+   it has retained the attempt and remaining candidates. Use synthetic tests
+   for failures between dispatch and receipt.
+4. Recheck the project is empty across active and logged contents before moving
+   it to Trash last. For the project, corroborate the supported typed lookup
+   with Mac UI Logbook and Trash checks because the typed list filters failed
+   preflight. Confirm candidates by exact ID and leave Trash intact. If an ID,
+   scope or child is unresolved, record the blocker and retain the container.
+   After interruption, reconcile pending creations and cleanup attempts by
+   fresh evidence before any new action. Never replay a possible dispatch.
+
+The tranche closes when the registered evidence and ledger capture the observed
+states and every owned fixture is accounted for. This plan requires approval
+for the project, two tasks, two UI transitions and exact fixture moves to Trash.
+MCP writes stay disabled. [Fixture ownership and teardown](native-acceptance.md#fixture-ownership-and-recovery)
+
+## Historical priorities — core task-management MCP (2026-11-20)
+
+At this point the priority was **Tranche 37D individually approved task creation**.
 Source remains `tranche37d.0`, **23 tools / 63 descriptors**. The latest complete
 verification is **1,185 passing tests, zero skips**, with 18 established synthetic
 MCP checkers passing; the earlier 37D-only verification counted 1,164 tests.

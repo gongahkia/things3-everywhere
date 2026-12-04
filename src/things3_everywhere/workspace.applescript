@@ -119,7 +119,7 @@ on scopedContainer(scope)
     end tell
 end scopedContainer
 
-on taskReferences(container, history)
+on taskReferences(container, history, projectID)
     if history is not missing value then
         set lifecycleWindow to history's objectForKey:"window"
         if lifecycleWindow is not (current application's NSNull's |null|()) then
@@ -129,15 +129,24 @@ on taskReferences(container, history)
             set requestedStatus to (lifecycleWindow's objectForKey:"status") as text
             tell application id "com.culturedcode.ThingsMac"
                 if requestedStatus is "completed" then
+                    if projectID is not missing value then
+                        return a reference to (to dos of container whose id of its project is projectID and status is completed and completion date is greater than or equal to lowerDate and completion date is less than upperDate)
+                    end if
                     return a reference to (to dos of container whose status is completed and completion date is greater than or equal to lowerDate and completion date is less than upperDate)
                 else if requestedStatus is "canceled" then
+                    if projectID is not missing value then
+                        return a reference to (to dos of container whose id of its project is projectID and status is canceled and cancellation date is greater than or equal to lowerDate and cancellation date is less than upperDate)
+                    end if
                     return a reference to (to dos of container whose status is canceled and cancellation date is greater than or equal to lowerDate and cancellation date is less than upperDate)
                 end if
             end tell
             error number 7104
         end if
     end if
-    tell application id "com.culturedcode.ThingsMac" to return a reference to to dos of container
+    tell application id "com.culturedcode.ThingsMac"
+        if projectID is not missing value then return a reference to (to dos of container whose id of its project is projectID)
+        return a reference to to dos of container
+    end tell
 end taskReferences
 
 on noteCandidates(container, wantedIDs)
@@ -372,7 +381,12 @@ on run
                     set includeActivation to false
                     if (request's objectForKey:"include_activation_date") is not missing value then set includeActivation to (request's objectForKey:"include_activation_date") as boolean
                     set history to request's objectForKey:"history"
-                    set scopeCandidates to my taskReferences(scopeContainer, history)
+                    set logbookProject to request's objectForKey:"logbook_project_id"
+                    if logbookProject is not missing value then
+                        if (scope's objectForKey:"kind") as text is not "builtin" or (scope's objectForKey:"id") as text is not "Logbook" then error number 7104
+                        set logbookProject to logbookProject as text
+                    end if
+                    set scopeCandidates to my taskReferences(scopeContainer, history, logbookProject)
                     tell application id "com.culturedcode.ThingsMac"
                         -- count the native predicate before materializing any candidate references.
                         if (count of scopeCandidates) > 500 then error number 7111

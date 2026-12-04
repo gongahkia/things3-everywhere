@@ -9,7 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from things3_everywhere.fixture_ledger import FixtureLedger, REMOVE, STOP
+from things3_everywhere.fixture_ledger import FixtureLedger, REMOVE, REVIEWED_REMOVE, STOP
 from things3_everywhere.observation import ObservationSource
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,10 +84,14 @@ class FixtureLedgerTests(unittest.TestCase):
     def test_duplicate_and_conflicting_exact_identity_cannot_authorize_either_label(self):
         task = ref("task")
         self.own("A", task)
+        self.assertEqual(self.ledger.owned("A"), (task, None))
         self.assertEqual(self.ledger.receipt("A", "confirmed", {"receipt_id": "A"}, ref=task), "owned")
         self.ledger.prepare("B", "task")
         self.assertEqual(self.ledger.receipt("B", "confirmed", {"receipt_id": "B"}, ref=task), "disputed")
         self.assertEqual({row["state"] for row in self.preview(item(task)).values()}, {"unresolved"})
+        for label in ("A", "B"):
+            with self.assertRaises(ValueError):
+                self.ledger.owned(label)
         self.assertEqual(len(self.ledger.records()["fixtures"][0]["receipts"]), 1)
 
     def test_foreign_or_unknown_contents_and_changed_identity_block_container(self):
@@ -187,6 +191,49 @@ class FixtureLedgerTests(unittest.TestCase):
             results = list(pool.map(lambda _: FixtureLedger(self.ledger.path).begin("t", REMOVE, capture), range(2)))
         self.assertEqual(len({row["attempt"] for row in results}), 1)
         self.assertEqual(sum(row["new"] for row in results), 1)
+
+    def test_reviewed_cleanup_is_exact_single_dispatch_and_keeps_old_attempt(self):
+        project, task = ref("project", "project"), ref("task")
+        self.own("P", project)
+        self.own("T", task, parent=project)
+        before = self.capture(item(project, children=[task]), item(task, parent=project))
+        prior = self.ledger.begin("T", REMOVE, before)["attempt"]
+        fresh = self.capture(item(project, children=[task]), item(task, parent=project))
+        approval = {"ref": task, "approval": "operator approved exact task"}
+        with self.assertRaises(ValueError):
+            self.ledger.begin_reviewed_removal("T", prior, fresh, **approval)
+        self.assertEqual(self.ledger.verify(prior, fresh), "uncertain")
+        with self.assertRaises(ValueError):
+            self.ledger.begin_reviewed_removal("T", prior, fresh, **{**approval, "ref": ref("other")})
+        second = self.ledger.begin_reviewed_removal("T", prior, fresh, **approval)
+        self.assertTrue(second["new"])
+        self.assertNotEqual(second["attempt"], prior)
+        self.assertFalse(self.ledger.begin_reviewed_removal("T", prior, fresh, **approval)["new"])
+        after = self.capture(item(project), item(task, parent=project, scope=None))
+        self.assertEqual(self.ledger.verify(prior, after), "uncertain")
+        self.assertEqual(self.ledger.verify(second["attempt"], after), "verified")
+        self.assertEqual(self.preview(*after["items"])["P"]["action"], REMOVE)
+        entries = self.ledger.records()["fixtures"][1]["cleanup"]
+        self.assertEqual([entry["action"] for entry in entries], [REMOVE, REVIEWED_REMOVE])
+        self.assertIsNone(entries[0]["verified"])
+        self.assertEqual(entries[1]["before"]["review"]["previous_attempt"], prior)
+
+    def test_verified_move_changes_cleanup_parent_only_to_an_owned_project(self):
+        source, dest = ref("source", "project"), ref("dest", "project")
+        task = ref("task")
+        self.own("source", source)
+        self.own("dest", dest)
+        self.own("task", task, parent=source)
+        before = self.capture(item(source, children=[task]), item(dest), item(task, parent=source))
+        foreign = ref("foreign", "project")
+        wrong = self.capture(item(source), item(foreign, children=[task]), item(task, parent=foreign))
+        with self.assertRaises(ValueError):
+            self.ledger.record_verified_project_move("task", before, wrong)
+        self.assertEqual(self.ledger.owned("task"), (task, source))
+        after = self.capture(item(source), item(dest, children=[task]), item(task, parent=dest))
+        self.ledger.record_verified_project_move("task", before, after)
+        self.assertEqual(self.ledger.owned("task"), (task, dest))
+        self.assertEqual(self.preview(*after["items"])["task"]["action"], REMOVE)
 
     def test_cleanup_in_finally_after_success_failed_assertion_and_exception(self):
         for name, failure, status in (("ok", None, "open"), ("assertion", AssertionError, "completed"),

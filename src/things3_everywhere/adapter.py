@@ -77,9 +77,9 @@ class ThingsAppleScriptAdapter:
             raise BridgeError("INVALID_RESPONSE", "Things returned a different task ID.")
         return result
 
-    def get_tasks(self, ids, *, include_notes=False, include_parent=False, include_activation_date=False):
+    def get_tasks(self, ids, *, include_notes=False, include_parent=False, include_activation_date=False, include_membership=False):
         from .batch import checked_response, request_value
-        request = request_value(ids, include_notes, include_parent, include_activation_date)
+        request = request_value(ids, include_notes, include_parent, include_activation_date, include_membership)
         return checked_response(self.transport.call('get_tasks', request), request)
 
     def show_item(self, kind, id, execution='preview'):
@@ -194,6 +194,9 @@ class ThingsAppleScriptAdapter:
         else:
             kind = 'task'
             payload = {'scope': request['scope']}
+            project_id = request.get('filters', {}).get('project_id')
+            if project_id is not None:
+                payload['logbook_project_id'] = project_id
             if 'history' in request:
                 payload['history'] = request['history']
             if request.get('include_activation_date'):
@@ -201,6 +204,9 @@ class ThingsAppleScriptAdapter:
             response = self.transport.call('workspace_tasks', payload)
         rows = checked_rows(response, kind, request.get('history', {}).get('fields', ()),
                             include_activation_date=request.get('include_activation_date', False))
+        if request['operation'] == 'tasks' and 'logbook_project_id' in payload:
+            if any(row['project_id'] != payload['logbook_project_id'] for row in rows):
+                raise BridgeError('IDENTITY_CONFLICT', 'Logbook task parent conflicts with the requested exact project.')
         if request['operation'] == 'tasks' and request['scope']['kind'] in ('area', 'project'):
             scope = request['scope']
             for row in rows:

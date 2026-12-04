@@ -485,10 +485,19 @@ class WorkspaceReads:
                     'Counts exclude project wrappers and children absent from application to-dos. No logged-only projects, notes, task titles or tags are read.'
                 ]
             if request.get('scope') == {'kind': 'builtin', 'id': 'Logbook'} and ('history' in request or any(k in request['filters'] for k in ('project_id', 'direct_area_id'))):
+                native_window = request.get('history', {}).get('window') is not None
+                native_project = 'project_id' in request['filters']
+                cap_stage = 'before_filters'
+                if native_window and native_project:
+                    cap_stage = 'after_native_date_window_and_project_before_other_filters'
+                elif native_window:
+                    cap_stage = 'after_native_date_window_before_other_filters'
+                elif native_project:
+                    cap_stage = 'after_native_project_before_other_filters'
                 result['history'] = dict(coverage='logbook_only', unlogged_completed_included=False,
                                          date_precision='local_calendar_date', timezone='system_local',
-                                         native_date_window=request.get('history', {}).get('window') is not None,
-                                         candidate_cap_stage='after_native_date_window_before_other_filters' if request.get('history', {}).get('window') else 'before_filters',
+                                         native_date_window=native_window,
+                                         candidate_cap_stage=cap_stage,
                                          parent_semantics='observed_current_relationships_not_original_assignment')
                 result['limitations'].append('Logbook only; completed items awaiting logging are excluded. Missing parents do not establish original assignment. Lifecycle properties require matching status; dates may be edited in Things.')
             if usage:

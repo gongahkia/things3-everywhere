@@ -91,8 +91,8 @@ end recordTime
         start = source.index('on ' + handler + '\n')
         end = source.index('end ' + name, start)
         source = source[:start] + source[start:end].replace(target, 'my recordTime("' + label + '", measuredStart)\n        ' + target) + source[end:]
-    source = source.replace('set scopeCandidates to my taskReferences(scopeContainer, history)',
-        'set enumerationStart to my tick()\n                    set scopeCandidates to my taskReferences(scopeContainer, history)')
+    selection = 'set scopeCandidates to my taskReferences(scopeContainer, history, logbookProject)'
+    source = source.replace(selection, 'set enumerationStart to my tick()\n                    ' + selection)
     source = source.replace('set candidates to my bounded(contents of scopeCandidates)',
         'set candidates to my bounded(contents of scopeCandidates)\n                        my recordTime("task_enumeration", enumerationStart)')
     source = source.replace('response\'s setObject:rows forKey:"rows"',

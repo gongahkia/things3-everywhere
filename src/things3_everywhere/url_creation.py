@@ -271,11 +271,15 @@ class LoopbackCallbacks:
                     status = 409
                 else:
                     status = receiver.attempt.receive(self.path, host)
-                self.send_response(status)
+                # The callback has already been consumed. A no-content response
+                # lets the browser keep its current document without loading a
+                # localhost receipt page.
+                self.send_response(204 if status == 200 else status)
                 self.send_header('Cache-Control', 'no-store')
                 self.send_header('Referrer-Policy', 'no-referrer')
                 self.send_header('Connection', 'close')
-                self.send_header('Content-Length', '0')
+                if status != 200:
+                    self.send_header('Content-Length', '0')
                 self.end_headers()
 
         port = self.attempt.prepared.callbacks.port if self.attempt is not None else 0

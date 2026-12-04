@@ -1,6 +1,7 @@
 """Fixed AppleScript executable, JSON over stdin, no shell or content in argv."""
 
 from pathlib import Path
+from threading import Lock
 import json
 import os
 import plistlib
@@ -107,13 +108,36 @@ class AppleScriptTransport:
         self.run = run
         self.preflight = preflight or self._preflight
         self.timeout = timeout
+        self._dictionary_lock = Lock()
+        self._dictionary_cache = None
 
     def _preflight(self):
         app = find_app(self.app_path)
-        summary = dictionary_summary(app, run=self.run)
-        if not summary["required_terms_present"]:
-            raise BridgeError("UNSUPPORTED_INTERFACE", "The installed Things dictionary lacks required terms.")
-        return summary
+        with self._dictionary_lock:
+            signature = self._dictionary_signature(app)
+            if signature is not None and self._dictionary_cache and self._dictionary_cache[0] == signature:
+                return self._dictionary_cache[1]
+            self._dictionary_cache = None
+            summary = dictionary_summary(app, run=self.run)
+            if not summary["required_terms_present"]:
+                raise BridgeError("UNSUPPORTED_INTERFACE", "The installed Things dictionary lacks required terms.")
+            if signature is not None and signature == self._dictionary_signature(app):
+                self._dictionary_cache = (signature, summary)
+            return summary
+
+    @staticmethod
+    def _dictionary_signature(app):
+        contents = app / "Contents"
+        info = contents / "Info.plist"
+        try:
+            with info.open("rb") as stream:
+                if plistlib.load(stream).get("OSAScriptingDefinition") != "Things.sdef":
+                    return None
+            files = (info, contents / "Resources" / "Things.sdef")
+            return (app.resolve(), *((stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+                                     for stat in (path.stat() for path in files)))
+        except (OSError, plistlib.InvalidFileException):
+            return None
 
     def call(self, operation, payload):
         if operation not in {"today", "inbox", "search", "get", "get_tasks", "selected_tasks", "prepare_show", "show_item", "create", "inspect_task", "show_task", "verify_task", "workspace_collections", "workspace_tasks", "workspace_notes", "prepare_creation", "inspect_creation", "get_collection", "get_task_parent", "prepare_project", "inspect_project", "inspect_move", "prepare_area", "create_area", "inspect_area", "prepare_tag", "create_tag", "inspect_tag", "inspect_tag_usage"}:
@@ -183,6 +207,10 @@ class AppleScriptTransport:
                 if operation == 'workspace_tasks' and 'history' in payload:
                     from .workspace import native_history_value
                     checked['history'] = native_history_value(checked['scope'], payload['history'])
+                if 'logbook_project_id' in payload:
+                    if operation != 'workspace_tasks' or checked['scope'] != {'kind': 'builtin', 'id': 'Logbook'}:
+                        v.invalid('Native historical project selection requires explicit Logbook scope.')
+                    checked['logbook_project_id'] = v.task_id(payload['logbook_project_id'])
                 if operation == 'workspace_notes':
                     ids = payload.get('ids')
                     if type(ids) is not list or not 1 <= len(ids) <= 100:
@@ -197,9 +225,11 @@ class AppleScriptTransport:
                 payload = checked
         elif operation == "get_tasks":
             from .batch import request_value
-            if type(payload) is not dict or set(payload) - {'ids', 'include_notes', 'include_parent', 'include_activation_date'}:
+            if type(payload) is not dict or set(payload) - {'ids', 'include_notes', 'include_parent', 'include_activation_date', 'include_membership'}:
                 v.invalid('Unknown internal batch arguments.')
-            payload = request_value(payload.get('ids'), payload.get('include_notes', False), payload.get('include_parent', False), activation_requested)
+            payload = request_value(payload.get('ids'), payload.get('include_notes', False),
+                                    payload.get('include_parent', False), activation_requested,
+                                    payload.get('include_membership', False))
         elif operation == 'prepare_project':
             from .project_creation import request_value
             if type(payload) is not dict or set(payload) - {'fields', 'area_id'}:

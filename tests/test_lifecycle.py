@@ -193,6 +193,23 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(p['notes_search']['searched_count'], 1)
         self.assertIn('notes', p['tasks'][0])
 
+    def test_exact_logbook_project_is_forwarded_and_narrows_before_the_cap(self):
+        t = LifecycleTransport(600)
+        t.rows[-1][5] = 'project-only'
+        reads = WorkspaceReads(ThingsAppleScriptAdapter(transport=t))
+        for filters in ({'project_id': 'project-only'}, {**WINDOW, 'project_id': 'project-only'}):
+            page = reads.tasks(LOGBOOK, filters)
+            self.assertEqual([task['id'] for task in page['tasks']], ['history-0599'])
+            self.assertEqual(page['scanned_count'], 1)
+            self.assertEqual(t.calls[-1][1]['logbook_project_id'], 'project-only')
+        self.code('SNAPSHOT_LIMIT', lambda: reads.tasks(LOGBOOK, WINDOW))
+
+    def test_logbook_project_conflict_in_native_read_fails_closed(self):
+        def conflicted(operation, payload):
+            return {'rows': [self.transport.rows[0]]}
+        self.transport.call = conflicted
+        self.code('IDENTITY_CONFLICT', lambda: self.query({'project_id': 'different'}))
+
     def test_filter_before_pagination_stable_ids_no_duplicate_or_skipped_matches(self):
         self.transport.rows.reverse()
         self.transport.rows[1][1] = 'other'

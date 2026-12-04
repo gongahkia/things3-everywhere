@@ -51,6 +51,29 @@ An input capture contains `run_id`, the exact ledger `source` object, a new `cap
 4. Re-inspect both scopes after the action, including Repeating when applicable, with a new capture ID. Record a `verify` event with the returned `attempt` ID and new `capture`. For an already absent exact ID with full relevant coverage and no outstanding attempt, use `record_absent` with `label` and `capture`. Record discrepancies, failed actions and read limitations in the local run log. Keep uncertain attempts open through restart. No time-based retry is allowed.
 5. Recheck a heading or container separately. The planner requires it to be empty across relevant active and Logbook contents and known child IDs to be verified absent. Foreign, unknown and ambiguous contents are blockers. Leave them untouched. A heading without a usable exact ID remains unresolved. A checklist row lacking a native ID is recorded as ambiguous under its exact task. Never target a row by text or position alone. If cleanup requires removing the whole task with its checklist, the operator must separately verify the task's exact ID and positively account for every row as run-created. Do this only in the isolated disposable library with separate authorization and record the evidence and outcome manually. Otherwise retain the task.
 
+### Automated ordinary fixture control on the Mac
+
+For an authorized run on Things 3.24.1 build 32401504, run
+`.venv/bin/python scripts/native_fixture_campaign.py --run "$HOME/Things3Acceptance"`
+with an existing private ledger root. The controller uses a separate stdio
+instance to create one project and two ordinary to-dos. Exact owned IDs guard
+the native lifecycle and Trash controls. It verifies changes through MCP reads
+and keeps local cleanup evidence in the fixture ledger. The build-scoped
+observer reads the live SQLite store through a read-only WAL snapshot and uses
+only the known fixture IDs and their direct relationships. These observations
+provide no general recurrence classification or production write authority.
+
+Use `--cleanup <ledger-path>` to reconcile an interrupted campaign. A journaled,
+uncertain dispatch only receives fresh verification. The controller exits
+nonzero if any authorized fixture remains unresolved. Things Trash is retained.
+
+With `--run`, `--deadline-probe` uses one project and one task to check a
+fixture-scoped MCP deadline update and independently verify native clearing with
+`delete due date of targetItem`. The tested assignment-style clear returned
+`-1700`. The `--move-probe` adds a second owned project and verifies a native
+move through the production manual handoff. Positive placement is recorded in
+the ledger before teardown. These probes establish fixture behavior only.
+
 ## A. Basic identity and lifecycle
 
 1. Use the generated run ID as the run label and replace `M6A-01` in the examples below. Record iOS and Things versions, language and time zone. Create the five to-dos in the dedicated fixture project with the Things **+** button. For this stage leave scheduling, tags, notes and repetition unset.

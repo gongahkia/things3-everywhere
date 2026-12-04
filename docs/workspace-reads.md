@@ -17,6 +17,10 @@ original release evidence.
 
 ## Discovery and scopes
 
+An exact `filters.project_id` on Logbook narrows the native candidate set before
+the 500-entry cap. Date windows can be combined with this filter. The bridge
+checks every returned task's actual project ID again before returning rows.
+
 ```json
 {"kind":"project","page_size":25}
 ```

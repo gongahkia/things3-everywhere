@@ -1,7 +1,6 @@
 # Bounded exact-ID task batches (Tranche 21)
 
-Introduced in `tranche21.0`; current source schema `tranche24a.0`, package 0.1.0,
-seventeen public MCP tools. Registered Tranche 21 acceptance passed on 2026-11-17;
+Introduced in `tranche21.0`. Registered Tranche 21 acceptance passed on 2026-11-17;
 see the [Tranche 22 acceptance report](tranche-22-report.md). The batch contract is
 unchanged by query sorting.
 `things_get_tasks` retrieves existing ordinary tasks in one read-only request.
@@ -12,8 +11,9 @@ Projects and areas belong to `things_get_collection`.
 {"ids":["TASK_ID_1","TASK_ID_2"],"include_notes":false,"include_parent":false}
 ```
 
-The only arguments are `ids` (required), `include_notes` and `include_parent`.
-Both flags default to false and require booleans. IDs require the established
+The required argument is `ids`. The optional boolean projections
+`include_notes`, `include_parent`, `include_activation_date` and
+`include_membership` default to false. IDs require the established
 1–128 ASCII letter/digit/period/underscore/hyphen form. Supply 1–25 distinct IDs
 discovered through public reads; duplicates and unknown arguments are rejected.
 There is no title lookup, arbitrary expression, SQL, script or property language.
@@ -176,3 +176,14 @@ in cursor change detection without raw contents in cursor state. Existing notes,
 identity, lifecycle, parent, sorting and budget contracts remain. See
 [scheduling observations](scheduling-observations.md) and the
 [Tranche 24A report](tranche-24a-report.md) for evidence and acceptance gaps.
+
+## Exact-ID scope observations
+
+Set `include_membership=true` to add `membership` to each result, including
+item-local errors. The keys `application`, `logbook` and `trash` report
+`present` or `not_observed` for the exact ID in each AppleScript to-do
+collection. The corresponding collections can overlap. A top-level Trash
+match carries no task contents by itself. The Trash collection does not expose
+children nested under a trashed project, and a miss in any scope is insufficient
+evidence of deletion, ordinary type or recurrence eligibility. Existing task
+lookup outcomes and default projections are preserved.

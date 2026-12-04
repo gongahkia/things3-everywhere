@@ -453,18 +453,55 @@ on batchTaskEntry(targetID, includeNotes, includeParent, remainingNotesBytes, in
     return {entry, notesBytes}
 end batchTaskEntry
 
+on batchMembershipLists()
+    tell application id "com.culturedcode.ThingsMac"
+        considering case
+            set trashLists to lists whose name is "Trash"
+            if (count of trashLists) is not 1 then error number 7110
+            return {my builtinList("Logbook"), item 1 of trashLists}
+        end considering
+    end tell
+end batchMembershipLists
+
+on batchMembership(targetID, membershipLists)
+    set membership to current application's NSMutableDictionary's dictionary()
+    tell application id "com.culturedcode.ThingsMac"
+        considering case
+            set scopeNames to {"application", "logbook", "trash"}
+            set {logbookList, trashList} to membershipLists
+            set matchesByScope to {(to dos whose id is targetID), (to dos of logbookList whose id is targetID), (to dos of trashList whose id is targetID)}
+            repeat with scopeIndex from 1 to 3
+                set hits to item scopeIndex of matchesByScope
+                set scopeValue to "not_observed"
+                if (count of hits) > 1 then error number 7106
+                if (count of hits) is 1 then
+                    if id of item 1 of hits is not targetID then error number 7105
+                    set scopeValue to "present"
+                end if
+                membership's setObject:scopeValue forKey:(item scopeIndex of scopeNames)
+            end repeat
+        end considering
+    end tell
+    return membership
+end batchMembership
+
 on batchTasks(request)
     set requestedIDs to request's objectForKey:"ids"
     set itemCount to requestedIDs's |count|() as integer
     if itemCount < 1 or itemCount > 25 then error number 7103
     set includeNotes to (request's objectForKey:"include_notes") as boolean
     set includeParent to (request's objectForKey:"include_parent") as boolean
+    set membershipRequested to request's objectForKey:"include_membership"
+    if membershipRequested is not missing value and membershipRequested as boolean then set membershipLists to my batchMembershipLists()
     set entries to current application's NSMutableArray's array()
     set notesBytes to 0
     set responseBytes to 0
     repeat with requestedID in (requestedIDs as list)
         set checked to my batchTaskEntry(requestedID as text, includeNotes, includeParent, 524288 - notesBytes, my activationRequested(request))
         set entry to item 1 of checked
+        if membershipRequested is not missing value and membershipRequested as boolean then
+            entry's setObject:(my batchMembership(requestedID as text, membershipLists)) forKey:"membership"
+        end if
         set notesBytes to notesBytes + item 2 of checked
         set encoded to current application's NSJSONSerialization's dataWithJSONObject:entry options:0 |error|:(missing value)
         if (encoded's |length|() as integer) > 200000 then error number 7113
@@ -558,9 +595,10 @@ on projectPreflight(request)
     set unclassifiedHistoryIDs to {}
     set titleBytes to 0
     tell application id "com.culturedcode.ThingsMac"
-        set activeProjects to projects
-        -- this installed dictionary exposes built-in children as to dos, not projects.
-        set loggedItems to to dos of loggedList
+        -- bound native name candidates before reading individual properties.
+        -- the byte comparison below still decides what counts as an exact match.
+        set activeProjects to projects whose name is requestedTitle
+        set loggedItems to to dos of loggedList whose name is requestedTitle
         if (count of activeProjects) + (count of loggedItems) > 500 then error number 7111
         repeat with candidate in activeProjects
             set candidateName to name of candidate

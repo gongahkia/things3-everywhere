@@ -91,9 +91,9 @@ class ThingsService:
         v.boolean(include_notes, 'include_notes')
         return self.adapter.get_selected_tasks(include_notes=include_notes)
 
-    def get_tasks(self, ids, include_notes=False, include_parent=False, include_activation_date=False):
+    def get_tasks(self, ids, include_notes=False, include_parent=False, include_activation_date=False, include_membership=False):
         from .batch import request_value
-        return self.adapter.get_tasks(**request_value(ids, include_notes, include_parent, include_activation_date))
+        return self.adapter.get_tasks(**request_value(ids, include_notes, include_parent, include_activation_date, include_membership))
 
     def get_task(self, id, include_parent=False, include_notes=True, include_activation_date=False):
         v.boolean(include_parent, "include_parent")

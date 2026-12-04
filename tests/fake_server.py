@@ -130,9 +130,9 @@ class ManualFakeAdapter(FakeAdapter):
     def get_selected_tasks(self, include_notes=False):
         return self.ui_adapter().get_selected_tasks(include_notes)
 
-    def get_tasks(self, ids, *, include_notes=False, include_parent=False, include_activation_date=False):
+    def get_tasks(self, ids, *, include_notes=False, include_parent=False, include_activation_date=False, include_membership=False):
         from things3_everywhere.batch import checked_response, request_value
-        request = request_value(ids, include_notes, include_parent, include_activation_date)
+        request = request_value(ids, include_notes, include_parent, include_activation_date, include_membership)
         entries = []
         recurrences = {}
         for id in ids:
@@ -151,6 +151,9 @@ class ManualFakeAdapter(FakeAdapter):
                     raise
                 entry = {'id': id, 'outcome': 'not_found' if error.code == 'NOT_FOUND' else 'unsupported_kind',
                          'error_code': error.code}
+            if include_membership:
+                entry['membership'] = {'application': 'present' if entry['outcome'] == 'found' else 'not_observed',
+                                       'logbook': 'not_observed', 'trash': 'not_observed'}
             entries.append(entry)
         result = checked_response({'ok': True, 'results': entries}, request)
         for entry in result['results']:

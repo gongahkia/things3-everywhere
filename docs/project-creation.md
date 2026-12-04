@@ -102,7 +102,9 @@ The service validates all input, acquires one process-local attempt slot and the
 shared service write lock, then checks local dispatcher prerequisites, exact tag
 eligibility, optional typed area identity and exact project-name duplicates.
 Duplicate coverage is application projects plus typed project identities among
-Logbook entries, capped at 500 combined entries and 2,000,000 UTF-8 name bytes.
+Logbook entries. Native title predicates narrow both collections before the
+combined cap of 500 candidates and 2,000,000 UTF-8 name bytes. The bridge compares
+candidate names byte-for-byte before classifying exact duplicates.
 Trash and unobserved device history are excluded. No title is treated as a global
 identity, and the scan is not an atomic reservation against another device.
 

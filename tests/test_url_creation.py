@@ -272,7 +272,8 @@ class URLCreationTests(unittest.TestCase):
             handler.headers.replace_header('Host', ADDRESS.authority)
             handler.send_response.reset_mock()
             handler.do_GET()
-            handler.send_response.assert_called_once_with(200)
+            handler.send_response.assert_called_once_with(204)
+            self.assertFalse(any(args[0].lower() == 'content-length' for args, _ in handler.send_header.call_args_list[-3:]))
             self.assertEqual(self.attempt.result.task_id, 'synthetic-created')
 
     def test_nonloopback_peer_and_duplicate_host_headers_do_not_consume(self):

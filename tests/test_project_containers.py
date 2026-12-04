@@ -500,7 +500,8 @@ return codes
 
     def test_native_duplicate_scan_uses_exact_bytes_and_history(self):
         text=SCRIPT.read_text(); handler=text.split('on projectPreflight(')[1].split('end projectPreflight')[0]
-        self.assertIn('to dos of loggedList',handler)
+        self.assertIn('projects whose name is requestedTitle',handler)
+        self.assertIn('to dos of loggedList whose name is requestedTitle',handler)
         self.assertIn('exists project id candidateID',handler)
         self.assertIn('class of typedProject, count of loggedMatches',handler)
         self.assertIn('> 500',handler)

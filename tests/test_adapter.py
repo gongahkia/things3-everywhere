@@ -1,7 +1,9 @@
 import json
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
@@ -128,6 +130,31 @@ class AdapterTests(unittest.TestCase):
         self.assertTrue(summary["required_terms_present"])
         self.assertFalse(summary["recurrence_detection_supported"])
         self.assertEqual(run.call_args.args[0][0], "/usr/bin/sdef")
+
+    def test_dictionary_preflight_reuses_only_the_same_bundle_resources(self):
+        with TemporaryDirectory() as folder:
+            app = Path(folder) / "Things3.app"
+            resources = app / "Contents/Resources"
+            resources.mkdir(parents=True)
+            info = app / "Contents/Info.plist"
+            info.write_bytes(plistlib.dumps({"OSAScriptingDefinition": "Things.sdef"}))
+            dictionary = resources / "Things.sdef"
+            dictionary.write_text("version-one")
+            with patch("things3_everywhere.transport.find_app", return_value=app), patch(
+                "things3_everywhere.transport.dictionary_summary",
+                return_value={"required_terms_present": True}
+            ) as load:
+                transport = AppleScriptTransport()
+                transport.preflight()
+                transport.preflight()
+                self.assertEqual(load.call_count, 1)
+                dictionary.write_text("version-two-length-changed")
+                transport.preflight()
+                self.assertEqual(load.call_count, 2)
+                info.write_bytes(plistlib.dumps({"OSAScriptingDefinition": "Other.sdef"}))
+                transport.preflight()
+                transport.preflight()
+                self.assertEqual(load.call_count, 4)
 
     @unittest.skipUnless(sys.platform == "darwin", "AppleScript helper test requires macOS")
     def test_pure_applescript_json_and_calendar_helpers(self):
