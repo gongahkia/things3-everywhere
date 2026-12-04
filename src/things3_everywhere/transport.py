@@ -1,0 +1,404 @@
+"""Fixed AppleScript executable, JSON over stdin, no shell or content in argv."""
+
+from pathlib import Path
+import json
+import os
+import plistlib
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+from .errors import BridgeError
+from .safety import WritePolicy
+from . import validation as v
+
+BUNDLE_ID = "com.culturedcode.ThingsMac"
+SCRIPT = Path(__file__).with_name("things.applescript")
+
+
+def find_app(configured: str | None = None) -> Path:
+    if sys.platform != "darwin":
+        raise BridgeError("MACOS_REQUIRED", "This adapter requires macOS with Things 3 installed.")
+    if configured and (not Path(configured).is_absolute() or not configured.endswith(".app")):
+        raise BridgeError("INVALID_CONFIG", "THINGS_APP_PATH must be an absolute .app path.")
+    candidates = [Path(configured)] if configured else [
+        base / name for base in (Path("/Applications"), Path.home() / "Applications")
+        for name in ("Things3.app", "Things.app")]
+    for app in candidates:
+        try:
+            with (app / "Contents/Info.plist").open("rb") as stream:
+                metadata = plistlib.load(stream)
+            if metadata.get("CFBundleIdentifier") == BUNDLE_ID:
+                return app
+        except (OSError, plistlib.InvalidFileException):
+            continue
+    raise BridgeError("APP_NOT_FOUND", "Things 3 was not found. Install/open Things, or set "
+                      "THINGS_APP_PATH to its app bundle. No database fallback is available.")
+
+
+def dictionary_summary(app: Path, *, run=subprocess.run) -> dict:
+    try:
+        result = run(["/usr/bin/sdef", str(app)], capture_output=True, timeout=10, check=False)
+    except subprocess.TimeoutExpired:
+        raise BridgeError("TIMEOUT", "Reading the Things scripting dictionary timed out.") from None
+    except OSError:
+        raise BridgeError("DICTIONARY_UNAVAILABLE", "The macOS sdef tool is unavailable.") from None
+    if result.returncode:
+        raise BridgeError("DICTIONARY_UNAVAILABLE", "The Things scripting dictionary could not be read.")
+    try:
+        root = ET.fromstring(result.stdout)
+    except ET.ParseError:
+        raise BridgeError("DICTIONARY_UNAVAILABLE", "Things returned an invalid scripting dictionary.") from None
+    properties = {p.get("name") for p in root.iter("property")}
+    classes = {p.get("name") for p in root.iter("class")}
+    native_classes = {c.get('name'): c for c in root.iter('class')}
+    area = native_classes.get('area')
+    lists = native_classes.get('list')
+    application = native_classes.get('application')
+    project = native_classes.get('project')
+    todo = native_classes.get('to do')
+    area_interface = (area is not None and area.get('code') == 'tsaa' and area.get('inherits') == 'list'
+        and lists is not None and lists.get('code') == 'tsls'
+        and any(p.get('name') == 'id' and p.get('type') == 'text' and p.get('access') == 'r' for p in lists.findall('property'))
+        and any(p.get('name') == 'name' and p.get('type') == 'text' and p.get('access') == 'rw' for p in lists.findall('property'))
+        and any(e.get('type') == 'tag' for e in area.findall('element'))
+        and any(e.get('type') == 'to do' for e in area.findall('element'))
+        and application is not None
+        and {'area', 'project'} <= {e.get('type') for e in application.findall('element')}
+        and project is not None and project.get('code') == 'tspt' and project.get('inherits') == 'to do'
+        and todo is not None and todo.get('code') == 'tstk'
+        and any(p.get('name') == 'area' and p.get('type') == 'area' for p in todo.findall('property'))
+        and any(p.get('name') == 'project' and p.get('type') == 'project' for p in todo.findall('property'))
+        and any(c.get('name') == 'make' and c.get('code') == 'corecrel'
+                and any(r.get('type') == 'specifier' for r in c.findall('result')) for c in root.iter('command')))
+    required = {"id", "name", "notes", "tag names", "due date", "status"}
+    compatible = required <= properties and {"to do", "list", "tag"} <= classes
+    return {"required_terms_present": compatible,
+            'area_creation_present': bool(area_interface),
+            'tag_creation_present': bool(native_classes.get('tag') is not None
+                and native_classes['tag'].get('code') == 'tstg'
+                and {('id', 'text'), ('name', 'text'), ('parent tag', 'tag')} <= {
+                    (p.get('name'), p.get('type')) for p in native_classes['tag'].findall('property')}
+                and any(p.get('name') == 'id' and p.get('access') == 'r'
+                        for p in native_classes['tag'].findall('property'))
+                and application is not None and any(e.get('type') == 'tag' for e in application.findall('element'))
+                and any(c.get('name') == 'make' and any(r.get('type') == 'specifier' for r in c.findall('result'))
+                        for c in root.iter('command'))),
+            "lifecycle_dates_present": {"completion date", "cancellation date"} <= properties,
+            "selection_present": any(e.get('type') == 'selected to do' and e.get('access') == 'r'
+                                     for e in root.iter('element')) and
+                                 any(e.get('name') == 'selected to do' and e.get('code') == 'tslt'
+                                     and e.get('inherits') == 'to do' for e in root.iter('class')),
+            "show_present": any(e.get('name') == 'show' and e.get('code') == 'THGSshow'
+                                for e in root.iter('command')),
+            "activation_date_present": any(c.get('name') == 'to do' and c.get('code') == 'tstk'
+                                           and any(p.get('name') == 'activation date' and p.get('code') == 'actd'
+                                                   and p.get('type') == 'date' and p.get('access') == 'r'
+                                                   and p.get('hidden') != 'yes' for p in c.findall('property'))
+                                           for c in root.iter('class')),
+            "start_date_supported": False, "recurrence_detection_supported": False}
+
+
+class AppleScriptTransport:
+    def __init__(self, policy=WritePolicy(), *, app_path=None, run=subprocess.run,
+                 preflight=None, timeout=20):
+        self.policy = policy
+        self.app_path = app_path
+        self.run = run
+        self.preflight = preflight or self._preflight
+        self.timeout = timeout
+
+    def _preflight(self):
+        app = find_app(self.app_path)
+        summary = dictionary_summary(app, run=self.run)
+        if not summary["required_terms_present"]:
+            raise BridgeError("UNSUPPORTED_INTERFACE", "The installed Things dictionary lacks required terms.")
+        return summary
+
+    def call(self, operation, payload):
+        if operation not in {"today", "inbox", "search", "get", "get_tasks", "selected_tasks", "prepare_show", "show_item", "create", "inspect_task", "show_task", "verify_task", "workspace_collections", "workspace_tasks", "workspace_notes", "prepare_creation", "inspect_creation", "get_collection", "get_task_parent", "prepare_project", "inspect_project", "inspect_move", "prepare_area", "create_area", "inspect_area", "prepare_tag", "create_tag", "inspect_tag", "inspect_tag_usage"}:
+            raise BridgeError("UNSUPPORTED_OPERATION", "This transport operation is not available.")
+        activation_requested = v.boolean(payload.get('include_activation_date', False), 'include_activation_date')
+        if 'include_activation_date' in payload and operation not in {'get', 'get_task_parent', 'get_tasks', 'workspace_tasks'}:
+            v.invalid('This internal operation does not support activation-date projection.')
+        workspace = operation.startswith("workspace_")
+        writing = operation in {"create", "create_area", "create_tag"}
+        area_operation = operation in {'prepare_area', 'create_area', 'inspect_area'}
+        tag_operation = operation in {'prepare_tag', 'create_tag', 'inspect_tag', 'inspect_tag_usage'} or (workspace and payload.get('kind') == 'tag')
+        navigating = operation == 'show_item'
+        projected = operation in {"today", "inbox", "search", "get", "get_task_parent"}
+        if "include_notes" in payload and not projected and operation not in {"get_collection", "get_tasks", "selected_tasks"}:
+            v.invalid("This internal operation does not support a notes projection.")
+        include_notes = v.boolean(payload.get("include_notes", True), "include_notes") if projected else None
+        if area_operation:
+            from .area_creation import request_value
+            if operation == 'inspect_area':
+                if type(payload) is not dict or set(payload) != {'id'}:
+                    v.invalid('Area inspection requires one exact ID.')
+                payload = {'id': v.task_id(payload['id'])}
+            else:
+                keys = {'fields', 'execution'} if writing else {'fields'}
+                if type(payload) is not dict or set(payload) != keys:
+                    v.invalid('Unknown native area arguments.')
+                if writing:
+                    self.policy.require(payload['execution'])
+                payload = {**request_value(payload['fields']), **({'execution': 'execute'} if writing else {})}
+        elif tag_operation and not workspace:
+            from .tag_creation import request_value
+            if operation in {'inspect_tag', 'inspect_tag_usage'}:
+                if type(payload) is not dict or set(payload) != {'id'}:
+                    v.invalid('Tag inspection requires one exact ID.')
+                payload = {'id': v.task_id(payload['id'])}
+            else:
+                keys = {'fields', 'execution'} if writing else {'fields'}
+                if type(payload) is not dict or set(payload) != keys:
+                    v.invalid('Unknown native tag arguments.')
+                if writing:
+                    self.policy.require(payload['execution'])
+                payload = {**request_value(payload['fields']), **({'execution': 'execute'} if writing else {})}
+        elif operation in {'prepare_show', 'show_item'}:
+            from .ui import show_request
+            if type(payload) is not dict or set(payload) != {'kind', 'id', 'execution'}:
+                v.invalid('Unknown internal navigation arguments.')
+            payload = show_request(**payload)
+            if payload['execution'] != ('show' if navigating else 'preview'):
+                v.invalid('Navigation operation and execution must agree.')
+        elif operation == 'selected_tasks':
+            if type(payload) is not dict or set(payload) != {'include_notes'}:
+                v.invalid('Unknown internal selection arguments.')
+            payload = {'include_notes': v.boolean(payload['include_notes'], 'include_notes')}
+        elif workspace:
+            from .workspace import KINDS, scope_value
+            if operation == 'workspace_collections':
+                if set(payload) - {'kind', 'include_open_counts'}:
+                    v.invalid('Unknown collection arguments.')
+                if payload.get('kind') not in KINDS:
+                    v.invalid('Unsupported collection kind.')
+                include_counts = v.boolean(payload.get('include_open_counts', False), 'include_open_counts')
+                if include_counts and payload['kind'] != 'project':
+                    v.invalid('Project counts require project discovery.')
+                payload = {'kind': payload['kind'], **({'include_open_counts': True} if include_counts else {})}
+            else:
+                checked = {'scope': scope_value(payload.get('scope'))}
+                if operation == 'workspace_tasks' and 'history' in payload:
+                    from .workspace import native_history_value
+                    checked['history'] = native_history_value(checked['scope'], payload['history'])
+                if operation == 'workspace_notes':
+                    ids = payload.get('ids')
+                    if type(ids) is not list or not 1 <= len(ids) <= 100:
+                        v.invalid('Notes require one to 100 stable IDs.')
+                    checked['ids'] = [v.task_id(id) for id in ids]
+                    if 'byte_limit' in payload:
+                        from .workspace import NOTES_SEARCH_BYTES
+                        budget = payload['byte_limit']
+                        if type(budget) is not int or not 0 <= budget <= NOTES_SEARCH_BYTES:
+                            v.invalid('Invalid internal notes-search byte limit.')
+                        checked['byte_limit'] = budget
+                payload = checked
+        elif operation == "get_tasks":
+            from .batch import request_value
+            if type(payload) is not dict or set(payload) - {'ids', 'include_notes', 'include_parent', 'include_activation_date'}:
+                v.invalid('Unknown internal batch arguments.')
+            payload = request_value(payload.get('ids'), payload.get('include_notes', False), payload.get('include_parent', False), activation_requested)
+        elif operation == 'prepare_project':
+            from .project_creation import request_value
+            if type(payload) is not dict or set(payload) - {'fields', 'area_id'}:
+                v.invalid('Unknown internal project arguments.')
+            payload = request_value(payload.get('fields'), payload.get('area_id'))
+        elif operation == 'inspect_move':
+            from .details import movement_destination
+            if type(payload) is not dict or set(payload) != {'id', 'destination'}:
+                v.invalid('Movement inspection requires exact task and typed destination IDs.')
+            payload = {'id': v.task_id(payload['id']), 'destination': movement_destination(payload['destination'])}
+        elif operation == 'inspect_project':
+            if type(payload) is not dict or 'id' not in payload or set(payload) - {'id', 'area_id'}:
+                v.invalid('Project inspection requires one exact ID and optional exact area_id.')
+            payload = {key: v.task_id(value) for key, value in payload.items()}
+        elif operation == "get_collection":
+            from .details import collection_request
+            payload = collection_request(payload.get("kind"), payload.get("id"), payload.get("include_notes", False))
+        elif writing or operation == "prepare_creation":
+            destination = v.destination(payload.get("destination"))
+            fields = v.creation_fields(payload.get("fields"), destination)
+            if writing:
+                self.policy.require(payload.get("execution", "preview"), creation=(fields, destination))
+                v.require_creation_support(fields, destination)
+                if destination["kind"] != "builtin":
+                    raise BridgeError("UNSUPPORTED_CREATION_COMBINATION", "AppleScript creation is restricted to Inbox.")
+            payload = {"fields": fields, "destination": destination,
+                       "execution": "execute" if writing else "preview"}
+        elif operation in {"get", "inspect_task", "show_task", "verify_task", "inspect_creation", "get_task_parent"}:
+            checked = {"id": v.task_id(payload.get("id"))}
+            if operation == "inspect_creation" and "destination" in payload:
+                checked["destination"] = v.destination(payload["destination"])
+            payload = checked
+        elif operation == "search":
+            payload = {"query": v.text(payload.get("query"), "query", 500, nonempty=True),
+                       "limit": v.limit(payload.get("limit", 50))}
+        else:
+            payload = {"limit": v.limit(payload.get("limit", 50))}
+        if projected:
+            payload["include_notes"] = include_notes
+        if activation_requested:
+            payload['include_activation_date'] = True
+        interface = self.preflight()
+        if area_operation and (not isinstance(interface, dict) or not interface.get('area_creation_present')):
+            raise BridgeError('UNSUPPORTED_INTERFACE', 'The installed dictionary lacks the required public typed area interface.')
+        if tag_operation and (not isinstance(interface, dict) or not interface.get('tag_creation_present')):
+            raise BridgeError('UNSUPPORTED_INTERFACE', 'The installed dictionary lacks the required public typed tag interface.')
+        if activation_requested and isinstance(interface, dict) and not interface.get('activation_date_present'):
+            raise BridgeError('UNSUPPORTED_INTERFACE', 'The installed Things dictionary lacks the public activation-date property.')
+        if isinstance(interface, dict):
+            feature = 'selection_present' if operation == 'selected_tasks' else 'show_present'
+            if operation in {'selected_tasks', 'prepare_show', 'show_item'} and not interface.get(feature):
+                raise BridgeError('UNSUPPORTED_INTERFACE', 'The installed Things dictionary lacks the requested public UI interface.')
+        if workspace and payload.get('history') and isinstance(interface, dict) and not interface.get('lifecycle_dates_present'):
+            raise BridgeError('UNSUPPORTED_INTERFACE', 'The installed Things dictionary lacks lifecycle date properties.')
+        request = json.dumps({**payload, "operation": operation}, ensure_ascii=True).encode("utf-8")
+        if (area_operation or tag_operation) and len(request) > 8192:
+            v.invalid('Native area request exceeds the input byte budget.')
+        if operation == 'get_tasks':
+            from .batch import REQUEST_BYTES
+            if len(request) > REQUEST_BYTES:
+                v.invalid('Batch request exceeds the input byte budget.')
+        env = dict(os.environ)
+        permission = self.policy.enabled
+        env['THINGS_ALLOW_WRITES'] = 'false'
+        try:
+            script = SCRIPT.with_name("workspace.applescript") if workspace else SCRIPT
+            if area_operation:
+                script = SCRIPT.with_name('area_creation.applescript')
+            if tag_operation:
+                script = SCRIPT.with_name('tag_creation.applescript')
+            if not script.is_file():
+                raise BridgeError('SCRIPT_UNAVAILABLE', 'A bundled native script is missing. Reinstall the complete package before retrying.')
+            if operation == 'create':
+                permission = self.policy.creation_dispatch(payload['fields'], payload['destination'])
+            env['THINGS_ALLOW_WRITES'] = 'true' if writing and permission else 'false'
+            result = self.run(["/usr/bin/osascript", str(script)], input=request,
+                              capture_output=True, timeout=self.timeout, check=False, env=env)
+        except subprocess.TimeoutExpired:
+            raise BridgeError("TIMEOUT", "Things did not respond within the subprocess timeout. "
+                              "Inspect Things before retrying a write.",
+                              outcome="unknown" if writing or navigating else "not_attempted") from None
+        except OSError:
+            raise BridgeError("SCRIPT_UNAVAILABLE", "The macOS scripting process could not be started.") from None
+        if result.returncode:
+            # Compilation and process errors may contain private content; never echo stderr.
+            code = "PERMISSION_DENIED" if b"(-1743)" in result.stderr else "SCRIPT_FAILED"
+            raise BridgeError(code, "AppleScript failed. Check Things installation and Automation permission "
+                              "for the launching app; inspect Things before retrying a write.",
+                              outcome="unknown" if writing or navigating else "not_attempted")
+        try:
+            if (area_operation or (tag_operation and not workspace and operation != 'inspect_tag_usage')) and len(result.stdout) > 200000:
+                raise ValueError()
+            if operation == 'get_tasks':
+                from .batch import MAX_BYTES, limit_error
+                if len(result.stdout) > MAX_BYTES:
+                    raise limit_error()
+            if operation == 'selected_tasks' and len(result.stdout) > 2_000_000:
+                from .ui import selection_limit
+                raise selection_limit()
+            if operation in {'prepare_project', 'inspect_project'} and len(result.stdout) > 200000:
+                raise BridgeError('PROPERTY_LIMIT', 'Project observation exceeds the response bound.')
+            if len(result.stdout) > 4_000_000:
+                if operation == 'workspace_notes' and 'byte_limit' in payload:
+                    raise BridgeError('NOTES_SEARCH_LIMIT', 'Notes response exceeds the transport budget. Narrow the scope or summary filters.')
+                raise ValueError()
+            response = json.loads(result.stdout)
+            if type(response) is not dict or type(response.get("ok")) is not bool:
+                raise ValueError()
+        except (ValueError, UnicodeDecodeError):
+            raise BridgeError("INVALID_RESPONSE", "AppleScript returned an invalid or oversized response.",
+                              outcome="unknown" if writing or navigating else "not_attempted") from None
+        if not response["ok"]:
+            errors = {
+                -1743: ("PERMISSION_DENIED", "Allow the launching app to control Things in System Settings → "
+                        "Privacy & Security → Automation. Full Disk Access is not needed."),
+                -1712: ("TIMEOUT", "The Things Apple Event timed out. Inspect Things before retrying a write."),
+                -1728: ("NOT_FOUND", "No task exists with that stable ID."),
+                -600: ("APP_UNAVAILABLE", "Things is unavailable. Open Things and retry the read."),
+                7104: ("ITEM_KIND_UNSUPPORTED", "Target is not a verified to-do item."),
+                7105: ("INVALID_RESPONSE", "Things returned a different task ID."),
+                7106: ("TASK_LOOKUP_AMBIGUOUS", "The stable ID has ambiguous to-do matches."),
+                7110: ("SCOPE_UNAVAILABLE", "English built-in lists could not be resolved uniquely. Use an English Things app language; other locales are not implemented."),
+                7111: ("SNAPSHOT_LIMIT", "Scope exceeds the 500-candidate or response-size limit; select a smaller scope."),
+                7112: ("IDENTITY_CONFLICT", "The container ID returned conflicting matches."),
+                7118: ("NOT_FOUND", "No task exists with that stable ID."),
+                7116: ("DESTINATION_INELIGIBLE", "The project is not open; creation was rejected."),
+                7115: ("NOT_FOUND", "No container exists in the selected supported collection with that stable ID."),
+                7114: ("COLLECTION_CHANGED", "Scope changed during sequential reads; discard prior pages and begin again."),
+                7113: ("PROPERTY_LIMIT", "Requested notes exceed the 20000-character per-task bound; use a detail read."),
+                7117: ("NOTES_SEARCH_LIMIT", "Task notes exceed the search text budget. Narrow the project, status, title or deadline filters."),
+                7119: ("UNSUPPORTED_INTERFACE", "The local calendar boundary could not be represented."),
+                7120: ('INVALID_RESPONSE', 'Things returned an invalid activation-date observation.'),
+                7101: ("READ_ONLY", "The script's write gate rejected execution."),
+                7202: ("UNSUPPORTED_CREATION_COMBINATION", "AppleScript creation is restricted to Inbox."),
+                7102: ("UNKNOWN_TAG", "Every supplied tag must already exist with a unique matching name."),
+                7203: ('AREA_NAME_EXISTS', 'An exact name already exists in the typed application areas collection.'),
+                7103: ('INVALID_INPUT', 'The fixed native operation rejected invalid arguments.'),
+            }
+            if operation == "get_collection":
+                errors[7113] = ("PROPERTY_LIMIT", "Collection details exceed a property or response-size bound.")
+            if operation == 'get_tasks':
+                errors[7113] = ('BATCH_LIMIT', 'Batch exceeds a property, notes or response budget. Request fewer IDs or omit notes; no partial results returned.')
+                errors[-1728] = ('PROPERTY_UNAVAILABLE', 'A task disappeared or a requested property could not be read; no partial results returned.')
+                errors[-1708] = ('UNSUPPORTED_INTERFACE', 'A requested public task property is unsupported; no partial results returned.')
+            if operation == 'selected_tasks':
+                errors[7113] = ('SELECTION_LIMIT', 'Selection exceeds a task, property, notes or response bound; no partial results returned.')
+                errors[-1728] = ('SELECTION_UNAVAILABLE', 'Selected context is stale or inaccessible; no partial results returned.')
+                errors[-1708] = ('UNSUPPORTED_INTERFACE', 'A requested public selected-task property is unsupported.')
+            if operation in {'prepare_project', 'inspect_project'}:
+                errors[7113] = ('PROPERTY_LIMIT', 'Project observation exceeds a property or response bound.')
+                errors[-1708] = ('UNSUPPORTED_INTERFACE', 'A required public project property is unavailable.')
+                errors[-1728] = ('PROPERTY_UNAVAILABLE', 'A required public project property could not be read.')
+            if operation in {"get_collection", "get_task_parent"}:
+                errors[-1728] = ("PROPERTY_UNAVAILABLE", "A requested public detail property could not be read; no partial result returned.")
+            if activation_requested:
+                errors[-1728] = ('PROPERTY_UNAVAILABLE', 'A requested public property could not be read; no partial results returned.')
+                errors[-1708] = ('UNSUPPORTED_INTERFACE', 'A requested public property is unsupported; no partial results returned.')
+            if workspace:
+                errors[-1728] = ('PROPERTY_UNAVAILABLE', 'A supported workspace property could not be read; no partial result returned.')
+                errors[-1708] = ('UNSUPPORTED_INTERFACE', 'A requested public workspace property is unsupported.')
+            code, message = errors.get(response.get("error_number"),
+                                       ("SCRIPT_FAILED", "Things rejected the operation; no automatic retry was made."))
+            if area_operation:
+                code, message = {-1728: ('PROPERTY_UNAVAILABLE', 'A required public area property is unavailable.'),
+                                 -1708: ('UNSUPPORTED_INTERFACE', 'A required public area read is unsupported.'),
+                                 7113: ('PROPERTY_LIMIT', 'Area observations exceed the bounded scan or response budget.')}.get(response.get('error_number'), (code, message))
+                if writing and response.get('creation_acknowledged') is True:
+                    from .area_creation import RECOVERY
+                    try:
+                        id = v.task_id(response.get('id'))
+                    except BridgeError:
+                        id = None
+                    raise BridgeError('WRITE_UNVERIFIED', 'Area creation was acknowledged but its receipt is incomplete. ' + RECOVERY,
+                                      outcome='accepted_unverified', affected_id=id, creation_acknowledged=True,
+                                      verification_stage='native_area_receipt', verification_code=code)
+            if tag_operation:
+                code, message = {
+                    -1728: ('PROPERTY_UNAVAILABLE', 'A required public tag property is unavailable.'),
+                    -1708: ('UNSUPPORTED_INTERFACE', 'A required public tag read is unsupported.'),
+                    7104: ('ITEM_KIND_UNSUPPORTED', 'Target is not a genuine native tag.'),
+                    7105: ('INVALID_RESPONSE', 'Tag identity is malformed or conflicting.'),
+                    7106: ('IDENTITY_CONFLICT', 'Exact tag membership is ambiguous.'),
+                    7113: ('PROPERTY_LIMIT', 'Tag observation exceeds a bounded property or response budget.'),
+                    7204: ('TAG_NAME_EXISTS', 'An exact tag name already exists.'),
+                    7205: ('TAG_NAME_AMBIGUOUS', 'A case or Unicode-equivalent tag name exists.'),
+                    7206: ('TAG_HIERARCHY_INVALID', 'Tag hierarchy has a cycle or missing ancestor.')
+                }.get(response.get('error_number'), (code, message))
+                if writing and response.get('creation_acknowledged') is True:
+                    from .tag_creation import RECOVERY
+                    try:
+                        id = v.task_id(response.get('id'))
+                    except BridgeError:
+                        id = None
+                    raise BridgeError('WRITE_UNVERIFIED', 'Tag creation acknowledged but its receipt is incomplete. ' + RECOVERY,
+                                      outcome='accepted_unverified', affected_id=id, creation_acknowledged=True,
+                                      verification_stage='native_tag_receipt', verification_code=code)
+            # A lost response or event timeout cannot prove that the app did not mutate.
+            uncertain = writing and (response.get("write_started") is not False or response.get("error_number") == -1712)
+            uncertain = uncertain or (navigating and (response.get('ui_started') is not False or response.get('error_number') == -1712))
+            raise BridgeError(code, message, outcome="unknown" if uncertain else "not_attempted")
+        return response
+
