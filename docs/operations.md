@@ -136,6 +136,10 @@ lose snapshots; approvals and baseline state do not transfer to a new session.
 
 ## Verification
 
+Plan every live native integration run with a dedicated fixture scope, a durable
+creation ledger, and exact-ID teardown and recovery. Start from the
+[fixture ownership procedure](native-acceptance.md#fixture-ownership-and-recovery).
+
 The [target architecture](architecture.md) records the planned boundaries for
 remote deployment. The current runtime remains local.
 
@@ -174,6 +178,14 @@ explicit reason when the Things dictionary is absent. The availability probe
 only compiles an inert script. These tests do not require personal task data,
 Automation consent or credentials. The full production scripts still require
 the installed dictionary to compile.
+
+### Outstanding projection test timeout
+
+The M5B comprehensive offline run reported three 20-second subprocess
+timeouts in one [app-free AppleScript projection stress test](../tests/test_projections.py).
+All six subcases passed in isolation with their original limits. The full-run
+timeouts remain an open test reliability issue. Keep the 601-candidate fixture,
+assertions and timeout intact while investigating timing under suite load.
 
 ## Workspace reads in local Codex
 

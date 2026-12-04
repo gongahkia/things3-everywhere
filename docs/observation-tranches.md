@@ -48,45 +48,24 @@ Build the experiment around the invariants below. Check the published values, pr
 
 ## M5C · Bounded iPhone Shortcut export and ingestion
 
-The first live experiment uses a manual Shortcut and a disposable Things workspace. Cultured Code documents **Find Items**, native item IDs, parent IDs, status and deadline outputs. Its deadline for certain recurring items with an early-start offset can reflect the date the item appears. The first Shortcut exports ID, title and status. Treat deadline normalization, parent links, checklists and recurrence coverage as separate empirical gates. [Things Shortcuts technical guide](https://culturedcode.com/things/support/articles/9596775/)
+The [manual iPhone export guide](iphone-observation-export.md) defines the supported
+action configuration, version 1 scope, saved payload and receipt-based sequence.
+The first experiment uses disposable tasks and manual capture and delivery.
+Automatic triggers remain disabled while file recovery, overlap and locked-device
+behavior are unverified. The current loopback HTTPS fixture is used by synthetic
+tests. A physical phone starts with local display or file save until a separately
+approved HTTPS test endpoint is reachable.
 
-### Manually configure a test export
+The first export captures up to 50 open to-dos. A separate exact-ID query checks a
+known same-source ID without an open-status filter. Missing rows leave observed
+state unchanged. Verify completed, canceled and unavailable results in controlled
+native data. Verify cross-device IDs before enrolling aliases. Retain actual
+observed status and leave richer fields and unverified clocks out of this payload.
 
-1. Enroll a test phone for a single disposable library. Obtain a source ID, active epoch and ingestion-only credential from the future test provisioning flow. Keep the credential local and out of shared exports. Use a manually triggered Shortcut for this gate. Test lock-screen behavior, automation scheduling and delivery during disconnection separately. [Things Shortcuts and Personal Automations](https://culturedcode.com/things/support/articles/8085279/), [Apple Shortcuts setting triggers](https://support.apple.com/en-euro/guide/shortcuts/apde31e9638b/9.0/ios/26)
-2. Add Things **Find Items** filtered to **Type is To-Do** and **Status is Open**, querying Things directly with no input list. Set a limit of 500. Count the results and record the filters, limit, count and coverage. Use incomplete coverage in the first exporter, including below-limit returns. A capped result cannot certify absence. [Things Shortcuts technical guide](https://culturedcode.com/things/support/articles/9596775/)
-3. Use **Repeat with Each** and a **Dictionary** to turn each result into a typed task observation with its opaque native ID and observed title and status. Map the tested native open status to the contract's `open` value. Omit all fields outside this capture. Assemble the envelope using the shape below.
-4. For the first capture use generation 1 in the provisioned epoch. Save the full pending envelope locally before sending it. On a timeout retry the saved envelope with the same sequence. Increment the manually configured sequence only for a new capture after obtaining a terminal receipt. Recover a lost counter or pending state through authorized enrollment or epoch reset.
-5. Use Apple Shortcuts **Get Contents of URL** with method **POST**, a JSON request body and an authorization header supplied from local enrollment. Use the future test endpoint over HTTPS. Match the returned receipt to the pending generation. If the receipt cannot be validated, keep the pending envelope. [Apple Shortcuts API requests](https://support.apple.com/en-lamr/guide/shortcuts/apd58d46713f/ios)
+## M6A-prep · Controlled native acceptance
 
-### Synthetic request body
-
-This version 1 payload is a fixture for `parse_observation(payload, library_id=...)`. The library may also be included in the body and must match any supplied context. The future server will bind the library, source ID and epoch to the authenticated enrollment. A future Shortcut may include `"producer_kind": "shortcuts"` and an offset-aware `observed_at` for its native capture. If capture time is unavailable, omit it. The future test endpoint can use a documentation placeholder such as `https://ingest.example.invalid/v1/observations`. The credential is supplied separately.
-
-```json
-{
-  "version": 1,
-  "source_id": "fixture-iphone",
-  "epoch": "fixture-epoch-1",
-  "generation": 1,
-  "scope": {
-    "kind": "task",
-    "filters": {"status": "open"},
-    "requested_limit": 500,
-    "returned_count": 1,
-    "coverage": "incomplete",
-    "reason": "unverified_filtered_query"
-  },
-  "entities": [
-    {
-      "kind": "task",
-      "native_id": "synthetic-task-001",
-      "fields": {
-        "title": {"state": "observed", "value": "Synthetic observation"},
-        "status": {"state": "observed", "value": "open"}
-      }
-    }
-  ]
-}
-```
-
-Pass M5C when the manual export can publish its declared scope during a simulated Mac outage, retry a lost receipt without republishing, and expose source coverage and age to a test remote reader. On controlled native data, check cross-device IDs across multiple known entities, relationship roles, and lifecycle transitions before any namespace equivalence is approved. An open-only query cannot distinguish completion, cancellation or deletion from a task leaving that scope. Compare date and deadline meanings and field coverage across devices before expanding the export. A separate live test must establish trigger and delivery behavior before promising periodic iPhone updates. The first Shortcut never requests native mutation access.
+Use the [native acceptance guide](native-acceptance.md) for a local-only iPhone
+diagnostic and later read-only Mac inspection. Start with five exact-ID identity
+and lifecycle fixtures. Add the structure and recurrence controls after basic
+capture works. The offline comparator reports candidate IDs and observations for
+review. Native acceptance and any alias enrollment require separate evidence.

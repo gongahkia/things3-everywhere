@@ -10,7 +10,7 @@ Native Things is the sole authoritative task store. The VPS read replica publish
 - The Mac layer owns Automation and app discovery, destination-specific AppleScript and Things URL execution, correlated local callbacks, native safety checks and exact-ID verification.
 - The optional read-only SQLite observer will supply scoped structural and recurrence evidence first and bounded bulk extraction later. It never writes the app database, executes a mutation or grants authority.
 - The VPS coordinator owns producer enrollment, authenticated client and agent sessions, coherent replica publication, freshness, and a durable journal of intents and receipts.
-- The iPhone Shortcut produces bounded read-only observations from the supported Things **Find Items** action. Each phone has a scoped, revocable ingestion credential bound to its enrollment. It can submit observations and receive their receipts. MCP reads, journal access, command execution, device enrollment and epoch changes require separate authorization.
+- The iPhone Shortcut produces bounded read-only observations from the supported Things **Find Items** action. Each phone has a scoped, revocable ingestion credential bound to its library, source and active epoch, including when replaying a receipt. The first exporter uses a manual file outbox, with one active run at a time. MCP reads, journal access, command execution, device enrollment and epoch changes require separate authorization. [Manual iPhone export](iphone-observation-export.md)
 
 ## Observation and reconciliation rules
 

@@ -147,7 +147,8 @@ class Routes:
                 raise HTTPProblem(403, "OBSERVATION_BINDING_MISMATCH")
             receipt, replay = self.ingestion.ingest_delivery({**body, **binding}, library_id=principal.library_id,
                                                              received_at=timestamp(self.clock()),
-                                                             sync_ref=reference, executor=principal.subject)
+                                                             sync_ref=reference, executor=principal.subject,
+                                                             require_active_epoch=principal.role == "observer")
             return (200 if replay else 201), {"receipt": {**asdict(receipt), "outcome": receipt.outcome}, "replayed": replay}
         if path in _AGENT_ROUTES:
             return self._agent(path, principal, body, credential_expires_at)

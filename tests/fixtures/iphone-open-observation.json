@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "library_id": "fixture-library",
+  "source_id": "fixture-iphone",
+  "epoch": "fixture-epoch-1",
+  "generation": 1,
+  "scope": {
+    "kind": "task",
+    "filters": {"status": "open"},
+    "requested_limit": 50,
+    "returned_count": 1,
+    "coverage": "incomplete",
+    "reason": "unverified_filtered_query"
+  },
+  "entities": [
+    {
+      "kind": "task",
+      "native_id": "synthetic-task-001",
+      "fields": {
+        "title": {"state": "observed", "value": "Synthetic observation"},
+        "status": {"state": "observed", "value": "open"}
+      }
+    }
+  ]
+}

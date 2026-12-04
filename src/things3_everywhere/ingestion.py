@@ -352,7 +352,7 @@ class IngestionStore:
         return receipt
 
     def ingest_delivery(self, payload, *, library_id=None, received_at=None,
-                        sync_ref=None, executor=None) -> tuple[IngestionReceipt, bool]:
+                        sync_ref=None, executor=None, require_active_epoch=False) -> tuple[IngestionReceipt, bool]:
         """Return the durable receipt and whether this delivery was an exact replay."""
         batch = parse_observation(payload, library_id=library_id)
         if batch.generation > 2**63 - 1:
@@ -364,6 +364,8 @@ class IngestionStore:
 
         with self._transaction(write=True) as db:
             epoch = _epoch(db, batch.source)
+            if require_active_epoch and not epoch["active"]:
+                raise IngestionError("RETIRED_EPOCH", generation=batch.generation)
             reference = None
             if sync_ref is not None:
                 reference = db.execute("SELECT * FROM sync_refs WHERE id=? AND epoch_id=? AND executor=?",
