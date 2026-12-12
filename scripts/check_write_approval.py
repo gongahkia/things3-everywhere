@@ -39,7 +39,12 @@ async def check():
     with open(os.devnull, 'w') as errors:
         async with stdio_client(params, errlog=errors) as streams:
             async with ClientSession(*streams) as session:
-                await session.initialize()
+                initialized = await session.initialize()
+                info = (await session.call_tool('things_server_info', {})).structuredContent
+                require(info['writes_enabled'] is False and info['approved_creation']['enabled'] is False)
+                blocked = await session.call_tool('things_create_task_approved', requests[0][1])
+                require(blocked.isError and blocked.structuredContent['outcome'] == 'integration_disabled')
+                require(blocked.structuredContent['code'] == 'APPROVAL_INTEGRATION_DISABLED')
                 for prompt, request in requests:
                     for execution in ('preview', 'execute'):
                         start = perf_counter()
@@ -61,14 +66,16 @@ async def check():
                             'response_bytes': len(result.model_dump_json(by_alias=True, exclude_none=True).encode()),
                             'status': 'PASS'})
     return {'status': 'PASS', 'evidence': 'synthetic_stdio_scripted_requests',
-        'tool_calls': len(measurements), 'protocol_initializations': 1,
+        'tool_calls': len(measurements) + 2, 'protocol_initializations': 1,
+        'ordinary_writes_enabled': info['writes_enabled'], 'form_route_enabled': info['approved_creation']['enabled'],
+        'protocol_version': initialized.protocolVersion, 'schema_version': info['schema_version'],
         'calls': measurements, 'things_mutations': 0, 'ui_actions': 0,
         'project_id': 'synthetic_fixture_project-a_not_live_Dev_Roadmap',
         'tag_eligibility': 'permissive_fake_preflight_native_validation_in_existing_regressions',
         'deadline_year': 'explicit_synthetic_2030_not_inferred_from_prompt',
         'project_discovery_calls': 0, 'inbox_discovery_calls': 0,
-        'human_confirmation_friction': 'unavailable_no_integrated_provider',
-        'approved_execution': 'NOT_IMPLEMENTED_fail_closed'}
+        'human_confirmation_friction': 'not_exercised',
+        'approved_execution': blocked.structuredContent['code']}
 
 
 if __name__ == '__main__':

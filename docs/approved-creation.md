@@ -1,4 +1,4 @@
-# Individually approved task creation — tranche37d.0
+# Individually approved task creation
 
 Source contains `things_create_task_approved`, a narrow task-only MCP flow. The
 production activation gate remains closed until production-style synthetic
@@ -8,8 +8,13 @@ implementation; old v0.1.0 archives do not contain this feature.
 
 ## Natural requests and confirmation
 
-Ask Codex “Add Buy milk to my Things Inbox.” The intended selection is one
-`things_create_task_approved` call. Inbox is the omitted destination, requiring no
+In normal use, ask for a preview with `things_create_task`. A valid
+`things_create_task_approved` request currently returns
+`APPROVAL_INTEGRATION_DISABLED`. The instructions below describe the isolated
+synthetic acceptance session and a future activated deployment.
+
+For “Add Buy milk to my Things Inbox”, the intended selection in an enabled
+session is one `things_create_task_approved` call. Inbox is the omitted destination, requiring no
 project discovery. For a project, Codex resolves its exact existing typed ID;
 ambiguous names require clarification. The server validates existing tags.
 Preview remains available through unchanged `things_create_task` contracts.
@@ -129,7 +134,7 @@ configuration action; this tranche does not change global MCP registration.
 
 ## Diagnostics, activation and fallback
 
-Source schema is `tranche37d.0`: **23 tools / 63 descriptors**. The three
+See [operations](operations.md) for the current schema. The three
 `approved_create.*` descriptors describe supported destinations.
 `approved_creation.enabled` reports the process's integration gate separately
 from `writes_enabled`. Capability metadata grants no permission. Creation
@@ -141,4 +146,35 @@ Unsupported clients should use preview and the separately human-operated CLI
 procedure, with new explicit authorization. Never turn on persistent writes to
 work around an unavailable form. The source activation constant is not an MCP
 argument or environment override; it stays false until the new interactive
-synthetic gate passes. See [future registered/live acceptance](tranche-37d-acceptance.md).
+synthetic gate passes. See the [historical acceptance record](tranche-37d-acceptance.md).
+
+## Verifying the gate after an upgrade
+
+Run the two offline checks from the checkout.
+
+```sh
+THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_write_approval.py --fake
+THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_approved_creation.py --fake
+```
+
+The first checks the disabled route alongside preview and execution refusal.
+The second uses a synthetic server with the form route enabled, fabricated
+task data and scripted SDK responses. It checks the supplied fields, defaults,
+destination, confirmation schema and attempt ID in seven form requests. The
+cases include individual Inbox tag and deadline requests, combined project
+fields, a replayed response, rejected arguments, a client without forms and continued
+refusal of ordinary writes. Both report the negotiated protocol and bridge
+schema. They do not measure human interaction.
+
+For a separately requested interactive check, use the isolated synthetic client
+and a person at the keyboard. Preserve earlier evidence. The Inbox existing-tag
+and deadline controls remain open. For each request compare the complete form,
+including defaults and destination, with the intended fields. Record the
+attempt, the person's choice and the fictional dispatch count. A missing,
+truncated or remembered confirmation is a failed control.
+
+Check the host's [tool timeout](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+before any activation. The documented 60-second default is shorter than the
+120-second form window alone. Allow time for preflight, revalidation, dispatch
+and readback as well. Keep approval disabled if the host cannot accommodate the
+operation. A timed-out dispatch needs reconciliation before any new request.
