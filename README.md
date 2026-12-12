@@ -4,7 +4,7 @@
 # `Things3 Everywhere`
 
 <p align="center">
-<img src="./asset/logo/icon_with_words.png" width="50%" alt="Things3 Everywhere in pixel art, with a paper plane orbiting the blue Things tray">
+<img src="./asset/logo/icon.png" width="50%" alt="Things3 Everywhere mascot, a 3D Things tray running in orange sneakers and white gloves">
 </p>
 
 A local CLI and [Model Context Protocol (MCP) server](https://modelcontextprotocol.io/docs/getting-started/intro) for [Things 3](https://culturedcode.com/things/) on macOS.
