@@ -5,13 +5,15 @@ import os
 from pathlib import Path
 import sys
 
+REQUIRED_PACKAGES = (('mcp', '1.30.0'), ('anyio', '4.16.0'), ('jsonschema', '4.26.0'))
+
 
 def main():
     if not (3, 11) <= sys.version_info[:2] < (4, 0):
         code = 'PYTHON_INCOMPATIBLE'
     else:
         try:
-            for package, expected in (('mcp', '1.28.0'), ('anyio', '4.15.1'), ('jsonschema', '4.26.0')):
+            for package, expected in REQUIRED_PACKAGES:
                 if importlib.metadata.version(package) != expected:
                     raise ImportError('Dependency version mismatch')
             from things3_everywhere import server

@@ -17,6 +17,7 @@ from mcp.client.stdio import stdio_client
 
 from declaration_manifest import manifest
 from check_registration import inspect_registration
+from things3_everywhere.bootstrap import REQUIRED_PACKAGES
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKERS = ('mcp', 'workspace', 'capabilities', 'projections', 'batch', 'sorting', 'lifecycle',
@@ -70,19 +71,19 @@ def main():
         print(f'{name}: {status}', file=sys.stderr, flush=True)
 
     source = manifest()
+    pinned = (ROOT / '.python-version').read_text().strip()
     if args.manifest:
         args.manifest.write_text(json.dumps(source, indent=2, ensure_ascii=True) + '\n')
     record('runtime_requirements', 'source_only', (3, 11) <= sys.version_info[:2] < (4, 0),
            python=platform.python_version(), platform=sys.platform, architecture=platform.machine(),
-           production_platform='darwin_required', verified_runtime='3.11.16')
-    record('dependency_versions', 'source_only', all(importlib.metadata.version(k) == v for k, v in
-        (('mcp', '1.28.0'), ('anyio', '4.15.1'), ('jsonschema', '4.26.0'))))
+           production_platform='darwin_required', pinned_runtime=pinned)
+    record('dependency_versions', 'source_only', all(importlib.metadata.version(k) == v for k, v in REQUIRED_PACKAGES))
     record('inventory', 'source_only', len(source['tools']) == 23 and
            len(source['operation_capabilities']['operations']) == 63 and source['schema_version'] == 'tranche37d.0',
            schema=source['schema_version'], tools=len(source['tools']),
            operations=len(source['operation_capabilities']['operations']), hashes=source['hashes'])
     commands = [
-        ('frozen_environment', 'source_only', ['uv', 'sync', '--frozen', '--check', '--python', '3.11.16']),
+        ('frozen_environment', 'source_only', ['uv', 'sync', '--frozen', '--check', '--python', pinned]),
         ('python_compilation', 'source_only', [sys.executable, '-m', 'compileall', '-q', 'src', 'tests', 'scripts']),
         ('python_suite', 'synthetic', [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q']),
         *[(f'checker_{name}', 'synthetic', [sys.executable, f'scripts/check_{name}.py', '--fake']) for name in CHECKERS],

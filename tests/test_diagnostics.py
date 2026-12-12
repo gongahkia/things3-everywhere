@@ -129,12 +129,19 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertEqual(setup.main(), 0)
         commands = [call.args[0] for call in run.call_args_list]
         self.assertEqual(commands[0][:3], ['uv', 'sync', '--frozen'])
-        self.assertEqual(commands[0][-1], '3.11.16')
+        self.assertEqual(commands[0][-1], Path('.python-version').read_text().strip())
         self.assertEqual(len(commands), 3)
         self.assertEqual(commands[-1][-1], '--fake')
         for call in run.call_args_list:
             self.assertEqual(call.kwargs['env']['THINGS_ALLOW_WRITES'], 'false')
             self.assertNotIn('codex', call.args[0])
+
+    def test_bootstrap_checks_all_pinned_runtime_dependencies(self):
+        import tomllib
+        from things3_everywhere.bootstrap import REQUIRED_PACKAGES
+        manifest = tomllib.loads(Path('pyproject.toml').read_text())
+        self.assertCountEqual(manifest['project']['dependencies'],
+                              [f'{name}=={version}' for name, version in REQUIRED_PACKAGES])
 
     def test_diagnostic_schema_rejects_private_extra_arguments(self):
         service = ThingsService(Mock())

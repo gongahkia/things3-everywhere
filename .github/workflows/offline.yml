@@ -12,12 +12,13 @@ jobs:
     env:
       THINGS_ALLOW_WRITES: 'false'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: '3.11.16'
-      - run: python -m pip install uv==0.9.21
-      - run: uv sync --frozen --python 3.11.16
+          version: "0.13.12"
+      - run: uv python install
+      - run: uv lock --check
+      - run: uv sync --frozen
       - run: .venv/bin/python scripts/test_offline.py -v
       - run: |
           for checker in mcp workspace capabilities projections batch sorting lifecycle scheduling scheduled_creation batch_creation project_creation area_creation ui tag_creation tag_usage; do

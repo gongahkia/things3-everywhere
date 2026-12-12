@@ -25,9 +25,11 @@ code; upstream and historical review documents retain their original statements.
 
 ## Dependencies and redistribution
 
-The installed macOS dependency metadata and shipped license files were reviewed
-against `uv.lock`. Direct dependencies are MCP 1.28.0, AnyIO 4.15.1 and JSON Schema
-4.26.0, each MIT. Build-only Hatchling 1.32.4 declares MIT.
+The earlier macOS review covered MCP 1.28.0, AnyIO 4.15.1 and JSON Schema
+4.26.0. The current lockfile pins MCP 1.30.0, AnyIO 4.16.0 and JSON Schema
+4.26.0. Their installed Linux distribution metadata lists MIT for all three.
+Build-only Hatchling 1.32.4 declares MIT. The table below records the earlier
+Mac review. Recheck the installed Mac distributions before redistribution.
 
 | Dependency group | Terms observed |
 | --- | --- |
