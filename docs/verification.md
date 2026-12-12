@@ -1,12 +1,12 @@
 # Verification checklist
 
-Current local-Mac evidence: [production creation routing](destination-creation.md).
+See [operations](operations.md) for current checks. The historical Mac controls
+below document [production creation routing](destination-creation.md).
 The three AppleScript project attempts remain failed placement acceptances.
 The placement reader passed its existing-task positive control. A separately
 approved title-only native URL control subsequently passed exact-ID content and
 direct-project placement (one project match, zero Inbox matches). That is a
-separate result, not a rewrite of earlier failures. Optional project fields and
-area URL placement remain live untested. A later separately approved Tranche 12.4
+separate result, not a rewrite of earlier failures. Optional project fields and Area placement were still untested at that point. A later separately approved Tranche 12.4
 integrated title-only creation passed independent same-task identity, content and
 placement reconciliation. The original accepted-unverified assessment is retained;
 its independent checker had rejected the supported selected-to-do class. No
@@ -14,8 +14,9 @@ further creation is authorized. See the [reconciliation](destination-creation.md
 The separately approved Tranche 12.5 combined project request also passed
 production and independent content/placement verification. Tranche 12.6 shares
 that URL backend with title-only direct-area creation, with optional area fields
-blocked. Native and bridge reads expose zero areas, so area live acceptance is
-deferred. The previous registered Codex process was stale despite fresh standalone
+blocked. The original read returned zero Areas. Later, separate
+[Tranche 32 controls](tranche-33-report.md) verified an empty Area, one
+direct-Area task and a title-only project in the Area. The previous registered Codex process was stale despite fresh standalone
 checks. On 2026-11-16, the newly launched Codex session passed actual registered-tool
 checks for `tranche12.6`, thirteen tools, stable identity, disabled writes, workspace
 reads and a combined project preview. No new creation is authorized. Automatic

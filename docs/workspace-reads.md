@@ -1,6 +1,6 @@
 # Workspace reads
 
-Current source `tranche36.0` adds opt-in project counts through
+Use opt-in project counts through
 `things_list_collections(kind="project", include_open_counts=true)`. Counts
 require no task notes, titles or tags, and fail without partial results above
 500 projects or 500 aggregate child candidates. Existing default discovery and
@@ -8,10 +8,8 @@ scoped-query contracts remain. See [project summaries](project-summaries.md)
 for active membership, coverage, pagination and non-atomic consistency.
 
 The local Codex CLI can browse Things through discovery, scoped queries and typed
-collection details. Existing input defaults remain unchanged. Package version
-remains 0.1.0; current source capability schema is `tranche24a.0`, with seventeen tools.
-Registered Tranche 23 acceptance passed on 2026-11-17; registered Tranche 24A
-acceptance requires a fresh client. See [UI context](ui-context.md). Known-ID retrieval supports [bounded batches](batch-reads.md) independently
+collection details. See the [current contract](operations.md) and
+[UI context](ui-context.md). Known-ID retrieval supports [bounded batches](batch-reads.md) independently
 of workspace discovery/pagination. Historical tranche sections below retain their
 original release evidence.
 

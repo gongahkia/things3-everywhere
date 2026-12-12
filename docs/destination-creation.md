@@ -1,9 +1,8 @@
 # Destination-aware creation
 
-> Current source: `tranche36.0`, 22 tools / 60 descriptors. Project count discovery and Inbox guidance changed; fresh registered acceptance is pending. The accepted `tranche34.0` candidate and historical evidence below do not contain these changes. See [Tranche 36](tranche-36-report.md) and [fresh acceptance](tranche-36-acceptance.md).
-
-Current source schema **`tranche32.1`** retains `things_create_task` and
-`things_create_tasks` for bounded sequential batches. New project containers use
+Use `things_create_task` for one task and `things_create_tasks` for a bounded
+sequential batch. The [per-request form](approved-creation.md) has a separate
+production gate. New project containers use
 [`things_create_project`](project-creation.md), a distinct operation. The original singular tool
 definition and defaults are unchanged.
 The public arguments remain `fields`, optional top-level `destination`, and

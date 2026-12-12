@@ -1,34 +1,38 @@
 # Installation and operations
 
-Current source is `tranche37d.0` (23 tools / 63 descriptors). The historical
-registered/release evidence below remains `tranche34.0`; new source behavior
-requires [fresh registered acceptance](tranche-36-acceptance.md). Do not overwrite
-or claim new contents for the accepted candidate before acceptance and a separate
-rebuild. New read-only summary contract: [project summaries](project-summaries.md).
+The checkout provides **23 tools and 63 operation descriptors** under schema
+`tranche39.0`. Inspect the actual client connection after each update. The
+historical v0.1.0 candidate used `tranche34.0`. Its [release evidence](v0.1.0-release-gate.md)
+covers that candidate only. Keep its artifacts separate from new builds.
 
-Tranche 37D adds individually approved task creation through a trusted local host.
-The source activation gate remains closed until production-style synthetic client
-acceptance. Ordinary process write policy stays false; only a matching one-use
-creation permit reaches the native task dispatcher. Chat and outer tool permission
-are insufficient. Current behavior: [approved creation](approved-creation.md).
-Historical CLI fallback remains [manual creation](manual-write-test.md).
+The normal registration runs with `THINGS_ALLOW_WRITES=false`. Task creation
+has a [preview and manual CLI procedure](manual-write-test.md). The separate
+[per-request form](approved-creation.md) remains disabled in production.
+Neither chat nor outer tool permission authorizes the form. Use
+[project summaries](project-summaries.md) for counts without fetching task content.
 
-Version `0.1.0` uses schema `tranche34.0`, 22 MCP tools and 60 operation
-descriptors. Current owner decisions, registered evidence equivalence and release
-qualifications are in the [release-gate record](v0.1.0-release-gate.md).
 Project-owned material is [MIT licensed](../LICENSE); dependencies retain
 [their own terms](license-dependencies.md).
 
 Use macOS with Things 3 installed and open. Install Python >=3.11 and uv first;
 `python3 scripts/setup.py` validates these prerequisites without changes.
-`python3 scripts/setup.py --apply` runs `uv sync --frozen --python 3.11.16`, health
+`python3 scripts/setup.py --apply` runs `uv sync --frozen --python 3.11.18`, health
 and synthetic verification. uv may download the pinned interpreter/dependencies
 and changes only the checkout environment and normal uv caches. It does not
 register MCP, create services, enable writes or read tasks. It stops on failures.
 The lockfile is authoritative; do not regenerate it just to bypass an install error.
 
+Each uv release has its own [Python download catalog](https://docs.astral.sh/uv/concepts/python-versions/).
+The older Mac baseline used uv 0.9.21, whose catalog lacks Python 3.11.18.
+If setup cannot find the pinned interpreter, check `uv python list --all-versions`.
+CI uses uv 0.13.12 with downloads for both Apple Silicon and Intel Macs. For a
+Homebrew installation, use `brew upgrade uv` to refresh the catalog.
+
 Run `.venv/bin/things3-everywhere health` for task-free runtime metadata and app/
-dictionary compatibility. Detection alone does not test Automation consent.
+dictionary compatibility. This command always runs with `writes_enabled=false`.
+`configured_writes_enabled` reports what the environment requested. Neither
+field describes an already running client. Detection alone does not test
+Automation consent.
 macOS requests Automation permission for the launching app to control Things on
 first actual access. No Full Disk Access, cloud credentials or database access
 is required. Explicit `python3 scripts/setup.py --apply --live` adds bounded
@@ -108,10 +112,14 @@ Repeated calls on one retained service have the same instance ID. A fresh servic
 has a new ID. Compare IDs on the actual Codex connection; a standalone health
 command or checker creates a different process and cannot diagnose routing of a
 historical conversational call. Missing current tools or an older schema can
-indicate older code or cached discovery. Require 23 tools, 63 descriptors
-and schema `tranche37d.0`, then inspect the operation descriptors. Do not infer the old session-loss
-cause from this observation. No automatic reconnection or snapshot restoration
-is performed.
+indicate older code or cached discovery. On the actual connection check for
+the schema and inventory above, `writes_enabled=false` and
+`approved_creation.enabled=false`. The three `approved_create.*` entries must
+list `APPROVAL_INTEGRATION_DISABLED`. Inspect the client-visible tool schemas
+for project `include_open_counts` and batch `include_membership`. Both manual
+reveal and show should have `readOnlyHint=false` because they can affect the UI.
+Record any unobservable declarations as unavailable. A restart loses cursors
+and handoffs.
 
 ## Recovery
 
@@ -149,7 +157,7 @@ Do not treat a successful standalone stdio checker as a Codex restart test.
 
 ```sh
 THINGS_ALLOW_WRITES=false .venv/bin/python scripts/test_offline.py -v
-THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_mcp.py --fake
+THINGS_ALLOW_WRITES=false .venv/bin/python scripts/test_offline.py --checkers
 .venv/bin/python -m compileall -q src tests scripts
 .venv/bin/python scripts/check_docs.py
 sh -n scripts/run_mcp.sh
@@ -169,8 +177,9 @@ may be explicitly skipped when bounded pages are empty. Health never reads tasks
 the live checker does. Neither sends Telegram requests. Guarded Logbook lookup
 is separately read-only verified as recorded in the tranche report.
 
-GitHub Actions runs portable Ubuntu tests with Python 3.11.16 and frozen uv
-installation. The offline test launcher resolves imports from the checkout and
+The Ubuntu and macOS CI jobs use the interpreter in `.python-version` and the
+frozen uv lockfile. Both run the offline suite and 18 synthetic MCP checkers.
+The offline test launcher resolves imports from the checkout and
 accepts unittest discovery options such as `-k NativeAreaContractTests`. On macOS,
 app-free AppleScript helpers run without Things. The suite still discovers
 dictionary-dependent compile and synthetic-event controls and skips them with an
@@ -201,7 +210,7 @@ does not establish permission, dictionary or scope availability.
 
 Finish handoffs, reconnect the existing server after these schema changes, and
 call info twice on the registered connection. Require matching identities, writes
-disabled, `tranche34.0`, 22 tools and 60 descriptors. Check the operation capability model, `things_get_collection`, optional
+disabled and the [current runtime checks](#runtime-evidence-and-stale-connections). Check the operation capability model, `things_get_collection`, optional
 `things_get_task.include_parent` and `things_query_tasks.filters.notes_contains`. Then discover projects and query one
 by its returned stable ID. Do not alter global registration or enable writes.
 Standalone checker processes validate their own connection, not client discovery.
@@ -261,8 +270,7 @@ new session, `/mcp` displays active servers, as documented in the
 [official MCP guide](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
 
 Perform the registered-client check there: inspect actual tool schemas; call
-`things_server_info` twice and require `tranche34.0`, 22 tools / 60 operations, matching instance identity
-and writes disabled. Inspect `filters.notes_contains` on the registered query tool,
+`things_server_info` twice and check the [runtime evidence](#runtime-evidence-and-stale-connections). Inspect `filters.notes_contains` on the registered query tool,
 then run bounded positive/negative queries using an existing known notes example.
 Tranche 16 registered acceptance is recorded in its
 [report](tranche-16-report.md#registered-client-acceptance). Registered Tranche 18
@@ -535,8 +543,7 @@ Contract, verifier stdin and recovery: [native tags](tag-creation.md).
 
 ## Scoped tag usage — Tranche 34
 
-Current source is `tranche34.0`, **22 tools / 60 descriptors**. A fresh registered
-runtime subsequently passed the bounded controls with writes disabled. The owner
+The historical registered `tranche34.0` runtime passed the bounded controls with writes disabled. The owner
 accepts Classification B evidence equivalence for v0.1.0; full raw declarations
 from the embedded connection remain inaccessible. Source CLI/SDK evidence remains
 separate from actual registered evidence. Keep persistent registration unchanged.

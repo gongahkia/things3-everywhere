@@ -1,14 +1,11 @@
 # Native tags — Tranche 33
 
-> Current source: `tranche36.0`, 22 tools / 60 descriptors. Project count discovery and Inbox guidance changed; fresh registered acceptance is pending. The accepted `tranche34.0` candidate and historical evidence below do not contain these changes. See [Tranche 36](tranche-36-report.md) and [fresh acceptance](tranche-36-acceptance.md).
-
 Source `tranche33.0` adds `things_create_tag`: **21 public tools, 59 operation
 descriptors**. `create.tag` replaces `unsupported.create_tag`. Tag hierarchy stays
 within `discover.collections`; no redundant exact-ID public getter is added.
 Registered Tranche 33 acceptance and one separately approved native tag creation
 subsequently passed on 2026-11-19, with production and independent verification.
-Current source is `tranche34.0`, 22 tools / 60 descriptors; its new read-only
-[tag usage](tag-usage.md) does not change this creation contract. Persistent registration stays read-only; no helper setup is needed.
+Read-only [tag usage](tag-usage.md) does not change this creation contract. Persistent registration stays read-only; no helper setup is needed.
 
 ## Native objects and observed names
 

@@ -7,9 +7,9 @@ Mac, usable from local Codex through the existing launcher. Things is the
 authoritative task store. Once dependencies are installed, stdio startup and
 local tools work independently of VPS services, remote authentication,
 replication and ingestion. Authorized URL-based creation uses its existing
-bounded loopback callback. Preserve the [M4A–M5C infrastructure and tests](observation-tranches.md) and resume their
-integration after local native acceptance. The [cloud architecture](architecture.md)
-remains a long-term objective.
+bounded loopback callback. Remote synchronization is on hold. Keep the
+[M4A–M5C infrastructure and tests](observation-tranches.md) for reference.
+The [cloud architecture](architecture.md) describes deferred work.
 
 ### P0 · Runtime, registered Codex and fixture operations
 
@@ -38,8 +38,10 @@ P3 covers restricted or missing capabilities. Each tool receives a current local
 Codex disposition for its supported operations, with explicit gaps where a live
 control is unavailable. Historical native evidence applies to the recorded route
 and conditions. A dictionary term, preview, synthetic pass and a live exact-ID
-readback each provide different evidence. Some current descriptors predate the
-historical Area and tag receipts, which remain valid for their recorded controls.
+readback each provide different evidence. The current [runtime contract](operations.md)
+includes historical Area and tag receipts with their original scope. Fresh
+client acceptance and the outstanding [interactive checks](approved-creation.md)
+remain separate.
 [Current tool declarations](../src/things3_everywhere/tools.py) · [Capability evidence](capabilities.md)
 
 | Priority and tools | Evidence and current boundary | Next local acceptance |
@@ -53,7 +55,7 @@ historical Area and tag receipts, which remain valid for their recorded controls
 | P2 · `things_prepare_manual_change`, `things_reveal_manual_change`, `things_verify_manual_change` | Historical rename, notes and deadline handoff evidence. Cancellation and movement lack full current native verification. | Reuse a planned lifecycle transition for a separately approved handoff. Check one reveal, exact-ID before/after, unrelated fields and one-use verification. Reopen or restart only at a planned boundary and verify an expired or lost session fails closed. |
 | P2 · `things_create_task`, `things_create_tasks` | Historical Inbox/project task creation, title-only direct Area placement and a two-task project batch. Execution requires per-run authorization and write opt-in. Optional Area fields and scheduled execution remain blocked. | After teardown is proven, prefer one exact title-only request through an existing route. Independently verify the returned ID and placement. Reuse later fixtures to cover optional fields and batch order; exercise uncertainty and recovery failures synthetically. |
 | P2 · `things_create_task_approved` | Historical physical Codex form controls used synthetic Things data. Production integration is disabled. | Finish registered form, field display, refusal, cancellation, expiry and timeout evidence with synthetic backing. A single Inbox task is the first production control after a separate activation decision and physical approval. |
-| P2 · `things_create_project`, `things_create_area`, `things_create_tag` | Historical unfiled project, supported title-only Area placement, empty Area and top-level tag receipts. Some labels still reflect earlier synthetic or unavailable states. Project-in-Area optional fields remain blocked. | Review existing receipts before selecting new controls. When a later tranche needs a container or tag, use it to verify typed creation, empty defaults, exact location and a supported cleanup path. |
+| P2 · `things_create_project`, `things_create_area`, `things_create_tag` | Historical unfiled project, supported title-only Area placement, empty Area and top-level tag receipts. Project-in-Area optional fields remain blocked. | Review existing receipts before selecting new controls. When a later tranche needs a container or tag, use it to verify typed creation, empty defaults, exact location and a supported cleanup path. |
 | P3 · `things_update_task`, `things_complete_task` | Preview and refusal have synthetic coverage. Native task and parent recurrence eligibility remains unknown. `RECURRENCE_UNSAFE` blocks automatic execution. | Check previews and guarded refusal on owned fixture IDs. Establish a positive, supported exact-ID eligibility method before any automatic existing-task write. Keep manual handoffs available. |
 | P3 · Capabilities without a supported MCP execution path | Start/When scheduling, reminders, headings, checklists, recurrence rules and classification, direct/inherited tag provenance, automatic move/cancel/reopen/delete, and logged-project discovery remain restricted, unsupported or experimental. Observed activation date has historical read evidence; scheduled creation remains `SCHEDULING_UNVERIFIED`. | Audit the installed version per operation and test documented interfaces with dedicated controls where warranted. Use a disposable library for recurrence or destructive experiments. Keep Things database writes out of scope. |
 
@@ -100,8 +102,7 @@ MCP writes stay disabled. [Fixture ownership and teardown](native-acceptance.md#
 ## Historical priorities — core task-management MCP (2026-11-20)
 
 At this point the priority was **Tranche 37D individually approved task creation**.
-Source remains `tranche37d.0`, **23 tools / 63 descriptors**. The latest complete
-verification is **1,185 passing tests, zero skips**, with 18 established synthetic
+That source used `tranche37d.0`, **23 tools / 63 descriptors**. Verification then recorded **1,185 passing tests, zero skips**, with 18 established synthetic
 MCP checkers passing; the earlier 37D-only verification counted 1,164 tests.
 Production integrated creation remains disabled and persistent registration
 remains `THINGS_ALLOW_WRITES=false`. This roadmap update activates nothing.

@@ -1,8 +1,7 @@
 # Target architecture
 
 The immediate product is the [local Things MCP over stdio](tranche-15-roadmap.md#active-roadmap--local-things-mcp-2026-12-04).
-The distributed architecture below remains the long-term deployment target. Its
-further integration follows local native acceptance.
+Remote synchronization is on hold. The design below is retained for reference.
 
 Things3Everywhere keeps Python and the current bridge. The planned deployment is one modular Python service on a conventional Linux VPS, with a lightweight Mac agent. Remote MCP clients need neither Things nor macOS. The Mac connects outbound over an authenticated channel and exposes no public listener. An enrolled iPhone Shortcut can independently send read-only observations directly to the VPS over HTTPS while the Mac is offline.
 

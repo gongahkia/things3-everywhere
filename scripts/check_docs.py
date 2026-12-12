@@ -18,11 +18,15 @@ for name in sorted(set(names)):
         continue
     if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
         errors.append(f"{name}: real environment file is publishable")
-    if path.suffix not in (".md", ".py", ".toml", ".example", ".applescript") and name != ".gitignore":
+    if path.suffix not in (".md", ".py", ".toml", ".example", ".applescript") and name not in (".gitignore", "README.txt"):
         continue
     text = path.read_text()
     if re.search(r"\b[0-9]{5,16}:[A-Za-z0-9_-]{30,100}\b", text):
         errors.append(f"{name}: possible literal bot token")
+    if name == "README.txt":
+        for target in re.findall(r"\bdocs/[\w-]+\.md\b", text):
+            if not (root / target).is_file():
+                errors.append(f"{name}: missing guide {target}")
     if path.suffix == ".md":
         checked += 1
         if text.count(chr(96) * 3) % 2:

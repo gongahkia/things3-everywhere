@@ -1,7 +1,5 @@
 # Scheduling observations and creation contract (Tranches 24A–24B)
 
-> Current source: `tranche36.0`, 22 tools / 60 descriptors. Project count discovery and Inbox guidance changed; fresh registered acceptance is pending. The accepted `tranche34.0` candidate and historical evidence below do not contain these changes. See [Tranche 36](tranche-36-report.md) and [fresh acceptance](tranche-36-acceptance.md).
-
 `activation_date` means the observed value of Things' public AppleScript
 `activation date` property. It is **not an authoritative UI Start/When date**.
 `deadline` continues to mean the local calendar deadline returned by `due date`.

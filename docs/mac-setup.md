@@ -1,7 +1,6 @@
 # Things3 Everywhere
 
-Release-facing documentation checked **2026-11-19**. This is the Mac-local setup and verification
-guide. For independent phone use, see [iPhone Shortcuts](iphone-shortcuts.md).
+Use this guide for setup and verification on a Mac. For independent phone use, see [iPhone Shortcuts](iphone-shortcuts.md).
 For digest commands, see [digest and Telegram setup](telegram-setup.md).
 
 The local MCP requires no manually constructed Apple Shortcut. The separate
@@ -19,16 +18,17 @@ Later verification on a Mac with Things installed established read-only access
 and the manual test results recorded in [manual handoffs](manual-handoff.md).
 Those results do not authorize automated updates or completion.
 
-Schema `tranche34.0` has 22 tools and 60 operation descriptors covering Today, Inbox, title search, exact-ID single/batch reads,
+The [current server](operations.md) covers Today, Inbox, title search, exact-ID single/batch reads,
 collection discovery/details, scoped queries, navigation/selection, task/batch/project
 creation, native Area/tag creation, tag usage, guarded updates/completion, diagnostics and prepare/reveal/verify for
-[manual handoffs](manual-handoff.md). All write tools default to previews. Creation has a guarded execution
-path with read-back verification. **Live update and completion are blocked**:
+[manual handoffs](manual-handoff.md). Ordinary creation tools default to previews. Execution
+requires separate approval and readback. The [per-request form](approved-creation.md)
+is disabled in production. **Live update and completion are blocked**:
 the reviewed AppleScript interface cannot establish recurrence safety. Their
 shared service contracts are implemented and tested with fakes. There is no
 override that asserts a real task is nonrepeating.
-The owner accepts Classification B registered evidence equivalence for this
-v0.1.0 candidate; exact raw declarations from the embedded client remain
+The owner accepts Classification B registered evidence equivalence for the
+historical v0.1.0 candidate; exact raw declarations from the embedded client remain
 inaccessible. See [release policy and testing limits](release-readiness.md) and
 [MIT license scope](license-dependencies.md). Historical live acceptance does not
 establish current object availability. No publication is authorized by this guide.
@@ -36,8 +36,9 @@ establish current object availability. No publication is authorized by this guid
 ## Local setup and read-only use
 
 Requires macOS and Things 3 for live access. The locked development runtime is
-Python 3.11.16 (`.python-version`); the package supports Python >=3.11. Install
-[uv](https://docs.astral.sh/uv/) if needed, then run from this repository:
+Python 3.11.18 (`.python-version`); the package supports Python >=3.11. Install
+[uv](https://docs.astral.sh/uv/) with a [current Python catalog](operations.md)
+and run these commands from the repository.
 
 ```sh
 uv sync --frozen
@@ -183,7 +184,7 @@ of this runbook. No Codex registration is required to run the MCP check.
 After `uv sync --frozen`, from the repository root:
 
 ```sh
-codex mcp add things3-everywhere --env THINGS_ALLOW_WRITES=false -- "$PWD/.venv/bin/things3-everywhere-mcp"
+codex mcp add things3-everywhere --env THINGS_ALLOW_WRITES=false -- "$PWD/scripts/run_mcp.sh"
 codex mcp list
 ```
 
@@ -196,12 +197,12 @@ changes; `/mcp` shows active MCP servers in the Codex terminal UI.
 For a direct stdio launch:
 
 ```sh
-THINGS_ALLOW_WRITES=false .venv/bin/things3-everywhere-mcp
+THINGS_ALLOW_WRITES=false scripts/run_mcp.sh
 ```
 
 This waits for MCP protocol messages on stdin. Startup, reads and previews open no
-network listener. Only an authorized project creation opens a bounded loopback
-callback receiver; see [creation routing](destination-creation.md).
+network listener. Authorized URL-based task and project creation use a bounded
+loopback callback receiver. See [creation routing](destination-creation.md).
 Stdout contains only protocol traffic; redacted diagnostics use stderr.
 
 ## Tool contract
@@ -212,8 +213,18 @@ Stdout contains only protocol traffic; redacted diagnostics use stderr.
 | `things_today` | Actual Things Today list; `limit` 1–100, default 50; `include_notes` default false. |
 | `things_inbox` | Actual Inbox, same result options. |
 | `things_search` | Required `query`; matches open task titles with Things' AppleScript `contains` semantics. Same result options. No notes, completed-task or Logbook search. |
-| `things_get_task` | Required stable `id`; includes notes. Missing ID returns `NOT_FOUND`. |
-| `things_create_task` | `fields` with required title; optional top-level destination and execution. Inbox retains existing fields; project execution supports title, notes (10,000 characters), existing tags and date-only deadline; direct area execution supports title only and remains live untested. Defaults to preview. |
+| `things_get_task` | One exact ID. Notes default to included. Set `include_notes=false` for a notes-free read. |
+| `things_get_tasks` | 1–25 distinct exact IDs, ordered results. Notes, parent IDs and membership checks are opt-in. |
+| `things_get_collection` | One typed project or Area. Only projects support optional notes. |
+| `things_tag_usage` | Observed counts in one scope for an exact tag. Item IDs and statuses are opt-in. |
+| `things_get_selected_tasks` | Read up to 25 selected ordinary tasks without changing selection. |
+| `things_show_item` | Preview a typed task, project or Area. Showing it requires explicit UI approval. |
+| `things_create_task` | `fields` with required title; optional top-level destination and execution. Inbox retains existing fields; project execution supports title, notes (10,000 characters), existing tags and date-only deadline; direct Area execution supports title only. Defaults to preview. |
+| `things_create_task_approved` | Separate per-request form for one task. Production returns `APPROVAL_INTEGRATION_DISABLED` for supported requests. |
+| `things_create_tasks` | Preview 1–5 requests. A separately approved batch stops on the first unverified item. |
+| `things_create_project` | Preview a new unfiled project or a title-only project in an exact Area. |
+| `things_create_area` | Preview an empty Area with an exact title. |
+| `things_create_tag` | Preview one top-level tag. |
 | `things_update_task` | Required stable `id` and nonempty `fields`; preview available, live execution blocked by recurrence safety. |
 | `things_complete_task` | Required stable `id`; preview available, live execution blocked by recurrence safety. |
 | `things_prepare_manual_change` | One stable ID, operation and replacement value; private 15-minute snapshot, no UI or task mutation. |
@@ -222,9 +233,9 @@ Stdout contains only protocol traffic; redacted diagnostics use stderr.
 | `things_query_tasks` | One bounded explicit scope; title/notes/status/tag/deadline AND filters. Notes searched before pagination, summaries returned by default; see [workspace reads](workspace-reads.md). |
 | `things_verify_manual_change` | Consume the snapshot and compare the same stable ID in the active to-do collection or Logbook after the human edit. Ambiguous records are inconclusive. |
 
-List results contain `tasks`, `count` (returned count), `limit`, and `has_more`.
-Legacy list tools expose no total inventory or pagination; workspace tools have
-bounded cursor pagination. Things selects matching task
+Today, Inbox and title search return `tasks`, `count`, `limit` and `has_more`.
+Workspace pages return `page_size` and cursor metadata. A new CLI process
+cannot continue a previous cursor. Use one MCP connection for that walk. Things selects matching task
 references before the cap is applied; at most 100 records are serialized. Large
 libraries can time out. Use a narrower search; no automatic retry occurs. Order
 and text matching follow Things, not a separately implemented search index.
@@ -285,7 +296,7 @@ writes disabled during that separate CLI test.
 | `cli.py`, `runtime.py` | Local diagnostics, calls, and environment wiring. |
 | `tests/` | Synthetic adapter, subprocess and MCP protocol tests. Never real Things tasks. |
 
-The MCP SDK is pinned to `mcp==1.28.0`; all resolved dependencies and hashes are
+The MCP SDK is pinned to `mcp==1.30.0`; all resolved dependencies and hashes are
 in `uv.lock`, and the build backend is pinned. The SDK brings transitive web
 packages, but this project starts only stdio. The foundation starts no web server, scheduler, daemon, sync engine, or replacement task store. The optional digest sender added in tranche 02 is an explicitly invoked outbound client; see [digest and Telegram setup](telegram-setup.md).
 
@@ -341,8 +352,9 @@ Verified host: macOS 26.5.2, Apple Silicon, Things 3.24.1, CPython 3.11.16 and u
 0.9.21. The installed Things bundle declares macOS 13.3 minimum: a prerequisite
 floor, not bridge acceptance on every OS. Intel and other Python 3 versions are
 unverified. Package metadata allows >=3.11; bootstrap/setup accept 3.11 through
-3.x and setup installs pinned 3.11.16. No Rosetta, sudo or global Python change
-is required on this host. Use a Things release compatible with your OS.
+3.x. Setup now installs 3.11.18. A new native check is pending. Intel Macs
+need a source build of the locked cryptography package. See the
+[architecture limits](release-readiness.md#requirements-and-installation).
 
 [Release readiness](release-readiness.md) records isolated installation and real
 permission scenarios that remain unexercised. Health does not launch Things or
