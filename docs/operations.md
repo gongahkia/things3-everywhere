@@ -221,6 +221,18 @@ disabled and the [current runtime checks](#runtime-evidence-and-stale-connection
 by its returned stable ID. Do not alter global registration or enable writes.
 Standalone checker processes validate their own connection, not client discovery.
 
+The local CLI can [follow all pages](workspace-reads.md#pagination-and-consistency)
+in one read-only invocation. For example, to count the returned rows without
+printing task content, run
+
+```sh
+printf '%s\n' '{"scope":{"kind":"builtin","id":"Today"}}' |
+  .venv/bin/things3-everywhere call things_query_tasks --all-pages --summary
+```
+
+For just the number of matches, a single page's `matched_count` already
+covers the bounded scope. Each additional page rescans that scope.
+
 For notes search, follow the [bounded filter contract](workspace-reads.md#bounded-notes-content-search).
 Searching notes reads all summary-filtered candidates before pagination but does
 not return them unless `include_notes=true`; candidate/character/UTF-8 limits fail

@@ -129,6 +129,11 @@ it reads no notes and returns none of those task contents for this tool. Task
 records are not persisted in cursor state or diagnostics. `--summary` also omits
 tag names and item IDs from CLI output.
 
+For a complete list of observed IDs and statuses in one CLI call, set
+`include_items=true` and pass [`--all-pages`](workspace-reads.md#pagination-and-consistency).
+The aggregate `count` and `observations.returned_items` cover the combined list.
+Omit both options when you only need the scope totals.
+
 ## Scope coverage and relationships
 
 - Builtins are individual named views, potentially overlapping. Never sum them

@@ -221,7 +221,32 @@ therefore appear on the first sorted page. All filters still combine with AND.
 
 ## Pagination and consistency
 
-Both tools accept page_size (default 25, maximum 100). Repeat **all original
+Use `call things_query_tasks --all-pages` or `call things_list_collections --all-pages`
+to collect every page in one CLI invocation. The same flag works with
+`things_tag_usage` when you explicitly set `include_items=true`. For example,
+
+```sh
+printf '%s\n' '{"scope":{"kind":"builtin","id":"Inbox"},"sort":"deadline_asc"}' |
+  .venv/bin/things3-everywhere call things_query_tasks --all-pages
+```
+
+The CLI starts one read-only service, rejects a starting `cursor` and defaults
+to 100 rows per page to reduce rescans. A supplied `page_size` takes precedence.
+It prints one JSON object with ordered rows, a combined `count`, `pages_read`,
+`has_more=false` and `next_cursor=null`. Scoped totals such as `matched_count`
+and `scanned_count` are reported once. Even an empty result takes one page.
+The collected row array is limited to 2,000,000 bytes of ASCII-escaped JSON
+before pretty-printing. With `--summary`, the CLI checks every page without
+buffering the row array, so this aggregate byte cap does not apply. Per-page
+limits remain in effect. Requested note reads and searches still occur.
+
+An expired or changed scope, limit violation or failed continuation returns
+an error and no partial list. A later CLI invocation cannot reuse the cursor.
+For manual paging, keep the same MCP connection. The original `things_today`,
+`things_inbox` and `things_search` calls have limits without cursors. Query
+the corresponding built-in scope for a pageable list.
+
+Ordinary calls accept `page_size` (default 25, maximum 100). Repeat **all original
 arguments**, adding `cursor` equal to the returned `next_cursor`. Page size,
 projection, scope, filters, notes-search budgets and selected sort are bound
 to the walk. Optional defaults may be omitted consistently; tags_all ordering is

@@ -30,7 +30,7 @@ Try it from the terminal
   export THINGS_ALLOW_WRITES=false
   .venv/bin/things3-everywhere call things_today --summary </dev/null
   printf '%s\n' '{"kind":"project","include_open_counts":true,"page_size":100}' |
-    .venv/bin/things3-everywhere call things_list_collections
+    .venv/bin/things3-everywhere call things_list_collections --all-pages
   printf '%s\n' '{"scope":{"kind":"project","id":"PROJECT_ID"}}' |
     .venv/bin/things3-everywhere call things_query_tasks --summary
   printf '%s\n' '{"fields":{"title":"Buy milk"},"execution":"preview"}' |
@@ -41,6 +41,11 @@ content. --summary prints counts and outcomes without item names, IDs or
 notes. It limits output only. To avoid fetching notes, request the appropriate
 projection. In particular, things_get_task includes notes by default.
 things_get_tasks reads up to 25 exact IDs and omits notes by default.
+
+Use --all-pages on things_list_collections and things_query_tasks. For
+things_tag_usage, also set include_items=true. The CLI starts a fresh read,
+follows the cursors in one process and prints one result. Add --summary for counts.
+For Today or Inbox pagination, pass that built-in scope to things_query_tasks.
 
 Connect Codex
 -------------
@@ -55,7 +60,7 @@ After reconnecting, call things_server_info with {} for the full capability
 catalog. Repeat with {"compact":true} for a smaller status check. Check
 for the same instance_id, the current schema, writes_enabled=false and
 approved_creation.enabled=false. A CLI call starts a new process. Keep one
-MCP connection for pagination and manual handoffs. Cursors expire after five
+MCP connection for manual paging and handoffs. Cursors expire after five
 minutes and handoffs after fifteen. Finish them before restarting.
 
 How to use the bridge

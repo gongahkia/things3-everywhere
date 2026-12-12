@@ -234,9 +234,11 @@ Stdout contains only protocol traffic; redacted diagnostics use stderr.
 | `things_verify_manual_change` | Consume the snapshot and compare the same stable ID in the active to-do collection or Logbook after the human edit. Ambiguous records are inconclusive. |
 
 Today, Inbox and title search return `tasks`, `count`, `limit` and `has_more`.
-Workspace pages return `page_size` and cursor metadata. A new CLI process
-cannot continue a previous cursor. Use one MCP connection for that walk. Things selects matching task
-references before the cap is applied; at most 100 records are serialized. Large
+Workspace pages return `page_size` and cursor metadata. Use
+[`--all-pages`](workspace-reads.md#pagination-and-consistency) to collect
+workspace results in one CLI invocation, or keep one MCP connection for manual
+paging. A new CLI process cannot continue a previous cursor. Things selects
+matching task references before the cap is applied. Each page holds at most 100 records. Large
 libraries can time out. Use a narrower search; no automatic retry occurs. Order
 and text matching follow Things, not a separately implemented search index.
 
