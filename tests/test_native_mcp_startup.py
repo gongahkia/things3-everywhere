@@ -69,7 +69,7 @@ class NativeMcpStartupTests(unittest.TestCase):
             env={**os.environ, 'THINGS_ALLOW_WRITES': 'false', 'THINGS_BRIDGE_CHECKOUT': str(ROOT)})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, '')
-        self.assertEqual(json.loads(result.stdout), {'schema': 'tranche37d.0', 'writes': False, 'tools': 23})
+        self.assertEqual(json.loads(result.stdout), {'schema': 'tranche39.0', 'writes': False, 'tools': 23})
 
     def test_tranche26_contracts_preserved_except_authorized_extensions(self):
         self.assertEqual(len(TOOL_DEFINITIONS), 23)

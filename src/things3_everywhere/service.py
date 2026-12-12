@@ -35,9 +35,7 @@ class ThingsService:
         self.runtime_info = RuntimeInfo(self.handoffs, self.policy)
 
     def server_info(self):
-        result = self.runtime_info.read()
-        result['approved_creation'] = {'enabled': self.approved_creation}
-        return result
+        return self.runtime_info.read(approved_creation=self.approved_creation)
 
     def list_collections(self, kind, page_size=25, cursor=None, include_open_counts=False):
         return self.workspace.collections(kind, page_size, cursor, include_open_counts)

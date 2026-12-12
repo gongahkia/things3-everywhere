@@ -40,6 +40,7 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertEqual(first['capabilities']['creation_notes_limits'], {'Inbox': 20000, 'project': 10000, 'area': 10000})
             self.assertEqual(first['capabilities']['project_optional_fields'], 'combined_fields_live_pass')
             self.assertEqual(first['capabilities']['area_optional_fields'], 'preview_only_unverified')
+            self.assertEqual(first['capabilities']['creation_acceptance']['area'], 'tranche32_title_only')
             self.assertEqual(first['capabilities']['creation_acceptance']['project_combined_fields'], 'integrated_live_pass')
             self.assertEqual(first['handoffs']['ttl_seconds'], 900)
             self.assertEqual(first['handoffs']['capacity'], 32)

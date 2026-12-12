@@ -1,9 +1,6 @@
 # Bounded observed tag usage — Tranche 34
 
-> Current source: `tranche36.0`, 22 tools / 60 descriptors. Project count discovery and Inbox guidance changed; fresh registered acceptance is pending. The accepted `tranche34.0` candidate and historical evidence below do not contain these changes. See [Tranche 36](tranche-36-report.md) and [fresh acceptance](tranche-36-acceptance.md).
-
-Source `tranche34.0` exposes **22 tools / 60 operation descriptors**. The existing
-21 public tool contracts remain unchanged. `things_tag_usage` is read-only and
+`things_tag_usage` is read-only and
 requires no write opt-in or recurrence classification. Historical registered
 Tranche 33/native tag creation acceptance is preserved. A fresh Tranche 34
 runtime subsequently passed bounded read controls; the owner accepts

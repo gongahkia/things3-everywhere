@@ -102,6 +102,8 @@ class InstallationTests(unittest.TestCase):
         actual, details = anyio.run(runtime_manifest, str(ROOT / 'scripts/run_mcp.sh'))
         self.assertEqual(actual, manifest())
         self.assertTrue(details['raw_annotations_observed'])
+        self.assertFalse(details['writes_enabled'])
+        self.assertFalse(details['approved_creation_enabled'])
         tag = next(t for t in actual['tools'] if t['name'] == 'things_tag_usage')
         self.assertTrue(tag['annotations']['readOnlyHint'])
         self.assertFalse(tag['annotations']['destructiveHint'])

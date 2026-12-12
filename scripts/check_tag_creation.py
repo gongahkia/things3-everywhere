@@ -10,6 +10,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from check_mcp import call, require
+from things3_everywhere.diagnostics import SCHEMA_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +25,7 @@ async def check(enabled=False, failure=''):
                 await session.initialize()
                 require(len((await session.list_tools()).tools) == 23)
                 info = await call(session, 'things_server_info', {})
-                require(info['schema_version'] == 'tranche37d.0')
+                require(info['schema_version'] == SCHEMA_VERSION)
                 require(len(info['capabilities']['operation_capabilities']['operations']) == 63)
                 request = {'fields':{'title':'Synthetic 雪 tag'}}
                 p = await call(session, 'things_create_tag', request)
@@ -55,7 +56,7 @@ async def check(enabled=False, failure=''):
 
 
 async def run():
-    report={'source':'synthetic','status':'FAIL','schema_version':'tranche37d.0','tools':23,'operations':63,
+    report={'source':'synthetic','status':'FAIL','schema_version':SCHEMA_VERSION,'tools':23,'operations':63,
             'real_creation_attempts':0,'real_callbacks':0,'real_ui_actions':0}
     try:
         await check()

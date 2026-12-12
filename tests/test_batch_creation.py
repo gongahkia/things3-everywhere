@@ -536,7 +536,7 @@ class BatchCreationProtocolTests(unittest.TestCase):
                                 cwd=root, text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout)
         report = json.loads(result.stdout)
-        self.assertEqual(report['schema_version'], 'tranche37d.0')
+        self.assertEqual(report['schema_version'], 'tranche39.0')
         self.assertEqual(report['tools'], 23)
         self.assertEqual(report['real_creation_attempts'], 0)
         self.assertTrue(report['partial_failure_stopped'])

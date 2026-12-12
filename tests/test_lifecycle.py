@@ -351,7 +351,7 @@ class LifecycleProtocolChecks(unittest.TestCase):
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout)
         report = json.loads(result.stdout)
-        self.assertEqual(report['schema_version'], 'tranche37d.0')
+        self.assertEqual(report['schema_version'], 'tranche39.0')
         self.assertEqual(report['checks']['completion']['pages'], 2)
         self.assertEqual(report['checks']['cancellation']['status'], 'PASS')
         self.assertEqual(result.stderr, '')

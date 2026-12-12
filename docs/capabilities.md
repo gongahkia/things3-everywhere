@@ -1,11 +1,24 @@
-# Operation-specific diagnostics (Tranches 19–34)
+# Operation capabilities
 
-> Current source: `tranche37d.0`, 23 tools / 63 descriptors. Individually approved task creation is implemented behind an activation gate pending production-style synthetic client acceptance. Historical release evidence below does not establish this feature. See [approved creation](approved-creation.md) and [Tranche 37D](tranche-37d-report.md).
+`things_server_info({})` exposes the current contract in
+`capabilities.operation_capabilities`. Look up a tool in `tools`, then read
+its entries in `operations`. See [operations](operations.md) for the current
+schema and connection checks. The returned evidence describes earlier tests,
+not permission to act or proof of availability on this Mac.
 
-`things_server_info({})` adds `capabilities.operation_capabilities` in source
-schema `tranche19.0`; current source is `tranche34.0`. Twenty-two tools and the
-version-1 / 60-operation model include `read.tasks` for exact-ID read batches and
+Check `writes_enabled` and `approved_creation.enabled` separately. In the
+normal read-only registration both are false. A supported ordinary creation
+lists `READ_ONLY`. Each `approved_create.*` operation lists
+`APPROVAL_INTEGRATION_DISABLED` until the [form integration](approved-creation.md)
+is activated. The synthetic form test server can exercise the second route
+while ordinary writes remain disabled. The UI tools `things_show_item` and
+`things_reveal_manual_change` both declare `readOnlyHint=false`.
+
+The model includes `read.tasks` for exact-ID read batches and
 `create.batch_preview` / `create.batch_sequential` for small creation batches.
+Batch `include_membership` checks application, Logbook and top-level Trash
+to-do collections for each supplied ID, including misses. It does not enumerate
+Trash or imply permanent deletion.
 Tranche 20 adds optional task detail
 `include_notes` (default true) and documents source-level list projections.
 Tranche 22 adds `query.sort`, listing all nine modes, the stable-ID default and
@@ -47,48 +60,24 @@ stop-on-uncertainty and private recovery. The batch never inherits single-task
 approval. Capability reads perform no backend probe, task read or receiver bind.
 See [creation](destination-creation.md#small-sequential-batches-tranche-25).
 
-## Native areas — Tranche 32
+## Area and tag evidence
 
-`things_create_area` is the twentieth tool. `create.area` replaces
-`unsupported.create_area`, so the descriptor count remains **59**. Its
-`preview_supported=true`, supported implementation, process-local write
-policy and `synthetically_tested_only` acceptance are separate facts.
-`constraints.backend=applescript_make_area` is a native operation, not an area URL.
-The complete title-only, typed-ID, duplicate, bounds and recovery contract is in
-the tool description and [Tranche 32 report](tranche-32-report.md).
+The current descriptors reflect the separately approved historical Mac controls
+recorded in the [Tranche 33 report](tranche-33-report.md) and
+[Tranche 34 report](tranche-34-report.md).
 
-Discovery remains `discover.collections` with area in its allowed kinds; details
-remain `read.area`, with positive live coverage unavailable when there are zero
-areas. Empty discovery is valid data and never triggers creation. Areas have no
-supported status, deadline or notes. No helper setup is required.
+| Operation | Historical evidence scope | Remaining limits |
+| --- | --- | --- |
+| `create.area` | `tranche32_empty_area` | Native AppleScript, title only, empty Area verified. |
+| `create.area_title` | `tranche32_title_only` | One task directly in an Area. `create.area_optional` stays preview-only with `AREA_FIELDS_UNVERIFIED`. |
+| `create.project_container_area` | `tranche32_title_only` | One project inside an Area. Any supplied optional field remains blocked by `PROJECT_AREA_UNVERIFIED`. |
+| `create.tag` | `tranche33_top_level` | One top-level native tag. No rename, deletion or reparenting. |
 
-Ordinary-task `create.area_title` is distinct from creating an Area container.
-Native Area creation and title-only direct-Area task creation passed separate
-live controls. These historical receipts are preserved; existing descriptors
-still retain their earlier evidence labels. That Stage 3 changed only the
-project-in-Area execution contract; its subsequent live acceptance passed. `create.area_optional` remains blocked by
-`AREA_FIELDS_UNVERIFIED`.
-
-`create.project_container_area` now describes supported **title-only** exact-Area
-execution, with `READ_ONLY` under the disabled write policy and synthetic-only
-acceptance. Its `constraints.fields=["title"]` isolates that subset;
-`constraints.optional_fields_blocker=PROJECT_AREA_UNVERIFIED` explicitly retains
-the gate for every supplied optional field. No extra descriptor is needed:
-**22 tools, 60 descriptors**, current schema **`tranche34.0`**. This compact conditional
-metadata retains the existing diagnostic byte bound. Preview explains typed
-Area and reverse project-membership verification requirements. Full contract:
-[project creation](project-creation.md), [Stage 3 report](tranche-32-stage3-report.md).
-Persistent writes remain disabled; source support, authorization, registered
-acceptance and live acceptance are separate.
-
-## Native tags — Tranche 33
-
-`things_create_tag` is the twenty-first tool. `create.tag` replaces the old
-`unsupported.create_tag`, so the descriptor count remains **59**. Its supported
-implementation, preview availability, process-local write policy and synthetic
-acceptance remain separate. `constraints.backend=applescript_make_tag` and
-`top_level=true` describe the subset; `organization=unsupported` excludes global
-rename, deletion and reparenting. All unlisted operations remain unsupported.
+Each has `acceptance=live_verified` for this narrow evidence and still returns
+`READ_ONLY` under the default policy. A creation receipt does not establish
+current Area availability or a positive `read.area` control. Empty discovery
+is valid. See the [Area report](tranche-32-report.md) and
+[project placement contract](project-creation.md).
 
 `discover.collections.constraints.tag_hierarchy=checked;live_roots` describes
 bounded graph validation with positive live top-level coverage only. Children and
@@ -97,19 +86,13 @@ Tag-related evidence/provenance strings are compacted to retain the existing
 40,000-byte diagnostic bound; no bound is increased. Observed name sets retain
 unestablished direct/inherited provenance. Full contract: [native tags](tag-creation.md).
 
-Registered `tranche32.1` and all three Tranche 32 live controls passed after their
-source reports. Those historical reports and receipts are preserved. Tranche 33 subsequently passed registered and one separately approved live native
-tag creation control, including production and independent readbacks. A fresh
-registered `tranche34.0` runtime subsequently passed bounded controls. For v0.1.0
-the owner accepts [Classification B evidence equivalence](v0.1.0-release-gate.md);
-raw same-connection declaration parity remains unavailable. Historical creation descriptors
-retain their earlier evidence labels; they are not new health probes.
+## Scoped observed tag usage
 
-## Scoped observed tag usage — Tranche 34
-
-`things_tag_usage` adds one descriptor, `read.tag_usage`: **22 tools / 60
-operations**, schema `tranche34.0`. Authorization is explicitly read-only,
-independent of write opt-in and recurrence. The selected tag must resolve by exact
+`things_tag_usage` maps to `read.tag_usage`. The
+[registered controls](tranche-35-report.md) covered an empty Inbox and a
+project with zero matches for the selected tag. Positive matches and multi-page
+results have synthetic coverage. This tool is read-only and independent of
+write opt-in and recurrence. The selected tag must resolve by exact
 ID to one genuine `tstg` application member. Complete bounded tag metadata and
 native Foundation collision checks bind its current name/hierarchy to the scan.
 Unknown/wrong-kind IDs, conflicting names, invalid hierarchy or unavailable
@@ -165,7 +148,7 @@ collection is valid data and does not make other reads or creation unsupported.
 | --- | --- | --- | --- |
 | `create.inbox` | AppleScript; required title, optional notes/existing tags/date-only deadline | 20,000 Unicode characters | Preview supported; authorized process-local execution required. Historical Inbox acceptance preserved. |
 | `create.project` | Official Things URL; required title, optional notes/existing tags/date-only deadline | 10,000 Unicode characters | Preview supported; separate execution authorization required. One title-only and one combined-fields request live-verified. |
-| `create.area_title` | Things URL; supplied title only | 10,000 URL backend limit, no supplied notes in this profile | Implemented execution requiring authorization; positive live placement incomplete because no eligible area existed. |
+| `create.area_title` | Things URL; supplied title only | 10,000 URL backend limit, no supplied notes in this profile | One title-only direct placement passed. Execution requires separate authorization. |
 | `create.area_optional` | Things URL preview; title and any optional field | 10,000 Unicode characters | Preview-only; `AREA_FIELDS_UNVERIFIED` persists with write opt-in. Execute rejects with `UNSUPPORTED_CREATION_COMBINATION` after policy validation. |
 
 Supplied empty notes/tags still count as supplied optional fields in an area
@@ -343,17 +326,12 @@ a separate preview-only new-task profile; existing executable fields stay unchan
 ## New project containers (Tranches 26 and 31)
 
 `things_create_project` maps to `create.project_container_title`,
-`create.project_container_fields` and `create.project_container_area`. Title and
-optional-field profiles are implemented and synthetically tested, with only the
-disabled-policy `READ_ONLY` blocker. All eight title/notes/existing-tags/date-only
+`create.project_container_fields` and `create.project_container_area`. Historical title-only and combined-field unfiled controls passed. The
+normal read-only policy still blocks execution. All eight title/notes/existing-tags/date-only
 deadline subsets are supported, including explicitly empty notes/tags. The Area profile supports supplied title only. Its optional-field blocker
 remains `PROJECT_AREA_UNVERIFIED` under both write policies. Shared unfiled
 constraints refer to the title descriptor. `unsupported.create_project` is removed; existing project
-renaming, deletion and other mutations are not added. Current source inventory: 22 tools and 60 descriptors, including scoped tag usage and native Area/tag creation.
-
-Historical title-only live acceptance remains preserved; unfiled combined-field execution passed Tranche 31 live acceptance; Area-project
-acceptance remains explicitly synthetic.
-Area absence and zero children
+renaming, deletion and other mutations are not added. Area absence and zero children
 are observed postconditions, not promises inferred from omitting URL parameters.
 The title duplicate scan covers bounded application projects and typed project
 references among Logbook entries; it does not include Trash or all-device history.
@@ -363,7 +341,7 @@ or area batch acceptance. See [project creation](project-creation.md).
 
 ## Tranche 35 release hardening
 
-Public schema remains `tranche34.0`: 22 tools, 60 descriptors. Current manifests
+Tranche 35 retained the historical `tranche34.0` contract. Current manifests
 include exact descriptions, input schemas, annotations and operation descriptors
 with canonical hashes. Native read children receive writes disabled even from an
 opted-in parent; callback framing and missing-resource diagnostics are hardened.
@@ -379,7 +357,7 @@ Classification B decision without claiming exact raw registered parity.
 | --- | --- |
 | Inbox/project task creation | Explicit approval and process-local opt-in; historical accepted controls retained, execution paths rechecked synthetically. |
 | Direct-Area tasks / project-in-Area | Supported title-only combinations; optional fields remain guarded where unverified. Historical exact controls are not repeated. |
-| Native Area / native tag creation | Exact typed ID, unique membership and independent receipt checks; current diagnostics may retain older acceptance labels. No new live creation in Tranche 35. |
+| Native Area / native tag creation | Exact typed ID, unique membership and independent receipt checks. Current descriptors record the empty Area and top-level tag controls. |
 | Task batches | Small sequential Inbox/project batches; all-item preflight, stop-on-uncertainty, no rollback/retry. |
 | Scoped query / sorting / Logbook lifecycle | Explicit scopes, stable ties, matching history/status/date windows, bounded non-atomic reads; canceled positives remain synthetic where unavailable. |
 | Exact-ID / batch / hierarchy discovery | Typed membership and bounded notes projection; notes must be explicitly disabled on default exact single-task reads when not needed. |

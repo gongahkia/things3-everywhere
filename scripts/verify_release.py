@@ -18,6 +18,7 @@ from mcp.client.stdio import stdio_client
 from declaration_manifest import manifest
 from check_registration import inspect_registration
 from things3_everywhere.bootstrap import REQUIRED_PACKAGES
+from things3_everywhere.diagnostics import SCHEMA_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKERS = ('mcp', 'workspace', 'capabilities', 'projections', 'batch', 'sorting', 'lifecycle',
@@ -47,12 +48,14 @@ async def runtime_manifest(command, args=()):
                 listed = await session.list_tools()
                 first = (await session.call_tool('things_server_info', {})).structuredContent
                 second = (await session.call_tool('things_server_info', {})).structuredContent
-                if (first['writes_enabled'] is not False or second['writes_enabled'] is not False
-                        or first['instance_id'] != second['instance_id']):
+                if (first['instance_id'] != second['instance_id']
+                        or any(info['writes_enabled'] is not False or info['approved_creation']['enabled'] is not False
+                               for info in (first, second))):
                     raise ValueError('Runtime identity or policy differs')
                 observed = manifest(listed.tools, first['capabilities']['operation_capabilities'], first['schema_version'])
     return observed, {'schema_version': first['schema_version'], 'instance_id': first['instance_id'],
-        'stable_instance': True, 'writes_enabled': False, 'tools': len(listed.tools),
+        'stable_instance': True, 'writes_enabled': False, 'approved_creation_enabled': False,
+        'tools': len(listed.tools),
         'operations': len(first['capabilities']['operation_capabilities']['operations']),
         'raw_annotations_observed': all(t.annotations is not None for t in listed.tools)}
 
@@ -79,7 +82,7 @@ def main():
            production_platform='darwin_required', pinned_runtime=pinned)
     record('dependency_versions', 'source_only', all(importlib.metadata.version(k) == v for k, v in REQUIRED_PACKAGES))
     record('inventory', 'source_only', len(source['tools']) == 23 and
-           len(source['operation_capabilities']['operations']) == 63 and source['schema_version'] == 'tranche37d.0',
+           len(source['operation_capabilities']['operations']) == 63 and source['schema_version'] == SCHEMA_VERSION,
            schema=source['schema_version'], tools=len(source['tools']),
            operations=len(source['operation_capabilities']['operations']), hashes=source['hashes'])
     commands = [
@@ -144,7 +147,7 @@ def main():
     record('creation_receipts', 'historical_live_write_acceptance', reason='Preserved historical reports; no new creation performed')
     mandatory = [r for r in results if r['evidence'] in ('source_only', 'synthetic', 'fresh_standalone_runtime')
                  and r['check'] != 'persistent_registration_policy']
-    summary = {'format_version': 1, 'tranche': '37D', 'schema_version': source['schema_version'],
+    summary = {'format_version': 1, 'tranche': '39', 'schema_version': source['schema_version'],
         'generated_at': datetime.now(timezone.utc).isoformat(),
         'status': 'PASS' if all(r['status'] == 'PASS' for r in mandatory) and
                   not any(r['status'] == 'FAIL' for r in results) else 'INCOMPLETE',

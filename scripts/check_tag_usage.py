@@ -10,6 +10,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from check_mcp import call, require
+from things3_everywhere.diagnostics import SCHEMA_VERSION
 from things3_everywhere.tools import TOOL_DEFINITIONS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +30,7 @@ async def check():
                 require(definition.annotations.readOnlyHint and not definition.annotations.destructiveHint)
                 first = await call(session, 'things_server_info', {})
                 second = await call(session, 'things_server_info', {})
-                require(first['schema_version'] == second['schema_version'] == 'tranche37d.0')
+                require(first['schema_version'] == second['schema_version'] == SCHEMA_VERSION)
                 require(first['instance_id'] == second['instance_id'] and first['writes_enabled'] is False)
                 require(len(first['capabilities']['operation_capabilities']['operations']) == 63)
                 request = {'tag_id': 'tag-a', 'scope': {'kind': 'builtin', 'id': 'Inbox'}}
@@ -66,7 +67,7 @@ async def check():
 
 
 async def run():
-    report = {'source': 'synthetic', 'status': 'FAIL', 'schema_version': 'tranche37d.0', 'tools': 23,
+    report = {'source': 'synthetic', 'status': 'FAIL', 'schema_version': SCHEMA_VERSION, 'tools': 23,
               'operations': 63, 'real_creation_attempts': 0, 'real_notes_reads': 0, 'real_ui_actions': 0}
     try:
         await check()

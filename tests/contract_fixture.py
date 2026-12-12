@@ -11,6 +11,26 @@ def resolved_constraints(operations, name):
 def before_ux(definitions):
     definitions = deepcopy(definitions)
     approved = [d for d in definitions if d['name'] == 'things_create_task_approved']
+    evidence_updates = {
+        'things_create_project': (
+            'Historical Mac checks verified unfiled projects and title-only Area placement.',
+            'Area-project execution is synthetically tested; live acceptance remains pending. Historical unfiled live acceptance is preserved.'),
+        'things_create_area': (
+            'Historical Mac checks verified empty Area creation.',
+            'Execution is synthetically tested; live area creation remains unverified.'),
+        'things_create_tag': (
+            'Historical Mac checks verified top-level tag creation.',
+            'Execution is synthetically tested; live tag creation remains unverified.'),
+    }
+    # some older baselines compose multiple normalization steps.
+    for tool in definitions if approved else ():
+        if tool['name'] in evidence_updates:
+            current, previous = evidence_updates[tool['name']]
+            assert tool['description'].count(current) == 1
+            tool['description'] = tool['description'].replace(current, previous)
+        if tool['name'] == 'things_reveal_manual_change':
+            assert tool['annotations']['readOnlyHint'] is False
+            tool['annotations']['readOnlyHint'] = True
     if approved:
         assert len(approved) == 1
         assert set(approved[0]['inputSchema']['properties']) == {'fields', 'destination'}
@@ -53,6 +73,14 @@ def before_tag_creation(definitions):
 
 def before_tag_capabilities(capabilities):
     capabilities = deepcopy(capabilities)
+    operations = capabilities['operations']
+    membership = operations['read.tasks']['constraints'].pop('include_membership')
+    assert membership == 'application_logbook_top_level_trash'
+    for key in ('create.area_title', 'create.project_container_area'):
+        assert operations[key]['acceptance'] == 'live_verified'
+        assert operations[key]['evidence_scope'] == 'tranche32_title_only'
+    operations['create.area_title'].update(acceptance='implemented_live_unverified', evidence_scope='no_eligible_live_area')
+    operations['create.project_container_area'].update(acceptance='synthetically_tested_only', evidence_scope='offline')
     if 'things_create_task_approved' in capabilities['tools']:
         assert capabilities['tools'].pop('things_create_task_approved') == [
             'approved_create.inbox', 'approved_create.project', 'approved_create.area_title']
