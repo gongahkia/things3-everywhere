@@ -61,7 +61,7 @@ def timer(result, key):
         result[key] = result.get(key, 0) + perf_counter() - start
 
 
-def instrument(source):
+def instrument(source, *, summary=False):
     helpers = '''
 property timings : missing value
 on tick()
@@ -76,7 +76,7 @@ end recordTime
 '''
     source = source.replace('on run\n', helpers + '\non run\n    set timings to current application\'s NSMutableDictionary\'s dictionary()\n')
     for handler, label in [('scopedContainer(scope)', 'scope_identity'), ('activeTask(t)', 'active_membership'),
-                           ('activeTaskID(targetID)', 'count_active_membership'),
+                           ('activeTaskID(targetID)', 'count_active_membership' if summary else 'active_membership'),
                            ('projectCountRows(container, targetID, remainingCandidates)', 'count_projection'),
                            ('summaryRow(t)', 'task_properties')]:
         name = handler.split('(')[0]
@@ -93,8 +93,14 @@ end recordTime
         source = source[:start] + source[start:end].replace(target, 'my recordTime("' + label + '", measuredStart)\n        ' + target) + source[end:]
     selection = 'set scopeCandidates to my taskReferences(scopeContainer, history, logbookProject)'
     source = source.replace(selection, 'set enumerationStart to my tick()\n                    ' + selection)
-    source = source.replace('set candidates to my bounded(contents of scopeCandidates)',
-        'set candidates to my bounded(contents of scopeCandidates)\n                        my recordTime("task_enumeration", enumerationStart)')
+    counted = 'if candidateCount > 500 then error number 7111'
+    source = source.replace(counted, counted + '\n                        my recordTime("task_enumeration", enumerationStart)')
+    bulk = 'else if operation is "workspace_tasks" then\n'
+    end_bulk = '                else\n                    repeat with candidate in candidates'
+    if source.count(bulk) != 1 or source.count(end_bulk) != 1:
+        raise ValueError('Workspace projection markers changed.')
+    source = source.replace(bulk, bulk + '                    set bulkStart to my tick()\n')
+    source = source.replace(end_bulk, '                    my recordTime("bulk_properties", bulkStart)\n' + end_bulk)
     source = source.replace('response\'s setObject:rows forKey:"rows"',
         'response\'s setObject:timings forKey:"timings"\n        response\'s setObject:rows forKey:"rows"')
     return source
@@ -104,7 +110,7 @@ def native_profile(projects, *, summary=False):
     observations = []
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / 'profile.applescript'
-        path.write_text(instrument(SCRIPT.read_text()))
+        path.write_text(instrument(SCRIPT.read_text(), summary=summary))
         requests = [{'operation': 'workspace_collections', 'kind': 'project', 'include_open_counts': True}] if summary else [
             {'operation': 'workspace_tasks', 'scope': {'kind': 'project', 'id': p['id']}} for p in projects]
         for request in requests:
@@ -219,7 +225,7 @@ def main():
     parser.add_argument('--profile', action='store_true')
     parser.add_argument('--summary-only', action='store_true')
     parser.add_argument('--wire-only', action='store_true')
-    parser.add_argument('--compare', action='store_true', help='Compare discovery plus concurrent legacy queries with one count discovery on the same source.')
+    parser.add_argument('--compare', action='store_true', help='Compare discovery plus concurrent scoped queries with one count discovery on the same source.')
     args = parser.parse_args()
     if args.wire_only:
         import anyio

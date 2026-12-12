@@ -196,6 +196,21 @@ on activeTaskID(targetID)
     end tell
 end activeTaskID
 
+on bulkEligible(candidateIDs, candidateCount)
+    if (count of candidateIDs) is not candidateCount then error number 7114
+    -- a mixed container needs individual reads to avoid projecting inactive children or wrappers.
+    repeat with candidateID in candidateIDs
+        set itemID to contents of candidateID
+        set activeReference to my activeTaskID(itemID)
+        if activeReference is missing value then return false
+        tell application id "com.culturedcode.ThingsMac"
+            if exists project id itemID then return false
+            my taskCandidate(class of activeReference, false)
+        end tell
+    end repeat
+    return true
+end bulkEligible
+
 on projectEvidence()
     tell application id "com.culturedcode.ThingsMac"
         if (count of projects) > 500 then error number 7111
@@ -366,6 +381,8 @@ on run
                 set scope to request's objectForKey:"scope"
                 set scopeContainer to my scopedContainer(scope)
                 set directArea to ((scope's objectForKey:"kind") as text) is "area"
+                set checkedIDs to missing value
+                set individualTasks to false
                 if operation is "workspace_notes" then
                     set wantedIDs to (request's objectForKey:"ids") as list
                     if (count of wantedIDs) > 100 then error number 7111
@@ -388,12 +405,21 @@ on run
                     end if
                     set scopeCandidates to my taskReferences(scopeContainer, history, logbookProject)
                     tell application id "com.culturedcode.ThingsMac"
-                        -- count the native predicate before materializing any candidate references.
-                        if (count of scopeCandidates) > 500 then error number 7111
-                        set candidates to my bounded(contents of scopeCandidates)
+                        set candidateCount to count of scopeCandidates
+                        if candidateCount > 500 then error number 7111
                     end tell
+                    if ((scope's objectForKey:"kind") as text) is not "builtin" then
+                        if candidateCount > 1 then
+                            tell application id "com.culturedcode.ThingsMac" to set candidateIDs to id of scopeCandidates
+                            if my bulkEligible(candidateIDs, candidateCount) then set checkedIDs to candidateIDs
+                        end if
+                        if checkedIDs is missing value then
+                            set individualTasks to true
+                            tell application id "com.culturedcode.ThingsMac" to set candidates to my bounded(contents of scopeCandidates)
+                        end if
+                    end if
                 end if
-                if operation is "workspace_tasks" and ((scope's objectForKey:"kind") as text) is not "builtin" then
+                if individualTasks then
                     -- container children must also be active; never expand into logged/trash children.
                     repeat with candidate in candidates
                         set t to my activeTask(contents of candidate)
@@ -418,13 +444,19 @@ on run
                     tell application id "com.culturedcode.ThingsMac"
                         -- separate bulk property reads avoid fetching properties/notes.
                         set allIDs to id of scopeCandidates
+                        if (count of allIDs) > 500 then error number 7111
+                        if checkedIDs is not missing value then
+                            considering case
+                                if allIDs is not checkedIDs then error number 7114
+                            end considering
+                        end if
+                        set allDates to modification date of scopeCandidates
                         set allTitles to name of scopeCandidates
                         set allStatuses to status of scopeCandidates
                         set allTags to name of tags of scopeCandidates
                         set allDeadlines to due date of scopeCandidates
                         set allProjects to id of project of scopeCandidates
                         set allAreas to id of area of scopeCandidates
-                        set allDates to modification date of scopeCandidates
                         set allClasses to class of scopeCandidates
                     end tell
                     set lifecycleFields to {}
@@ -438,7 +470,6 @@ on run
                         if "cancellation_date" is in lifecycleFields then set allCancellations to cancellation date of scopeCandidates
                     end tell
                     set itemCount to count of allIDs
-                    if itemCount > 500 then error number 7111
                     repeat with column in {allTitles, allStatuses, allTags, allDeadlines, allProjects, allAreas, allDates, allClasses}
                         if (count of column) is not itemCount then error number 7114
                     end repeat
@@ -452,7 +483,10 @@ on run
                     set time of epochDate to 0
                     repeat with i from 1 to itemCount
                         set itemID to item i of allIDs
-                        tell application id "com.culturedcode.ThingsMac" to set isProject to exists project id itemID
+                        set isProject to false
+                        if checkedIDs is missing value then
+                            tell application id "com.culturedcode.ThingsMac" to set isProject to exists project id itemID
+                        end if
                         if my taskCandidate(item i of allClasses, isProject) then
                             set projectID to item i of allProjects
                             if not directArea or projectID is missing value then
@@ -479,7 +513,14 @@ on run
                     end repeat
                     tell application id "com.culturedcode.ThingsMac"
                         -- reject detectable edits across sequential bulk property events.
-                        if (id of scopeCandidates) is not allIDs then error number 7114
+                        considering case
+                            if (id of scopeCandidates) is not allIDs then error number 7114
+                            if checkedIDs is not missing value then
+                                if (id of project of scopeCandidates) is not allProjects then error number 7114
+                                if (id of area of scopeCandidates) is not allAreas then error number 7114
+                                if (class of scopeCandidates) is not allClasses then error number 7114
+                            end if
+                        end considering
                         if (modification date of scopeCandidates) is not allDates then error number 7114
                         if includeActivation then
                             if («property actd» of scopeCandidates) is not allActivations then error number 7114

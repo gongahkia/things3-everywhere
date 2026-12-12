@@ -49,6 +49,21 @@ Pass this to `things_query_tasks`. A scope contains exactly `kind` and `id`:
   Project/area children must also have exact-ID application-level to-do membership;
   logged-only or trashed children are excluded before reading their fields.
 
+For project and Area queries with multiple candidates, the reader checks the
+active ID, task class and project exclusion of every candidate before requesting
+bulk properties. It uses the individual reader if a candidate is ineligible.
+A changed ordered ID list, count or conflicting parent fails the query. These
+checks sample separate Apple Events and cannot provide an atomic snapshot.
+Notes projection and candidate limits are unchanged.
+
+To measure on a Mac with permission to read every discovered project, run
+`scripts/benchmark_projects.py` with the checkout Python and
+`--live-read-only --compare --profile --output <private-json-path>`.
+This compares concurrent project queries with one count discovery and records
+timings for eligibility and property reads. To measure a speed change, compare
+the same workload and library across revisions. Offline tests measure no
+native latency.
+
 Task collections are used as supported by Things. Built-in membership is not a
 computed start/deadline date. No global/history fallback is performed. Logbook
 requires explicitly choosing that built-in scope; a completed status filter does
