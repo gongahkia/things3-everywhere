@@ -143,9 +143,11 @@ not evidence of backend non-access. Apple Event counts were not independently tr
 
 `THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_batch.py --fake` checks
 SDK ordering, projections, individual outcomes and a 25-ID synthetic batch.
-Explicit `--live` discovers bounded existing workspace controls and compares all
-four notes/parent flag combinations against individual details, without printing
-IDs/titles/notes. Unavailable positive controls are marked `INCOMPLETE`.
+Explicit `--live` discovers bounded existing workspace controls and compares
+individual and batch reads with and without parent context. Notes stay off.
+Use `--live --include-notes` to compare all four combinations. The checker
+omits IDs, titles and notes from its output. Unavailable positive controls
+are marked `INCOMPLETE`.
 
 For three existing live controls, agent round trips fell from three singular MCP
 calls to one batch. The production transport seam verifies three script launches

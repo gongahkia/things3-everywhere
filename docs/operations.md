@@ -36,7 +36,7 @@ Automation consent.
 macOS requests Automation permission for the launching app to control Things on
 first actual access. No Full Disk Access, cloud credentials or database access
 is required. Explicit `python3 scripts/setup.py --apply --live` adds bounded
-production reads; alternatively use the live checker below. A missing Things app
+production reads without notes. A missing Things app
 blocks installation verification even if dependencies installed successfully.
 No data is deleted to repair failed installation.
 
@@ -177,8 +177,12 @@ THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_mcp.py --live
 ```
 
 It discovers 23 tools, checks repeated diagnostic identity and read-only
-policy, then reads at most three Today/Inbox/search records and one stable ID.
-Only counts and statuses are printed; task content remains in memory. A lookup
+policy, then reads at most three records per list or search and one exact ID.
+This check and the workspace, projection and batch checkers omit notes in
+`--live` mode. Add `--include-notes` to one of those commands to allow its
+note checks. For the command above, that requests notes on one task detail
+only. The `--fake` checks always exercise synthetic note projections.
+Only counts and statuses are printed. Task content remains in memory. A lookup
 may be explicitly skipped when bounded pages are empty. Health never reads tasks;
 the live checker does. Neither sends Telegram requests. Guarded Logbook lookup
 is separately read-only verified as recorded in the tranche report.
@@ -245,7 +249,8 @@ THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_workspace.py --live
 ```
 
 The live workspace checker returns at most two records per scope and one
-continuation page, with explicit page notes for Today. It scans up to 500
+continuation page. With `--include-notes` it also requests notes for the
+Today pages and one available project. It scans up to 500
 summaries per selected scope without notes, discovers small container pages,
 selects one project and one area if present, and prints only counts, timings and
 validation outcomes. It never reveals or mutates. Notes requests additionally
@@ -334,7 +339,8 @@ with default true. Lists fetch notes only when requested; task details can omit
 source notes, including with parents. Read the [projection contract](read-projections.md)
 and [Tranche 20 evidence](tranche-20-report.md). Run
 `THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_projections.py --fake`
-and explicitly `--live` for counts-only existing-data comparisons. Registered Tranche 20 acceptance subsequently passed. Source SDK checks do not
+or use `--live` for existing-data checks. Comparing the two note projections
+requires `--live --include-notes`. Registered Tranche 20 acceptance subsequently passed. Source SDK checks do not
 reload a retained registered process. The historical Tranche 21 gate required
 a fresh Codex client to inspect the actual schema before acceptance.
 Do not change persistent registration or write settings to satisfy acceptance.
@@ -349,7 +355,8 @@ source projections, error semantics, budgets and non-atomic consistency.
 
 Run `THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_batch.py --fake`
 for synthetic MCP verification. Explicit `--live` uses bounded existing workspace
-controls and prints only sanitized counts, timings and sizes. It never creates
+controls and prints only sanitized counts, timings and sizes. Add
+`--include-notes` for comparisons with notes enabled. It never creates
 a fixture. This is fresh-source SDK evidence, not registered-client acceptance.
 The historical Tranche 21 gate required fifteen tools, `tranche21.0`, stable
 repeated identity and disabled writes; current v0.1.0 requirements are above.

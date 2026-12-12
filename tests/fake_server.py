@@ -260,18 +260,19 @@ class FailOnWriteAdapter(ManualFakeAdapter):
     complete_task = forbidden_mutation
 
 
-enabled = os.environ.get("TEST_ENABLE_FAKE_WRITES") == "true"
-adapter_type = ManualFakeAdapter if enabled else FailOnWriteAdapter
-adapter = adapter_type([sample(), sample("synthetic-b")], enabled=enabled)
-server.configure_logging()
-sys.stderr.write("Synthetic MCP fixture: fake Things adapter; no Things access.\n")
-logging.warning("PRIVATE_LOG_SENTINEL with notes and arguments %r", {"notes": "secret synthetic notes"})
-try:
-    # Exercise the production main/logging/stdio/SDK path. Only composition is fake.
-    with patch.object(server, "live_service", return_value=ThingsService(adapter, WritePolicy(enabled))), \
-            patch("things3_everywhere.diagnostics.find_app", side_effect=BridgeError("APP_NOT_FOUND", "Synthetic app absent.")):
-        server.main()
-finally:
-    if not enabled and (adapter.mutation_attempts or adapter.writes):
-        sys.exit(5)
+if __name__ == "__main__":
+    enabled = os.environ.get("TEST_ENABLE_FAKE_WRITES") == "true"
+    adapter_type = ManualFakeAdapter if enabled else FailOnWriteAdapter
+    adapter = adapter_type([sample(), sample("synthetic-b")], enabled=enabled)
+    server.configure_logging()
+    sys.stderr.write("Synthetic MCP fixture: fake Things adapter; no Things access.\n")
+    logging.warning("PRIVATE_LOG_SENTINEL with notes and arguments %r", {"notes": "secret synthetic notes"})
+    try:
+        # Exercise the production main/logging/stdio/SDK path. Only composition is fake.
+        with patch.object(server, "live_service", return_value=ThingsService(adapter, WritePolicy(enabled))), \
+                patch("things3_everywhere.diagnostics.find_app", side_effect=BridgeError("APP_NOT_FOUND", "Synthetic app absent.")):
+            server.main()
+    finally:
+        if not enabled and (adapter.mutation_attempts or adapter.writes):
+            sys.exit(5)
 

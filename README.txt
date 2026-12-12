@@ -91,8 +91,9 @@ Offline development
   .venv/bin/python scripts/test_offline.py --checkers
 
 CI covers Linux and macOS. Some tests need the installed Things dictionary.
-The offline suite supplies synthetic task data. Live tests and cleanup have
-separate requirements in docs/native-acceptance.md.
+The offline suite supplies synthetic task data. Routine live MCP, workspace,
+batch and projection checks omit notes unless given --include-notes. Live
+tests and cleanup have separate requirements in docs/native-acceptance.md.
 
 For setup and recovery, see docs/operations.md. Current capability details
 are in docs/capabilities.md. For release evidence and limits, see

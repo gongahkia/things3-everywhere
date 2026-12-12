@@ -1,6 +1,5 @@
 """Opt-in, counts-only workspace MCP check; never mutates, reveals or sends messages."""
 
-import argparse
 import json
 import os
 from pathlib import Path
@@ -13,12 +12,12 @@ from mcp.client.stdio import stdio_client
 
 from things3_everywhere.tools import TOOL_DEFINITIONS
 from things3_everywhere.diagnostics import SCHEMA_VERSION
-from check_mcp import call, require, CheckFailed
+from check_mcp import call, require, CheckFailed, read_check_args
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-async def check_workspace(session, checks, *, fake=False):
+async def check_workspace(session, checks, *, fake=False, include_notes=False):
     initialized = await session.initialize()
     tools = (await session.list_tools()).tools
     require(initialized.serverInfo.name == 'things3-everywhere')
@@ -27,7 +26,8 @@ async def check_workspace(session, checks, *, fake=False):
     first = await call(session, 'things_server_info', {'compact': True})
     again = await call(session, 'things_server_info', {'compact': True})
     require(first['instance_id'] == again['instance_id'])
-    require(first['writes_enabled'] is False and first['schema_version'] == SCHEMA_VERSION)
+    require(first['writes_enabled'] is first['approved_creation']['enabled'] is False)
+    require(first['schema_version'] == SCHEMA_VERSION)
     require(first['source']['disk_changed_since_start'] is False)
     containers = {}
     for kind in ('builtin', 'project', 'area', 'tag'):
@@ -43,29 +43,33 @@ async def check_workspace(session, checks, *, fake=False):
             checks[kind + '_details'] = {'status': 'INCOMPLETE', 'reason': 'No existing collection.'}
             continue
         known = containers[kind][0]
-        args = {'kind': kind, 'id': known['id']}
+        args = {'kind': kind, 'id': known['id'], 'include_notes': False}
         detail = (await call(session, 'things_get_collection', args))['collection']
         require(detail['id'] == known['id'] and detail['kind'] == kind and detail['name'] == known['name'])
         require('notes' not in detail)
-        projected = (await call(session, 'things_get_collection', {**args, 'include_notes': True}))['collection']
+        if include_notes:
+            projected = (await call(session, 'things_get_collection', {**args, 'include_notes': True}))['collection']
+            if kind == 'project':
+                require(isinstance(projected['notes'], str))
+                require({k: v for k, v in projected.items() if k not in ('notes', 'field_availability')} ==
+                        {k: v for k, v in detail.items() if k != 'field_availability'})
+            else:
+                require(projected['field_availability']['notes'] == 'unsupported' and 'notes' not in projected)
         if kind == 'project':
             require(detail['status'] == known['status'] and detail['area_id'] == known['area_id'])
-            require(isinstance(projected['notes'], str))
-            require({k: v for k, v in projected.items() if k not in ('notes', 'field_availability')} ==
-                    {k: v for k, v in detail.items() if k != 'field_availability'})
             try:
-                await call(session, 'things_get_task', {'id': known['id']})
+                await call(session, 'things_get_task', {'id': known['id'], 'include_notes': False})
             except CheckFailed as error:
                 require(error.code == 'ITEM_KIND_UNSUPPORTED')
             else:
                 raise CheckFailed()
-        else:
-            require(projected['field_availability']['notes'] == 'unsupported' and 'notes' not in projected)
-        checks[kind + '_details'] = {'status': 'PASS', 'notes_opt_in': kind == 'project'}
+        checks[kind + '_details'] = {'status': 'PASS', 'notes_opt_in': include_notes and kind == 'project'}
     candidate = None
+    if not include_notes:
+        checks['page_notes'] = {'status': 'SKIPPED', 'reason': 'Note reads were not requested.'}
     for name in ('Inbox', 'Today', 'Anytime', 'Upcoming', 'Someday', 'Logbook'):
         start = monotonic()
-        args = {'scope': {'kind': 'builtin', 'id': name}, 'page_size': 2, 'include_notes': name == 'Today'}
+        args = {'scope': {'kind': 'builtin', 'id': name}, 'page_size': 2, 'include_notes': include_notes and name == 'Today'}
         p = await call(session, 'things_query_tasks', args)
         require(p['count'] == len(p['tasks']) <= 2 and not p['truncated'])
         require(all(('notes' in r) == args['include_notes'] and r['kind'] == 'task' for r in p['tasks']))
@@ -85,7 +89,8 @@ async def check_workspace(session, checks, *, fake=False):
             checks[kind + '_tasks'] = {'status': 'SKIPPED', 'reason': 'No discovered container in bounded page.'}
             continue
         start = monotonic()
-        p = await call(session, 'things_query_tasks', {'scope': {'kind': kind, 'id': containers[kind][0]['id']}, 'page_size': 2})
+        p = await call(session, 'things_query_tasks', {'scope': {'kind': kind, 'id': containers[kind][0]['id']},
+                                                   'page_size': 2, 'include_notes': False})
         require(p['count'] <= 2)
         checks[kind + '_tasks'] = {'status': 'PASS', 'count': p['count'], 'scanned': p['scanned_count'],
                                  'seconds': round(monotonic() - start, 3)}
@@ -102,8 +107,9 @@ async def check_workspace(session, checks, *, fake=False):
         checks['filters'] = {'status': 'SKIPPED', 'reason': 'No task in bounded active pages.'}
     if candidate:
         _, candidate_task = candidate
-        detail = await call(session, 'things_get_task', {'id': candidate_task['id'], 'include_parent': True})
-        require(detail['task']['id'] == candidate_task['id'])
+        detail = await call(session, 'things_get_task', {
+            'id': candidate_task['id'], 'include_parent': True, 'include_notes': False})
+        require(detail['task']['id'] == candidate_task['id'] and 'notes' not in detail['task'])
         expected = {'project_id': candidate_task['project_id'],
                     'area_id': None if candidate_task['project_id'] else candidate_task['area_id']}
         require(detail['parent_context'] == expected)
@@ -133,7 +139,7 @@ async def check_workspace(session, checks, *, fake=False):
                                   'projection': 'matched_page_only', 'candidate_limit': 'PASS'}
 
 
-async def run(fake):
+async def run(fake, include_notes):
     checks = {}
     report = {'source': 'synthetic' if fake else 'fresh_production_mcp', 'status': 'FAIL',
               'writes_enabled': False, 'telegram_requests': 0, 'checks': checks}
@@ -147,7 +153,7 @@ async def run(fake):
             async with stdio_client(params, errlog=private_stderr) as streams:
                 async with ClientSession(*streams) as session:
                     try:
-                        await check_workspace(session, checks, fake=fake)
+                        await check_workspace(session, checks, fake=fake, include_notes=include_notes)
                         report['status'] = 'PASS'
                     except CheckFailed as e:
                         report['error_code'] = e.code
@@ -162,9 +168,4 @@ async def run(fake):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument('--fake', action='store_true')
-    mode.add_argument('--live', action='store_true')
-    arguments = parser.parse_args()
-    raise SystemExit(anyio.run(run, arguments.fake))
+    raise SystemExit(anyio.run(run, *read_check_args(__doc__)))

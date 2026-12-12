@@ -3,7 +3,6 @@
 Live controls come from bounded public workspace queries, never manufactured items.
 This is source SDK acceptance, not acceptance by a reconnected registered client.
 """
-import argparse
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,7 @@ import anyio
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from check_mcp import call, require, CheckFailed
+from check_mcp import call, require, CheckFailed, read_check_args
 from things3_everywhere.batch import byte_size
 from things3_everywhere.diagnostics import SCHEMA_VERSION
 from things3_everywhere.tools import TOOL_DEFINITIONS
@@ -34,7 +33,7 @@ class MeasuredCalls:
         return result
 
 
-async def check_session(session, checks, *, fake):
+async def check_session(session, checks, *, fake, include_notes=False):
     await session.initialize()
     listed = (await session.list_tools()).tools
     require(len(listed) == 23)
@@ -57,14 +56,14 @@ async def check_session(session, checks, *, fake):
             ('open', {'scope': {'kind': 'builtin', 'id': 'Today'}, 'filters': {'status': 'open'}}),
             ('completed', {'scope': {'kind': 'builtin', 'id': 'Logbook'}, 'filters': {'status': 'completed'}}),
         ):
-            page = await call(session, 'things_query_tasks', {**args, 'page_size': 1})
+            page = await call(session, 'things_query_tasks', {**args, 'page_size': 1, 'include_notes': False})
             categories[category] = 'PASS' if page['tasks'] else 'INCOMPLETE'
             ids.extend(t['id'] for t in page['tasks'])
         projects = await call(session, 'things_list_collections', {'kind': 'project', 'page_size': 1})
         project_id = next((r['id'] for r in projects['collections']), None)
         if project_id:
             page = await call(session, 'things_query_tasks', {
-                'scope': {'kind': 'project', 'id': project_id}, 'page_size': 1})
+                'scope': {'kind': 'project', 'id': project_id}, 'page_size': 1, 'include_notes': False})
             categories['project_task'] = 'PASS' if page['tasks'] else 'INCOMPLETE'
             ids.extend(t['id'] for t in page['tasks'])
         else:
@@ -74,7 +73,9 @@ async def check_session(session, checks, *, fake):
     if not ids:
         checks['comparison'] = {'status': 'INCOMPLETE', 'reason': 'No ordinary task in bounded controls.'}
         return
-    for notes in (False, True):
+    if not include_notes:
+        checks['note_comparisons'] = {'status': 'SKIPPED', 'reason': 'Note reads were not requested.'}
+    for notes in ((False, True) if include_notes else (False,)):
         for parent in (False, True):
             flags = {'include_notes': notes, 'include_parent': parent}
             measured = MeasuredCalls(session)
@@ -108,7 +109,7 @@ async def check_session(session, checks, *, fake):
     else:
         raise CheckFailed()
     test_ids = [ids[0], ABSENT] + ([project_id] if project_id else [])
-    mixed = await call(session, 'things_get_tasks', {'ids': test_ids})
+    mixed = await call(session, 'things_get_tasks', {'ids': test_ids, 'include_notes': False})
     require([r['id'] for r in mixed['results']] == test_ids)
     require([r['outcome'] for r in mixed['results']] ==
             ['found', 'not_found'] + (['unsupported_kind'] if project_id else []))
@@ -130,7 +131,7 @@ async def check_session(session, checks, *, fake):
     }
 
 
-async def run(fake):
+async def run(fake, include_notes):
     report = {'source': 'synthetic' if fake else 'fresh_source_sdk_live_read_only',
               'status': 'FAIL', 'checks': {}}
     args = [str(ROOT / 'tests/fake_server.py')] if fake else ['-m', 'things3_everywhere.server']
@@ -140,7 +141,7 @@ async def run(fake):
         with anyio.fail_after(180), open(os.devnull, 'w') as private_stderr:
             async with stdio_client(params, errlog=private_stderr) as streams:
                 async with ClientSession(*streams) as session:
-                    await check_session(session, report['checks'], fake=fake)
+                    await check_session(session, report['checks'], fake=fake, include_notes=include_notes)
                     report['status'] = 'PASS'
     except CheckFailed as error:
         report['error_code'] = error.code
@@ -151,8 +152,4 @@ async def run(fake):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument('--fake', action='store_true')
-    mode.add_argument('--live', action='store_true')
-    raise SystemExit(anyio.run(run, parser.parse_args().fake))
+    raise SystemExit(anyio.run(run, *read_check_args(__doc__)))

@@ -158,13 +158,15 @@ there is no repeated prompt, permission bypass, or automatic retry.
 
 The script launches the actual production MCP entry point and performs initialize,
 tool discovery, Today, Inbox, a synthetic unlikely-to-match title search, and
-get-by-ID for one item from those bounded results. Each list is limited to **3**
+get-by-ID for one item from those bounded results. The live check excludes
+notes by default. Add `--include-notes` only to check that one detail's notes.
+Each list is limited to **3**
 items. With no item available, lookup is explicitly **SKIPPED**, not fabricated.
 It formats the returned Today subset locally in memory; the usual partial-list
 notice applies if capped. It never calls Telegram or a mutation tool.
 
 Only counts, schema-check outcomes, and allowlisted error codes are printed.
-Task titles, notes, IDs, and digest text stay in the local process; no response
+Task titles, requested notes, IDs, and digest text stay in local memory. No response
 files are saved. Child stderr and unexpected exception details are suppressed.
 Each tool wait is bounded, and the child process ends when the check exits.
 Exit 0 means the requested checks passed (lookup may be skipped); exit 1 means

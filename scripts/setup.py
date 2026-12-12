@@ -21,7 +21,7 @@ def installation_env():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true', help='Install locked dependencies into the checkout venv.')
-    parser.add_argument('--live', action='store_true', help='Also perform bounded live task reads; requires --apply.')
+    parser.add_argument('--live', action='store_true', help='Also read bounded live tasks without notes. Requires --apply.')
     args = parser.parse_args()
     if sys.platform != 'darwin':
         parser.exit(1, 'MACOS_REQUIRED: live deployment requires macOS.\n')
@@ -44,7 +44,7 @@ def main():
     if not args.apply:
         state = 'existing environment will be synchronized' if (ROOT / '.venv').exists() else 'new environment will be created'
         print('Preflight passed; ' + state + '. No changes applied. Use --apply for checkout-local frozen uv sync, '
-              'task-free health and synthetic verification; --live adds task reads. '
+              'task-free health and synthetic verification. --live adds task reads without notes. '
               'Registration remains a separate manual step; persistent writes stay disabled.')
         return 0
     pinned = (ROOT / '.python-version').read_text().strip()

@@ -48,9 +48,9 @@ Inherited uv project selectors cannot redirect the installation. uv may download
 the pinned interpreter and dependencies and use its normal cache; no sudo or
 global Python installation is required. No lock regeneration occurs.
 
-`--apply --live` is retained for compatibility, but explicitly accesses bounded
-live task data, including an exact task's notes when available. It is not needed
-for setup. Use the acceptance prompt for notes-free registered checks instead.
+`--apply --live` adds an optional bounded check of real tasks without notes.
+To exercise a note projection separately, use
+`scripts/check_mcp.py --live --include-notes` with the checkout Python.
 Health reads app metadata and the public scripting dictionary, not task content;
 it does not activate Things or test Automation consent. Missing Things makes
 health fail even if dependency installation succeeded.

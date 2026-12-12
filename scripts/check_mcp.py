@@ -1,7 +1,7 @@
 """Explicit, counts-only stdio verification. No writes or Telegram requests.
 
 --fake selects the test fixture; --live selects the installed production entry
-point. Live failures never fall back to synthetic data. Task content stays in
+point. Live reads omit notes unless --include-notes is supplied. Task content stays in
 this process's memory and is never printed, logged, or saved.
 """
 
@@ -36,6 +36,18 @@ KNOWN_ERRORS = DEPENDENCY_ERRORS | {"TIMEOUT", "NOT_FOUND", "INVALID_RESPONSE", 
 class CheckFailed(Exception):
     def __init__(self, code="INVALID_RESPONSE"):
         self.code = code
+
+
+def read_check_args(description, argv=None):
+    parser = argparse.ArgumentParser(description=description, allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--fake", action="store_true", help="Synthetic checks including note projections. No Things access.")
+    mode.add_argument("--live", action="store_true", help="Read existing Things data without notes by default.")
+    parser.add_argument("--include-notes", action="store_true", help="Allow note reads during this live check.")
+    args = parser.parse_args(argv)
+    if args.fake and args.include_notes:
+        parser.error("--include-notes requires --live")
+    return args.fake, args.fake or args.include_notes
 
 
 def require(condition):
@@ -80,7 +92,7 @@ async def call(session, name, arguments):
     return body
 
 
-async def check_session(session, checks):
+async def check_session(session, checks, *, include_notes=False):
     with anyio.fail_after(30):
         initialized = await session.initialize()
         listed = await session.list_tools()
@@ -117,11 +129,11 @@ async def check_session(session, checks):
     if candidate is None:
         checks["things_get_task"] = {"status": "SKIPPED", "reason": "No item in bounded read results."}
     else:
-        body = await call(session, "things_get_task", {"id": candidate["id"]})
+        body = await call(session, "things_get_task", {"id": candidate["id"], "include_notes": include_notes})
         require(set(body) == {"task"})
-        check_task(body["task"], notes=True)
+        check_task(body["task"], notes=include_notes)
         require(body["task"]["id"] == candidate["id"])
-        checks["things_get_task"] = {"status": "PASS", "count": 1}
+        checks["things_get_task"] = {"status": "PASS", "count": 1, "notes_requested": include_notes}
 
     # Format in memory, without displaying task text or invoking a sender.
     digest = format_digest(pages["things_today"], now=datetime.now(timezone.utc))
@@ -129,7 +141,7 @@ async def check_session(session, checks):
     checks["digest"] = {"status": "PASS", "timezone": DEFAULT_TIMEZONE, "text_displayed": False}
 
 
-async def run_check(fake):
+async def run_check(fake, include_notes):
     result = {"source": "synthetic" if fake else "live_read_only", "status": "FAIL",
               "writes_enabled": False, "telegram_requests": 0,
               "ui_comparison": "NOT_TESTED", "checks": {}}
@@ -147,7 +159,7 @@ async def run_check(fake):
             async with stdio_client(params, errlog=private_stderr) as (read, write):
                 async with ClientSession(read, write) as session:
                     try:
-                        await check_session(session, result["checks"])
+                        await check_session(session, result["checks"], include_notes=include_notes)
                         result["status"] = "PASS"
                     except CheckFailed as error:
                         result["status"] = "BLOCKED" if error.code in DEPENDENCY_ERRORS else "FAIL"
@@ -163,12 +175,7 @@ async def run_check(fake):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--fake", action="store_true", help="Explicit synthetic adapter; no Things access.")
-    mode.add_argument("--live", action="store_true", help="Real Things read-only calls; never falls back.")
-    args = parser.parse_args()
-    result = anyio.run(run_check, args.fake)
+    result = anyio.run(run_check, *read_check_args(__doc__))
     print(json.dumps(result, indent=2))
     return 0 if result["status"] == "PASS" else 1
 

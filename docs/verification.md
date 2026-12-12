@@ -72,9 +72,10 @@ On a Mac with Things installed, first ensure the intended reviewed code is prese
 uncommitted files are not automatically on GitHub or the other Mac. Follow the
 existing [Mac setup runbook](mac-setup.md#portable-verification-on-a-mac-with-things-installed)
 for dictionary inspection, diagnostics, manual Automation consent, and
-`scripts/check_mcp.py --live`. That script uses production stdio MCP calls and
-prints only aggregate results; fake mode requires an explicit flag. Compare
-actual list semantics privately. Confirm supported fields, tags, localization and
+`scripts/check_mcp.py --live`. That script uses production stdio MCP calls
+without notes and prints only aggregate results. Add `--include-notes` only
+for a deliberate note projection check. Compare actual list semantics
+privately. Confirm supported fields, tags, localization and
 permission errors. List names currently assume English Things. Recurrence,
 start-date handling and deadline clearing remain unsupported until safely
 established; do not infer Cloud sync from local success.

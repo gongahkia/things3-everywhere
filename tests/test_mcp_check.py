@@ -9,9 +9,15 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-from scripts.check_mcp import CheckFailed, LIMIT, call, check_session
-from things3_everywhere.tools import TOOL_DEFINITIONS
+from fake_server import FailOnWriteAdapter
+from scripts import check_mcp
+from scripts.check_mcp import CheckFailed, LIMIT, call, check_session, read_check_args
+from test_service import sample
+from things3_everywhere.server import tool_result
+from things3_everywhere.service import ThingsService
+from things3_everywhere.tools import TOOL_DEFINITIONS, dispatch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,7 +32,7 @@ class SyntheticSession:
         return SimpleNamespace(serverInfo=SimpleNamespace(name="things3-everywhere"))
 
     async def list_tools(self):
-        return SimpleNamespace(tools=[SimpleNamespace(name=t["name"]) for t in TOOL_DEFINITIONS])
+        return SimpleNamespace(tools=[SimpleNamespace(**t) for t in TOOL_DEFINITIONS])
 
     async def call_tool(self, name, arguments):
         if name not in {"things_today", "things_inbox", "things_search", "things_get_task", "things_server_info"}:
@@ -39,7 +45,51 @@ class SyntheticSession:
                                content=[SimpleNamespace(type="text", text=json.dumps(body))])
 
 
+class RecordingSession(SyntheticSession):
+    """Exercise the live checker branches against an in-memory, synthetic service."""
+    def __init__(self):
+        super().__init__()
+        self.service = ThingsService(FailOnWriteAdapter([sample()], enabled=False))
+
+    async def call_tool(self, name, arguments):
+        self.calls.append((name, deepcopy(arguments)))
+        return tool_result(*dispatch(self.service, name, arguments))
+
+
 class McpCheckUnitTests(unittest.IsolatedAsyncioTestCase):
+    def test_live_note_reads_require_an_explicit_flag(self):
+        self.assertEqual(read_check_args("", ["--live"]), (False, False))
+        self.assertEqual(read_check_args("", ["--live", "--include-notes"]), (False, True))
+        self.assertEqual(read_check_args("", ["--fake"]), (True, True))
+        for flags in (["--live", "--include"], ["--include-notes"], ["--fake", "--include-notes"]):
+            with patch("sys.stderr"), self.assertRaises(SystemExit) as error:
+                read_check_args("", flags)
+            self.assertEqual(error.exception.code, 2)
+
+    async def test_checker_requests_and_reports_respect_note_selection(self):
+        with patch.dict(sys.modules, {"check_mcp": check_mcp}):
+            from scripts import check_batch, check_projections, check_workspace
+        for checker, options, expected in (
+            (check_session, {}, {"things_get_task"}),
+            (check_workspace.check_workspace, {"fake": False}, {"things_query_tasks", "things_get_collection"}),
+            (check_batch.check_session, {"fake": False}, {"things_get_task", "things_get_tasks"}),
+            (check_projections.check_session, {}, {"things_today", "things_inbox", "things_search",
+                                                    "things_get_task", "things_get_collection"}),
+        ):
+            for notes in (False, True):
+                with self.subTest(checker=checker.__module__, notes=notes), patch("things3_everywhere.diagnostics.find_app"):
+                    session, checks = RecordingSession(), {}
+                    await checker(session, checks, include_notes=notes, **options)
+                    requested = {name for name, args in session.calls
+                                 if args.get("include_notes", name == "things_get_task")}
+                    self.assertEqual(requested, expected if notes else set())
+                    self.assertFalse(any("notes_contains" in args.get("filters", {}) for _, args in session.calls))
+                    self.assertEqual(session.service.adapter.mutation_attempts, 0)
+                    if not notes and checker in (check_batch.check_session, check_projections.check_session):
+                        self.assertEqual(checks["note_comparisons"]["status"], "SKIPPED")
+                    for secret in ("Original notes", "Explicit notes", "Synthetic project notes", "synthetic-a", "task-0000"):
+                        self.assertNotIn(secret, json.dumps(checks))
+
     async def test_empty_results_skip_lookup_and_format_digest_without_mutation(self):
         session, checks = SyntheticSession(), {}
         await check_session(session, checks)
@@ -96,6 +146,7 @@ class McpCheckCliTests(unittest.TestCase):
         self.assertEqual(body["status"], "PASS")
         self.assertEqual(body["checks"]["things_today"]["count"], 2)
         self.assertEqual(body["checks"]["things_get_task"]["status"], "PASS")
+        self.assertTrue(body["checks"]["things_get_task"]["notes_requested"])
         self.assertEqual(body["telegram_requests"], 0)
         self.assertFalse(body["writes_enabled"])
         for private in ("synthetic-a", "Duplicate title", "Original notes", "PRIVATE_LOG_SENTINEL"):
