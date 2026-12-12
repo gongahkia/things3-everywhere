@@ -57,8 +57,10 @@ Notes projection and candidate limits are unchanged.
 To measure on a Mac with permission to read every discovered project, run
 `scripts/benchmark_projects.py` with the checkout Python and
 `--live-read-only --compare --profile --output <private-json-path>`.
-This compares concurrent project queries with one count discovery and records
-timings for eligibility and property reads. To measure a speed change, compare
+The benchmark accepts up to 100 discovered projects. It reads each scoped
+query's full match count, releases the unused cursor, and checks project IDs
+and counts against a single count discovery. It records timings for eligibility
+and property reads without writing project IDs. To measure a speed change, compare
 the same workload and library across revisions. Offline tests measure no
 native latency.
 

@@ -266,6 +266,46 @@ class WorkspaceTests(unittest.TestCase):
             label = 'count_active_membership' if summary else 'active_membership'
             self.assertIn(f'my recordTime("{label}"', membership)
 
+    def test_project_measurements_release_only_their_own_cursors(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import local
+        from scripts.benchmark_projects import measured_query
+
+        class Projects:
+            def workspace_scan(self, request):
+                project = request['scope']['id']
+                return checked_rows({'rows': [[f'{project}-{i}', 'PRIVATE', 'open', [], None, project, None, i]
+                                              for i in range(2)]}, 'task')
+
+        service = ThingsService(Projects())
+        service._measurements = local()
+        scope = {'kind': 'project', 'id': 'unrelated'}
+        other = service.query_tasks(scope, page_size=1)['next_cursor']
+        projects = [{'id': f'project-{i}'} for i in range(2 * WorkspaceReads.CAPACITY)]
+        for workers in (1, 7):
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                results = list(pool.map(lambda project: measured_query(service, project), projects))
+            self.assertEqual([r['open_count'] for r in results], [2] * len(projects))
+            self.assertEqual(list(service.workspace._cursors), [other])
+            for private in ('PRIVATE', 'project-', 'p1.'):
+                self.assertNotIn(private, json.dumps(results))
+        self.assertFalse(service.query_tasks(scope, page_size=1, cursor=other)['has_more'])
+
+    def test_benchmark_compares_project_ids_even_when_counts_match(self):
+        from threading import local
+        from scripts.benchmark_projects import measured_summary
+
+        service = ThingsService(WorkspaceFixture(0))
+        service._measurements = local()
+        expected = [('project-a', 0), ('project-b', 0)]
+        report = measured_summary(service, expected_projects=expected)
+        self.assertEqual(report['open_counts'], [0, 0])
+        self.assertNotIn('project-a', json.dumps(report))
+        for changed in ([('PRIVATE', 0), expected[1]], [('project-a', 1), expected[1]], expected[:1]):
+            with self.assertRaisesRegex(RuntimeError, 'comparison rejected') as caught:
+                measured_summary(service, expected_projects=changed)
+            self.assertNotIn('PRIVATE', str(caught.exception))
+
     @unittest.skipUnless(sys.platform == 'darwin', 'AppleScript helper tests require macOS')
     def test_bulk_guard_rejects_inactive_children_wrappers_and_conflicting_identity(self):
         source = Path('src/things3_everywhere/workspace.applescript').read_text()

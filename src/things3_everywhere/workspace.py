@@ -267,6 +267,11 @@ class WorkspaceReads:
         self._cursors = {}
         self._lock = RLock()
 
+    def discard_cursor(self, cursor):
+        """Release one unused continuation owned by an in-process caller."""
+        with self._lock:
+            self._cursors.pop(cursor, None)
+
     def collections(self, kind, page_size=25, cursor=None, include_open_counts=False):
         if kind not in KINDS:
             v.invalid('kind must be builtin, project, area or tag.')
