@@ -47,6 +47,9 @@ SCOPES = {"active", "logbook", "repeating"}
 STOP = "pause_recurrence"
 REMOVE = "move_to_trash"
 REVIEWED_REMOVE = "reviewed_move_to_trash"
+CAMPAIGN_SOURCE = "local-campaign"
+CALLBACK_METHOD = "correlated_things_url_callback"
+READBACK_METHOD = "verified_creation_readback"
 
 
 def _json(value):
@@ -144,7 +147,7 @@ class FixtureLedger:
             for relation in (parent_key, template_key):
                 if relation is not None:
                     row = db.execute("SELECT * FROM fixtures WHERE ref=? AND state='owned'", (relation,)).fetchone()
-                    _require(row is not None, "Fixture parent or template must be recorded as owned.")
+                    _require(row is not None and self._owned(db, row), "Fixture parent or template must be recorded as owned.")
                     _require(relation != template_key or row["role"] == "template", "Invalid template reference.")
             db.execute("INSERT INTO fixtures (label,kind,parent,template,role) VALUES (?,?,?,?,?)",
                        (label, kind, parent_key, template_key, role))
@@ -177,11 +180,13 @@ class FixtureLedger:
                 db.execute("UPDATE fixtures SET state='not_created' WHERE label=?", (label,))
             return db.execute("SELECT state FROM fixtures WHERE label=?", (label,)).fetchone()[0]
 
-    def records(self):
+    def records(self, *, owned_only=False):
         """Return the durable receipt and attempt history for local review."""
         with self._transaction() as db:
             fixtures = []
             for row in db.execute("SELECT * FROM fixtures ORDER BY label"):
+                if owned_only and not self._owned(db, row):
+                    continue
                 record = dict(row)
                 for field in ("ref", "parent", "template"):
                     record[field] = _row_ref(record[field])
@@ -346,11 +351,21 @@ class FixtureLedger:
             items[key] = item
         return items
 
-    @staticmethod
-    def _owned(db, row):
-        return row["state"] == "owned" and not db.execute(
-            "SELECT 1 FROM receipts WHERE candidate=? AND (disputed OR label<>?)",
-            (row["ref"], row["label"])).fetchone()
+    def _owned(self, db, row):
+        if row["state"] != "owned" or db.execute(
+                "SELECT 1 FROM receipts WHERE candidate=? AND (disputed OR label<>?)",
+                (row["ref"], row["label"])).fetchone():
+            return False
+        info = self._info(db)
+        if info["mode"] != "personal" or info["source"]["source_id"] != CAMPAIGN_SOURCE:
+            return True
+        # older campaigns recorded the callback alone as owned. Require both receipts
+        # for the same typed ID in the transaction that plans or authorizes cleanup.
+        ref = _row_ref(row["ref"])
+        receipts = [json.loads(r["payload"]) for r in db.execute(
+            "SELECT payload FROM receipts WHERE label=? ORDER BY rowid", (row["label"],))]
+        return [(r["outcome"], r["evidence"].get("method"), r["ref"]) for r in receipts] == [
+            ("ambiguous", CALLBACK_METHOD, ref), ("confirmed", READBACK_METHOD, ref)]
 
     def _plan(self, db, items, reviewed_key=None):
         rows = list(db.execute("SELECT * FROM fixtures ORDER BY label"))
