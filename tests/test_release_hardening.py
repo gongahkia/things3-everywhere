@@ -113,7 +113,7 @@ class InstallationTests(unittest.TestCase):
         source = manifest()
         tools = {tool['name'] for tool in source['tools']}
         operations = source['operation_capabilities']['operations']
-        for name in ('README.txt', 'docs/operations.md'):
+        for name in ('README.md', 'docs/operations.md'):
             guide = ' '.join((ROOT / name).read_text().split())
             self.assertIn(source['schema_version'], guide)
             self.assertIn(f'{len(tools)} tools and {len(operations)} operation descriptors', guide)
