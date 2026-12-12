@@ -102,6 +102,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         body = json.loads(result.stdout)
         self.assertFalse(body['writes_enabled'])
+        self.assertTrue(body['configured_writes_enabled'])
         self.assertEqual(body['handoffs']['active_sessions'], 0)
         self.assertNotIn(folder, result.stdout + result.stderr)
 

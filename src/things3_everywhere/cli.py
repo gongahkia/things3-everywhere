@@ -33,22 +33,33 @@ def doctor():
         return result, True
 
 
+def _scalars(record, *keys):
+    return {key: record[key] for key in keys if key in record and type(record[key]) in (str, int, bool)}
+
+
 def summarize(result):
+    # allowlist each response shape so new fields and nested receipts stay private by default.
     if "error" in result:
-        return {"error": {k: value for k, value in result["error"].items() if k != "id"}}
-    if result.get('tag_semantics') == 'observed_native_tag_set':
-        return {key: result[key] for key in ('observations', 'coverage', 'notes_state', 'consistency')}
-    if result.get('ui_dependent'):
-        return {key: result[key] for key in ('count', 'selection_state', 'notes_state', 'consistency')}
-    if 'target' in result and 'ui_action_attempted' in result:
-        return {key: result[key] for key in ('outcome', 'mutated', 'ui_action_attempted', 'retry_safe')}
-    if "tasks" in result:
-        return {key: result[key] for key in ("count", "limit", "has_more")}
-    if "task" in result:
-        return {"count": 1, "outcome": result.get("outcome", "read")}
+        return {"error": _scalars(result["error"], "code", "outcome", "retry_safe", "verification_stage",
+                                  "verification_code", "creation_acknowledged", "content_verified", "destination_verified")}
+    if result.get("tag_semantics") == "observed_native_tag_set":
+        observed = result["observations"]
+        counts = _scalars(observed, "candidate_tasks", "observed_tag_matches", "matching_tasks", "returned_items")
+        if "matching_by_status" in observed:
+            counts["matching_by_status"] = _scalars(observed["matching_by_status"], "open", "completed", "canceled")
+        coverage = _scalars(result["coverage"], "scope_complete", "candidate_scan_complete", "global_complete",
+                            "selection", "area_tasks", "logbook", "builtin_views")
+        return {"observations": counts, "coverage": coverage, **_scalars(result, "notes_state", "consistency")}
+    if result.get("ui_dependent"):
+        return _scalars(result, "count", "selection_state", "notes_state", "consistency")
+    if "tasks" in result or "collections" in result:
+        return _scalars(result, "count", "limit", "page_size", "has_more", "matched_count", "scanned_count")
+    if "task" in result or "collection" in result:
+        return {"count": 1, "outcome": "read", **_scalars(result, "outcome")}
     if "results" in result:
-        return {key: result[key] for key in ('requested_count', 'found_count', 'consistency')}
-    return {key: value for key, value in result.items() if key not in {"id", "title", "current", "fields", "proposed", "session_id", "destination", "normalized_request", "default_properties"}}
+        return _scalars(result, "requested_count", "found_count", "consistency")
+    return _scalars(result, "outcome", "reason", "mutated", "ui_action_attempted", "retry_safe",
+                    "requested_count", "attempted_count", "verified_count", "writes_enabled", "schema_version")
 
 
 def main():
@@ -72,6 +83,7 @@ def main():
         if args.command == "health":
             result = live_service(read_only=True).server_info()
             checked, failed = doctor()
+            result["configured_writes_enabled"] = checked["writes_enabled"]
             result["dictionary"] = checked.get("dictionary")
             result["health_error"] = checked.get("error", {}).get("code")
         elif args.command == "doctor":
