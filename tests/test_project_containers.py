@@ -229,13 +229,13 @@ class ProjectContainerTests(unittest.TestCase):
     def test_duplicate_callback_is_not_another_creation(self):
         self.fixture.url.duplicate = True
         self.assertEqual(self.execute()['outcome'], 'verified')
-        self.assertEqual(self.fixture.url.statuses, [200, 409])
+        self.assertEqual(self.fixture.url.statuses, [204, 409])
         self.assertEqual(len(self.fixture.url.sends), 1)
 
     def test_wrong_correlation_is_ignored_until_matching_callback(self):
         self.fixture.url.wrong_first = True
         self.assertEqual(self.execute()['outcome'], 'verified')
-        self.assertEqual(self.fixture.url.statuses, [404, 200])
+        self.assertEqual(self.fixture.url.statuses, [404, 204])
         self.assertEqual(len(self.fixture.url.sends), 1)
 
     def test_conflicting_correlated_callback_retains_first_id(self):

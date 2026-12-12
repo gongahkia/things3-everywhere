@@ -364,7 +364,7 @@ class IntegratedProjectTests(unittest.TestCase):
         self.url.duplicate = True
         result = self.create()
         self.assertEqual(result['id'], 'created-one')
-        self.assertEqual(self.url.statuses, [404, 200, 409])
+        self.assertEqual(self.url.statuses, [404, 204, 409])
         self.assertEqual(len(self.url.sends), 1)
 
     def test_wrong_placement_keeps_verified_content_and_recovery_id(self):
@@ -542,6 +542,6 @@ class IntegratedProjectTests(unittest.TestCase):
         self.assertTrue(self.url.servers[0].closed)
         self.url.now=0;self.url.event='success';self.url.wrong_first=True;self.url.duplicate=True
         self.assertEqual(self.service.create_task({'title': 'Synthetic'}, 'execute', AREA)['outcome'], 'verified')
-        self.assertEqual(self.url.statuses, [404, 200, 409])
+        self.assertEqual(self.url.statuses, [404, 204, 409])
         self.assertEqual(len(self.url.sends), 2)
         self.assertNotIn('create', [op for op, _ in self.reads.calls])

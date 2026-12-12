@@ -289,7 +289,7 @@ class ExpandedProjectTests(unittest.TestCase):
     def test_combined_callback_wrong_correlation_and_duplicate(self):
         self.fixture.url.wrong_first = self.fixture.url.duplicate = True
         self.assertEqual(self.execute()['outcome'], 'verified')
-        self.assertEqual(self.fixture.url.statuses, [404, 200, 409])
+        self.assertEqual(self.fixture.url.statuses, [404, 204, 409])
         self.assertEqual(len(self.fixture.url.sends), 1)
 
     def test_combined_conflicting_callback_retains_first_exact_id(self):
