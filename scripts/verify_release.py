@@ -17,14 +17,11 @@ from mcp.client.stdio import stdio_client
 
 from declaration_manifest import manifest
 from check_registration import inspect_registration
+from test_offline import checker_commands
 from things3_everywhere.bootstrap import REQUIRED_PACKAGES
 from things3_everywhere.diagnostics import SCHEMA_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
-CHECKERS = ('mcp', 'workspace', 'capabilities', 'projections', 'batch', 'sorting', 'lifecycle',
-            'scheduling', 'scheduled_creation', 'batch_creation', 'project_creation',
-            'area_creation', 'ui', 'tag_creation', 'tag_usage', 'everyday',
-            'write_approval', 'approved_creation')
 
 
 def run(command, timeout=300):
@@ -89,7 +86,7 @@ def main():
         ('frozen_environment', 'source_only', ['uv', 'sync', '--frozen', '--check', '--python', pinned]),
         ('python_compilation', 'source_only', [sys.executable, '-m', 'compileall', '-q', 'src', 'tests', 'scripts']),
         ('python_suite', 'synthetic', [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q']),
-        *[(f'checker_{name}', 'synthetic', [sys.executable, f'scripts/check_{name}.py', '--fake']) for name in CHECKERS],
+        *[(name, 'synthetic', command) for name, command in checker_commands()],
         ('documentation', 'source_only', [sys.executable, 'scripts/check_docs.py']),
         ('shell_syntax', 'source_only', ['sh', '-n', 'scripts/run_mcp.sh']),
         ('diff_whitespace', 'source_only', ['git', 'diff', '--check']),

@@ -5,9 +5,10 @@ permissions:
 jobs:
   verify:
     strategy:
+      fail-fast: false
       matrix:
-        # macOS-only helper and dictionary controls are discovered and skipped on Linux.
-        os: [ubuntu-latest]
+        # macOS also runs app-free AppleScript. Dictionary tests require a separate Things installation.
+        os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     env:
       THINGS_ALLOW_WRITES: 'false'
@@ -20,10 +21,7 @@ jobs:
       - run: uv lock --check
       - run: uv sync --frozen
       - run: .venv/bin/python scripts/test_offline.py -v
-      - run: |
-          for checker in mcp workspace capabilities projections batch sorting lifecycle scheduling scheduled_creation batch_creation project_creation area_creation ui tag_creation tag_usage; do
-            .venv/bin/python "scripts/check_${checker}.py" --fake || exit 1
-          done
+      - run: .venv/bin/python scripts/test_offline.py --checkers
       - run: .venv/bin/python scripts/declaration_manifest.py > declaration-manifest.json
       - run: .venv/bin/python -m compileall -q src tests scripts
       - run: .venv/bin/python scripts/check_docs.py
