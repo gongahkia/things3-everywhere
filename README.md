@@ -122,21 +122,3 @@ Schema `tranche39.1` exposes [23 tools and 63 operation descriptors](./docs/mac-
 Task creation defaults to a preview. Execution requires separate approval and a write-enabled process. If the outcome is uncertain, [check the exact task ID in Things](./docs/mac-setup.md#write-safety) before retrying. The [per-request approval form](./docs/approved-creation.md) is disabled in production.
 
 Scheduling is preview-only. Automatic edits and completion are blocked because the bridge can’t reliably detect repeating tasks. Remote synchronization is on hold. The [iPhone and Telegram workflows](./docs/mac-setup.md) are optional and independent.
-
-## Contributors
-
-<table>
-    <tbody>
-        <tr>
-            <td align="center">
-                <a href="https://github.com/gongahkia">
-                    <img src="https://avatars.githubusercontent.com/u/117062305?v=4" width="100" alt="gongahkia"/>
-                    <br/>
-                    <sub><b>gongahkia</b></sub>
-                </a>
-            </td>
-        </tr>
-    </tbody>
-</table>
-
-This independent project uses the [MIT license](./LICENSE) for its code. The logo reimagines [Cultured Code’s Things 3 icon](https://culturedcode.com/things/).
