@@ -8,10 +8,9 @@ import subprocess
 import sys
 
 import anyio
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from mcp import StdioServerParameters
 
-from check_mcp import call, require, CheckFailed
+from check_mcp import call, require, CheckFailed, sampling_session
 from things3_everywhere.diagnostics import SCHEMA_VERSION
 from things3_everywhere.tools import TOOL_DEFINITIONS
 from things3_everywhere.validation import task_id
@@ -95,7 +94,7 @@ end tell'''
     return task_id(parts[0]), date(*map(int, parts[1:]))
 
 
-async def check_session(session, checks, *, fake):
+async def check_session(session, checks, *, fake, pages):
     await session.initialize()
     listed = (await session.list_tools()).tools
     require(len(listed) == 23)
@@ -103,13 +102,14 @@ async def check_session(session, checks, *, fake):
     info = await call(session, 'things_server_info', {})
     again = await call(session, 'things_server_info', {'compact': True})
     require(info['schema_version'] == SCHEMA_VERSION)
-    require(info['writes_enabled'] is False and info['instance_id'] == again['instance_id'])
+    require(info['writes_enabled'] is info['approved_creation']['enabled'] is False)
+    require(info['instance_id'] == again['instance_id'])
     checks['diagnostics'] = {'status': 'PASS', 'tools': 23, 'operations': len(info['capabilities']['operation_capabilities']['operations'])}
     controls = {}
     for scope in ('Today', 'Upcoming', 'Anytime', 'Someday'):
         args = {'scope': {'kind': 'builtin', 'id': scope}, 'page_size': 2}
-        thin = await call(session, 'things_query_tasks', args)
-        observed = await call(session, 'things_query_tasks', {**args, 'include_activation_date': True})
+        thin = await pages.read('things_query_tasks', args)
+        observed = await pages.read('things_query_tasks', {**args, 'include_activation_date': True})
         require([r['id'] for r in thin['tasks']] == [r['id'] for r in observed['tasks']])
         require(thin['matched_count'] == observed['matched_count'] and observed['scanned_count'] <= 500)
         for before, after in zip(thin['tasks'], observed['tasks']):
@@ -127,9 +127,13 @@ async def check_session(session, checks, *, fake):
                                  'dated': sum(r['activation_date'] is not None for r in observed['tasks']),
                                  'missing': sum(r['activation_date'] is None for r in observed['tasks'])}
         if observed['next_cursor']:
-            mismatch = await session.call_tool('things_query_tasks', {**args, 'cursor': observed['next_cursor']})
-            require(mismatch.isError and mismatch.structuredContent['error']['code'] == 'CURSOR_INCOMPATIBLE')
-            await call(session, 'things_query_tasks', {**args, 'include_activation_date': True, 'cursor': observed['next_cursor']})
+            try:
+                await pages.read('things_query_tasks', {**args, 'cursor': observed['next_cursor']})
+            except CheckFailed as error:
+                require(error.code == 'CURSOR_INCOMPATIBLE')
+            else:
+                raise CheckFailed()
+            await pages.read('things_query_tasks', {**args, 'include_activation_date': True, 'cursor': observed['next_cursor']})
             checks['continuation'] = {'status': 'PASS', 'projection_binding': True}
     if not fake:
         control = completed_control()
@@ -138,7 +142,7 @@ async def check_session(session, checks, *, fake):
             args = {'scope': {'kind': 'builtin', 'id': 'Logbook'}, 'page_size': 2, 'include_activation_date': True,
                     'filters': {'status': 'completed', 'completed_from': center.isoformat(),
                                 'completed_before': (center + timedelta(days=1)).isoformat()}}
-            page = await call(session, 'things_query_tasks', args)
+            page = await pages.read('things_query_tasks', args)
             for record in page['tasks']:
                 direct = independent(record['id'])
                 require(direct['activation_date'] == record['activation_date'] and direct['status'] == 'completed')
@@ -176,10 +180,9 @@ async def run(fake):
                                   env={'THINGS_ALLOW_WRITES': 'false', 'TEST_ENABLE_FAKE_WRITES': 'false'})
     try:
         with anyio.fail_after(240), open(os.devnull, 'w') as private_stderr:
-            async with stdio_client(params, errlog=private_stderr) as streams:
-                async with ClientSession(*streams) as session:
-                    await check_session(session, report['checks'], fake=fake)
-                    report['status'] = 'PASS'
+            async with sampling_session(params, private_stderr, report['checks']) as (session, pages):
+                await check_session(session, report['checks'], fake=fake, pages=pages)
+                report['status'] = 'PASS'
     except CheckFailed as error:
         report['error_code'] = error.code
     except Exception:

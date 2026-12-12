@@ -255,6 +255,14 @@ summaries per selected scope without notes, discovers small container pages,
 selects one project and one area if present, and prints only counts, timings and
 validation outcomes. It never reveals or mutates. Notes requests additionally
 rescan summaries to detect changes during projection. Use synthetic mode in CI.
+
+The standalone workspace and scheduling checkers sample multiple scopes.
+If eight unfinished walks occupy the first process, the checker opens one
+additional read-only process for new samples. It checks the schema, source
+evidence and write gates and reports `checks.sampling.read_only_sessions=2`.
+Each continuation stays on its original connection. The checker closes both
+processes on exit. This does not change the registered client's cursor limit.
+
 Production scans above the cap fail; they are not reported as empty or truncated
 successes. Read failures do not trigger repair or retries. `PROPERTY_UNAVAILABLE`
 means a required workspace property failed; no absence value is fabricated.

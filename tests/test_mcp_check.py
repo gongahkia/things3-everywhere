@@ -9,15 +9,19 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+
+import anyio
+from mcp import StdioServerParameters
 
 from fake_server import FailOnWriteAdapter
 from scripts import check_mcp
-from scripts.check_mcp import CheckFailed, LIMIT, call, check_session, read_check_args
+from scripts.check_mcp import CheckFailed, LIMIT, PageSamples, call, check_session, read_check_args
 from test_service import sample
 from things3_everywhere.server import tool_result
 from things3_everywhere.service import ThingsService
 from things3_everywhere.tools import TOOL_DEFINITIONS, dispatch
+from things3_everywhere.workspace import WorkspaceReads
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,7 +83,11 @@ class McpCheckUnitTests(unittest.IsolatedAsyncioTestCase):
             for notes in (False, True):
                 with self.subTest(checker=checker.__module__, notes=notes), patch("things3_everywhere.diagnostics.find_app"):
                     session, checks = RecordingSession(), {}
-                    await checker(session, checks, include_notes=notes, **options)
+                    extra = AsyncMock(side_effect=AssertionError("Unexpected extra sample session"))
+                    kwargs = dict(options)
+                    if checker is check_workspace.check_workspace:
+                        kwargs["pages"] = PageSamples(session, extra, checks)
+                    await checker(session, checks, include_notes=notes, **kwargs)
                     requested = {name for name, args in session.calls
                                  if args.get("include_notes", name == "things_get_task")}
                     self.assertEqual(requested, expected if notes else set())
@@ -89,6 +97,33 @@ class McpCheckUnitTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(checks["note_comparisons"]["status"], "SKIPPED")
                     for secret in ("Original notes", "Explicit notes", "Synthetic project notes", "synthetic-a", "task-0000"):
                         self.assertNotIn(secret, json.dumps(checks))
+
+    async def test_busy_checkers_keep_continuations_on_their_original_stdio_session(self):
+        params = StdioServerParameters(
+            command=sys.executable, args=[str(ROOT / "tests/fake_server.py")], cwd=str(ROOT),
+            env={"THINGS_ALLOW_WRITES": "false", "TEST_ENABLE_FAKE_WRITES": "false"})
+        checks = {}
+        args = {"scope": {"kind": "builtin", "id": "Inbox"}, "page_size": 1}
+        with anyio.fail_after(30), open(os.devnull, "w") as stderr:
+            async with check_mcp.sampling_session(params, stderr, checks) as (session, pages):
+                await session.initialize()
+                initial = [await pages.read("things_query_tasks", args) for _ in range(WorkspaceReads.CAPACITY)]
+                self.assertIsNone(pages.extra)
+                additional = await pages.read("things_query_tasks", args)
+                self.assertEqual(checks, {"sampling": {"read_only_sessions": 2}})
+                for page in (initial[0], additional):
+                    next_page = await pages.read("things_query_tasks", {**args, "cursor": page["next_cursor"]})
+                    self.assertEqual(next_page["tasks"][0]["id"], "task-0001")
+
+    async def test_extra_session_must_be_read_only_before_it_can_sample(self):
+        primary, extra = RecordingSession(), RecordingSession()
+        extra.service.approved_creation = True
+        pages = PageSamples(primary, AsyncMock(return_value=extra), {})
+        with patch("things3_everywhere.diagnostics.find_app"), patch.object(WorkspaceReads, "CAPACITY", 1):
+            await pages.read("things_list_collections", {"kind": "builtin", "page_size": 1})
+            with self.assertRaises(CheckFailed):
+                await pages.read("things_list_collections", {"kind": "tag", "page_size": 1})
+        self.assertEqual(extra.calls, [("things_server_info", {"compact": True})])
 
     async def test_empty_results_skip_lookup_and_format_digest_without_mutation(self):
         session, checks = SyntheticSession(), {}

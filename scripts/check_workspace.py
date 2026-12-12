@@ -7,17 +7,16 @@ import sys
 from time import monotonic
 
 import anyio
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from mcp import StdioServerParameters
 
 from things3_everywhere.tools import TOOL_DEFINITIONS
 from things3_everywhere.diagnostics import SCHEMA_VERSION
-from check_mcp import call, require, CheckFailed, read_check_args
+from check_mcp import call, require, CheckFailed, read_check_args, sampling_session
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-async def check_workspace(session, checks, *, fake=False, include_notes=False):
+async def check_workspace(session, checks, *, pages, fake=False, include_notes=False):
     initialized = await session.initialize()
     tools = (await session.list_tools()).tools
     require(initialized.serverInfo.name == 'things3-everywhere')
@@ -32,7 +31,7 @@ async def check_workspace(session, checks, *, fake=False, include_notes=False):
     containers = {}
     for kind in ('builtin', 'project', 'area', 'tag'):
         start = monotonic()
-        p = await call(session, 'things_list_collections', {'kind': kind, 'page_size': 100 if fake else 2})
+        p = await pages.read('things_list_collections', {'kind': kind, 'page_size': 100 if fake else 2})
         require(p['count'] == len(p['collections']) <= (100 if fake else 2) and not p['truncated'])
         require(all(r['kind'] == kind for r in p['collections']))
         containers[kind] = p['collections']
@@ -70,7 +69,7 @@ async def check_workspace(session, checks, *, fake=False, include_notes=False):
     for name in ('Inbox', 'Today', 'Anytime', 'Upcoming', 'Someday', 'Logbook'):
         start = monotonic()
         args = {'scope': {'kind': 'builtin', 'id': name}, 'page_size': 2, 'include_notes': include_notes and name == 'Today'}
-        p = await call(session, 'things_query_tasks', args)
+        p = await pages.read('things_query_tasks', args)
         require(p['count'] == len(p['tasks']) <= 2 and not p['truncated'])
         require(all(('notes' in r) == args['include_notes'] and r['kind'] == 'task' for r in p['tasks']))
         if args['include_notes']:
@@ -81,7 +80,7 @@ async def check_workspace(session, checks, *, fake=False, include_notes=False):
         checks[name] = {'status': 'PASS', 'count': p['count'], 'scanned': p['scanned_count'],
                         'seconds': round(monotonic() - start, 3)}
         if p['next_cursor'] and name == 'Today':
-            q = await call(session, 'things_query_tasks', {**args, 'cursor': p['next_cursor']})
+            q = await pages.read('things_query_tasks', {**args, 'cursor': p['next_cursor']})
             require(not {r['id'] for r in p['tasks']} & {r['id'] for r in q['tasks']})
             checks['continuation'] = {'status': 'PASS', 'count': q['count']}
     for kind in ('project', 'area'):
@@ -89,7 +88,7 @@ async def check_workspace(session, checks, *, fake=False, include_notes=False):
             checks[kind + '_tasks'] = {'status': 'SKIPPED', 'reason': 'No discovered container in bounded page.'}
             continue
         start = monotonic()
-        p = await call(session, 'things_query_tasks', {'scope': {'kind': kind, 'id': containers[kind][0]['id']},
+        p = await pages.read('things_query_tasks', {'scope': {'kind': kind, 'id': containers[kind][0]['id']},
                                                    'page_size': 2, 'include_notes': False})
         require(p['count'] <= 2)
         checks[kind + '_tasks'] = {'status': 'PASS', 'count': p['count'], 'scanned': p['scanned_count'],
@@ -99,7 +98,7 @@ async def check_workspace(session, checks, *, fake=False, include_notes=False):
         filters = {'title_contains': task['title'], 'status': task['status'], 'tags_all': task['tags']}
         if task['deadline'] is not None:
             filters.update(deadline_from=task['deadline'], deadline_through=task['deadline'])
-        p = await call(session, 'things_query_tasks', {**args, 'filters': filters, 'include_notes': False})
+        p = await pages.read('things_query_tasks', {**args, 'filters': filters, 'include_notes': False})
         require(p['count'] > 0)
         checks['filters'] = {'status': 'PASS', 'count': p['count'], 'deadline_positive': task['deadline'] is not None,
                             'tag_positive': bool(task['tags'])}
@@ -117,20 +116,20 @@ async def check_workspace(session, checks, *, fake=False, include_notes=False):
     if fake:
         args = {'scope': {'kind': 'builtin', 'id': 'Inbox'}, 'page_size': 1,
                 'filters': {'title_contains': 'Workspace notes control', 'notes_contains': 'Explicit notes'}}
-        first = await call(session, 'things_query_tasks', args)
-        second = await call(session, 'things_query_tasks', {**args, 'cursor': first['next_cursor']})
+        first = await pages.read('things_query_tasks', args)
+        second = await pages.read('things_query_tasks', {**args, 'cursor': first['next_cursor']})
         require(first['matched_count'] == 2 and first['notes_search']['searched_count'] == 2)
         require(first['notes_search']['complete'] and first['notes_state'] == 'not_requested')
         require(all('notes' not in r for r in first['tasks'] + second['tasks']))
         require({r['id'] for r in first['tasks']}.isdisjoint(r['id'] for r in second['tasks']))
         require(second['next_cursor'] is None)
-        projected = await call(session, 'things_query_tasks', {**args, 'include_notes': True})
+        projected = await pages.read('things_query_tasks', {**args, 'include_notes': True})
         require(len(projected['tasks']) == 1 and isinstance(projected['tasks'][0]['notes'], str))
-        negative = await call(session, 'things_query_tasks', {**args, 'filters': {
+        negative = await pages.read('things_query_tasks', {**args, 'filters': {
             'title_contains': 'Workspace notes control', 'notes_contains': 'Synthetic absent phrase'}})
         require(negative['matched_count'] == 0 and negative['notes_search']['searched_count'] == 2)
         try:
-            await call(session, 'things_query_tasks', {'scope': args['scope'], 'filters': {'notes_contains': 'notes'}})
+            await pages.read('things_query_tasks', {'scope': args['scope'], 'filters': {'notes_contains': 'notes'}})
         except CheckFailed as error:
             require(error.code == 'NOTES_SEARCH_LIMIT')
         else:
@@ -150,13 +149,12 @@ async def run(fake, include_notes):
     try:
         with anyio.fail_after(180), open(os.devnull, 'w') as private_stderr:
             params = StdioServerParameters(command=sys.executable, args=args, cwd=str(ROOT), env=env)
-            async with stdio_client(params, errlog=private_stderr) as streams:
-                async with ClientSession(*streams) as session:
-                    try:
-                        await check_workspace(session, checks, fake=fake, include_notes=include_notes)
-                        report['status'] = 'PASS'
-                    except CheckFailed as e:
-                        report['error_code'] = e.code
+            async with sampling_session(params, private_stderr, checks) as (session, pages):
+                try:
+                    await check_workspace(session, checks, fake=fake, include_notes=include_notes, pages=pages)
+                    report['status'] = 'PASS'
+                except CheckFailed as e:
+                    report['error_code'] = e.code
     except CheckFailed as e:
         report['error_code'] = e.code
     except TimeoutError:

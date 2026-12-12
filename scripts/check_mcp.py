@@ -6,6 +6,7 @@ this process's memory and is never printed, logged, or saved.
 """
 
 import argparse
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime, timezone
 import json
 import os
@@ -17,7 +18,9 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from things3_everywhere.digest import DEFAULT_TIMEZONE, format_digest
+from things3_everywhere.diagnostics import SCHEMA_VERSION
 from things3_everywhere.tools import TOOL_DEFINITIONS
+from things3_everywhere.workspace import WorkspaceReads
 from things3_everywhere import validation
 
 
@@ -53,6 +56,50 @@ def read_check_args(description, argv=None):
 def require(condition):
     if not condition:
         raise CheckFailed()
+
+
+class PageSamples:
+    """Keep the checkers' short samples bounded without reading unrequested pages."""
+
+    def __init__(self, primary, open_session, checks):
+        self.primary, self.open_session, self.checks = primary, open_session, checks
+        self.pending = set()
+        self.extra = None
+
+    async def read(self, name, arguments):
+        require(name in ("things_list_collections", "things_query_tasks"))
+        cursor = arguments.get("cursor")
+        # live workspace and scheduling checks start at most 13 and 9 independent walks.
+        if self.extra is None and cursor is None and len(self.pending) >= WorkspaceReads.CAPACITY:
+            extra = await self.open_session()
+            await extra.initialize()
+            primary = await call(self.primary, "things_server_info", {"compact": True})
+            info = await call(extra, "things_server_info", {"compact": True})
+            require(info["instance_id"] != primary["instance_id"])
+            require(info["schema_version"] == primary["schema_version"] == SCHEMA_VERSION)
+            require(info["writes_enabled"] is primary["writes_enabled"] is False)
+            require(info["approved_creation"]["enabled"] is primary["approved_creation"]["enabled"] is False)
+            require(info["source"] == primary["source"] and info["source"]["disk_changed_since_start"] is False)
+            self.extra = extra
+            self.checks["sampling"] = {"read_only_sessions": 2}
+        if self.extra is not None and cursor not in self.pending:
+            return await call(self.extra, name, arguments)
+        result = await call(self.primary, name, arguments)
+        self.pending.discard(cursor)
+        if next_cursor := result["next_cursor"]:
+            self.pending.add(next_cursor)
+        return result
+
+
+@asynccontextmanager
+async def sampling_session(params, errlog, checks):
+    async with AsyncExitStack() as stack:
+        async def open_session():
+            streams = await stack.enter_async_context(stdio_client(params, errlog=errlog))
+            return await stack.enter_async_context(ClientSession(*streams))
+
+        primary = await open_session()
+        yield primary, PageSamples(primary, open_session, checks)
 
 
 def check_task(task, *, notes):
