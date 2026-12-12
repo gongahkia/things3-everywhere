@@ -101,7 +101,7 @@ async def check_session(session, checks, *, fake):
     require(len(listed) == 23)
     require({t.name: t.inputSchema for t in listed} == {t['name']: t['inputSchema'] for t in TOOL_DEFINITIONS})
     info = await call(session, 'things_server_info', {})
-    again = await call(session, 'things_server_info', {})
+    again = await call(session, 'things_server_info', {'compact': True})
     require(info['schema_version'] == SCHEMA_VERSION)
     require(info['writes_enabled'] is False and info['instance_id'] == again['instance_id'])
     checks['diagnostics'] = {'status': 'PASS', 'tools': 23, 'operations': len(info['capabilities']['operation_capabilities']['operations'])}
@@ -165,7 +165,7 @@ async def check_session(session, checks, *, fake):
     checks['detail_batch_agreement'] = {'status': 'PASS', 'count': len(ids), 'notes_omitted': True, 'exact_ids': True}
     checks['semantic_controls'] = {'ui_when_equivalence': 'INCOMPLETE', 'day_rollover': 'INCOMPLETE',
                                    'known_repeating_instance': 'INCOMPLETE', 'activation_filtering': 'NOT_IMPLEMENTED'}
-    final = await call(session, 'things_server_info', {})
+    final = await call(session, 'things_server_info', {'compact': True})
     require(final['writes_enabled'] is False and final['handoffs'] == info['handoffs'])
 
 

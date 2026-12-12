@@ -21,7 +21,7 @@ async def check_session(session):
     listed = (await session.list_tools()).tools
     require(len(listed) == 23)
     require({t.name: t.inputSchema for t in listed} == {t['name']: t['inputSchema'] for t in TOOL_DEFINITIONS})
-    info = await call(session, 'things_server_info', {})
+    info = await call(session, 'things_server_info', {'compact': True})
     require(info['schema_version'] == SCHEMA_VERSION and info['writes_enabled'] is False)
     for kind, id in (('task', 'synthetic-a'), ('project', 'project-a'), ('area', 'area-a')):
         result = await call(session, 'things_show_item', {'kind': kind, 'id': id})
@@ -40,7 +40,7 @@ async def check_session(session):
         independent = await call(session, 'things_get_task', {'id': task['id']})
         require({k: v for k, v in independent['task'].items() if k != 'recurrence'} ==
                 {k: v for k, v in task.items() if k != 'recurrence'})
-    after = await call(session, 'things_server_info', {})
+    after = await call(session, 'things_server_info', {'compact': True})
     require(after['instance_id'] == info['instance_id'] and after['handoffs']['active_sessions'] == 0)
     return {'tools': len(listed), 'schema_version': SCHEMA_VERSION, 'typed_previews': 3,
             'selected_tasks': selected['count'], 'notes_projection': 'PASS',

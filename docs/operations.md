@@ -1,7 +1,7 @@
 # Installation and operations
 
 The checkout provides **23 tools and 63 operation descriptors** under schema
-`tranche39.0`. Inspect the actual client connection after each update. The
+`tranche39.1`. Inspect the actual client connection after each update. The
 historical v0.1.0 candidate used `tranche34.0`. Its [release evidence](v0.1.0-release-gate.md)
 covers that candidate only. Keep its artifacts separate from new builds.
 
@@ -90,6 +90,12 @@ See the [official MCP configuration guide](https://learn.chatgpt.com/docs/extend
 
 ## Runtime evidence and stale connections
 
+For routine checks use `things_server_info({"compact":true})` or
+`things3-everywhere health --compact`. These skip building and returning
+`capabilities` while retaining runtime identity, both write gates, app detection,
+source evidence and handoff counts. Health also checks the scripting dictionary.
+Use the full response when inspecting operations and their blockers.
+
 `things_server_info({})` reads no tasks and performs no UI action. It returns the
 installed package version, explicit bridge schema version, Python version,
 platform, non-secret instance ID, UTC service start time, monotonic uptime, write
@@ -116,7 +122,7 @@ indicate older code or cached discovery. On the actual connection check for
 the schema and inventory above, `writes_enabled=false` and
 `approved_creation.enabled=false`. The three `approved_create.*` entries must
 list `APPROVAL_INTEGRATION_DISABLED`. Inspect the client-visible tool schemas
-for project `include_open_counts` and batch `include_membership`. Both manual
+for diagnostic `compact`, project `include_open_counts` and batch `include_membership`. Both manual
 reveal and show should have `readOnlyHint=false` because they can affect the UI.
 Record any unobservable declarations as unavailable. A restart loses cursors
 and handoffs.

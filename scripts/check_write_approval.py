@@ -40,7 +40,7 @@ async def check():
         async with stdio_client(params, errlog=errors) as streams:
             async with ClientSession(*streams) as session:
                 initialized = await session.initialize()
-                info = (await session.call_tool('things_server_info', {})).structuredContent
+                info = (await session.call_tool('things_server_info', {'compact': True})).structuredContent
                 require(info['writes_enabled'] is False and info['approved_creation']['enabled'] is False)
                 blocked = await session.call_tool('things_create_task_approved', requests[0][1])
                 require(blocked.isError and blocked.structuredContent['outcome'] == 'integration_disabled')

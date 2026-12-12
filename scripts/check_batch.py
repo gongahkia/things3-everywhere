@@ -39,8 +39,8 @@ async def check_session(session, checks, *, fake):
     listed = (await session.list_tools()).tools
     require(len(listed) == 23)
     require({t.name: t.inputSchema for t in listed} == {t['name']: t['inputSchema'] for t in TOOL_DEFINITIONS})
-    info = await call(session, 'things_server_info', {})
-    again = await call(session, 'things_server_info', {})
+    info = await call(session, 'things_server_info', {'compact': True})
+    again = await call(session, 'things_server_info', {'compact': True})
     require(info['schema_version'] == SCHEMA_VERSION and info['writes_enabled'] is False)
     require(info['instance_id'] == again['instance_id'])
     checks['server'] = {'status': 'PASS', 'schema': SCHEMA_VERSION, 'tools': 23,

@@ -6,6 +6,9 @@ its entries in `operations`. See [operations](operations.md) for the current
 schema and connection checks. The returned evidence describes earlier tests,
 not permission to act or proof of availability on this Mac.
 
+For an identity or policy check, `things_server_info({"compact":true})` omits
+the entire `capabilities` field. The default response retains it.
+
 Check `writes_enabled` and `approved_creation.enabled` separately. In the
 normal read-only registration both are false. A supported ordinary creation
 lists `READ_ONLY`. Each `approved_create.*` operation lists
@@ -295,7 +298,7 @@ descriptive when a test injects a synthetic adapter.
 ## Verification and release
 
 `scripts/check_capabilities.py --fake` and `--live` use fresh SDK stdio sessions,
-call only `things_server_info` twice, compare the 22 schemas and verify
+call only `things_server_info` twice, compare the 23 schemas and verify
 model semantics. They also construct a local immutable synthetic enabled policy;
 they never enable the live process or change environment/registration settings.
 Existing synthetic MCP/workspace/lifecycle checkers remain separate.

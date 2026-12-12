@@ -89,10 +89,11 @@ async def check_session(session, checks):
     require(len(listed.tools) == len(TOOL_DEFINITIONS))
     checks["transport"] = {"status": "PASS", "tools": len(listed.tools)}
 
-    info = await call(session, "things_server_info", {})
-    again = await call(session, "things_server_info", {})
+    info = await call(session, "things_server_info", {"compact": True})
+    again = await call(session, "things_server_info", {"compact": True})
+    require("capabilities" not in info and "capabilities" not in again)
     require(info["instance_id"] == again["instance_id"])
-    require(info["writes_enabled"] is False)
+    require(info["writes_enabled"] is again["writes_enabled"] is False)
     require(info["handoffs"]["ttl_seconds"] == 900)
     checks["server_info"] = {"status": "PASS", "stable_instance": True, "schema_version": info["schema_version"]}
 

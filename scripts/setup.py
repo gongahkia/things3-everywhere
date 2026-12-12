@@ -50,7 +50,7 @@ def main():
     pinned = (ROOT / '.python-version').read_text().strip()
     commands = [
         ['uv', 'sync', '--frozen', '--python', pinned],
-        [str(ROOT / '.venv/bin/python'), '-m', 'things3_everywhere.cli', 'health'],
+        [str(ROOT / '.venv/bin/python'), '-m', 'things3_everywhere.cli', 'health', '--compact'],
         [str(ROOT / '.venv/bin/python'), str(ROOT / 'scripts/check_mcp.py'), '--fake'],
     ]
     if args.live:

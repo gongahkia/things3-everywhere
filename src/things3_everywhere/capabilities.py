@@ -266,7 +266,7 @@ def operation_capabilities(policy, *, approved_creation=False):
     operations['manual.prepare']['constraints']['move'] = 'project_only_mocked_non_atomic_tag_changes_inconclusive'
     add('things_server_info', 'diagnostics.server_info', evidence_scope='registered_stable_identity_and_task_free_reads',
         task_reads=False, ui_actions=False, private_database_access=False, mutation_dispatch=False,
-        disk_evidence='not_loaded_code_identity')
+        disk_evidence='not_loaded_code_identity', compact_omits='capabilities')
     from . import batch_creation as bc
     for operation in ('preview', 'sequential'):
         add('things_create_tasks', 'create.batch_' + operation,

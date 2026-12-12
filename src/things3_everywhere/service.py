@@ -34,8 +34,8 @@ class ThingsService:
         self.handoffs = Handoffs(adapter)
         self.runtime_info = RuntimeInfo(self.handoffs, self.policy)
 
-    def server_info(self):
-        return self.runtime_info.read(approved_creation=self.approved_creation)
+    def server_info(self, compact=False):
+        return self.runtime_info.read(approved_creation=self.approved_creation, compact=compact)
 
     def list_collections(self, kind, page_size=25, cursor=None, include_open_counts=False):
         return self.workspace.collections(kind, page_size, cursor, include_open_counts)

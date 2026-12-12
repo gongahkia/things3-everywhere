@@ -29,7 +29,7 @@ async def check():
                 require(definition.inputSchema == next(t['inputSchema'] for t in TOOL_DEFINITIONS if t['name'] == definition.name))
                 require(definition.annotations.readOnlyHint and not definition.annotations.destructiveHint)
                 first = await call(session, 'things_server_info', {})
-                second = await call(session, 'things_server_info', {})
+                second = await call(session, 'things_server_info', {'compact': True})
                 require(first['schema_version'] == second['schema_version'] == SCHEMA_VERSION)
                 require(first['instance_id'] == second['instance_id'] and first['writes_enabled'] is False)
                 require(len(first['capabilities']['operation_capabilities']['operations']) == 63)

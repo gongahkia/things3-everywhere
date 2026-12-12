@@ -24,6 +24,12 @@ def before_ux(definitions):
     }
     # some older baselines compose multiple normalization steps.
     for tool in definitions if approved else ():
+        if tool['name'] == 'things_server_info':
+            assert tool['inputSchema']['properties'].pop('compact') == {
+                'type': 'boolean', 'default': False, 'description': 'Omit the capability catalog.'}
+            suffix = ' Use compact=true for routine checks.'
+            assert tool['description'].endswith(suffix)
+            tool['description'] = tool['description'].removesuffix(suffix)
         if tool['name'] in evidence_updates:
             current, previous = evidence_updates[tool['name']]
             assert tool['description'].count(current) == 1
@@ -74,6 +80,7 @@ def before_tag_creation(definitions):
 def before_tag_capabilities(capabilities):
     capabilities = deepcopy(capabilities)
     operations = capabilities['operations']
+    assert operations['diagnostics.server_info']['constraints'].pop('compact_omits') == 'capabilities'
     membership = operations['read.tasks']['constraints'].pop('include_membership')
     assert membership == 'application_logbook_top_level_trash'
     for key in ('create.area_title', 'create.project_container_area'):

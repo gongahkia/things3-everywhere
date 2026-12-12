@@ -123,8 +123,8 @@ async def run(fake):
             async with stdio_client(params, errlog=private_stderr) as streams:
                 async with ClientSession(*streams) as session:
                     await session.initialize()
-                    info = await call(session, 'things_server_info', {})
-                    again = await call(session, 'things_server_info', {})
+                    info = await call(session, 'things_server_info', {'compact': True})
+                    again = await call(session, 'things_server_info', {'compact': True})
                     require(info['schema_version'] == SCHEMA_VERSION and info['writes_enabled'] is False)
                     require(info['instance_id'] == again['instance_id'])
                     require(len((await session.list_tools()).tools) == 23)

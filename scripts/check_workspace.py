@@ -24,8 +24,8 @@ async def check_workspace(session, checks, *, fake=False):
     require(initialized.serverInfo.name == 'things3-everywhere')
     require({t.name: t.inputSchema for t in tools} == {t['name']: t['inputSchema'] for t in TOOL_DEFINITIONS})
     checks['discovery'] = {'status': 'PASS', 'tools': len(tools)}
-    first = await call(session, 'things_server_info', {})
-    again = await call(session, 'things_server_info', {})
+    first = await call(session, 'things_server_info', {'compact': True})
+    again = await call(session, 'things_server_info', {'compact': True})
     require(first['instance_id'] == again['instance_id'])
     require(first['writes_enabled'] is False and first['schema_version'] == SCHEMA_VERSION)
     require(first['source']['disk_changed_since_start'] is False)

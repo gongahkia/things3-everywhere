@@ -49,7 +49,7 @@ class McpCheckUnitTests(unittest.IsolatedAsyncioTestCase):
                          ["things_server_info", "things_server_info", "things_today", "things_inbox", "things_search"])
         for name, arguments in session.calls:
             if name == "things_server_info":
-                self.assertEqual(arguments, {})
+                self.assertEqual(arguments, {"compact": True})
                 continue
             self.assertEqual(arguments["limit"], 3)
             self.assertFalse(arguments["include_notes"])

@@ -75,8 +75,8 @@ for tool in TOOL_DEFINITIONS[-3:]:
     tool["annotations"]["idempotentHint"] = False
 
 TOOL_DEFINITIONS.append(definition(
-    "things_server_info", "Read private-data-free runtime and lifecycle diagnostics; no task reads or UI actions.",
-    object_schema({})))
+    "things_server_info", "Read private-data-free runtime and lifecycle diagnostics; no task reads or UI actions. Use compact=true for routine checks.",
+    object_schema({"compact": {"type": "boolean", "default": False, "description": "Omit the capability catalog."}})))
 
 PAGE = {'page_size': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 25},
         'cursor': {'type': 'string', 'maxLength': 128}}

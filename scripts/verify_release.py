@@ -44,11 +44,12 @@ async def runtime_manifest(command, args=()):
                 await session.initialize()
                 listed = await session.list_tools()
                 first = (await session.call_tool('things_server_info', {})).structuredContent
-                second = (await session.call_tool('things_server_info', {})).structuredContent
-                if (first['instance_id'] != second['instance_id']
+                second = (await session.call_tool('things_server_info', {'compact': True})).structuredContent
+                if (first['instance_id'] != second['instance_id'] or first['schema_version'] != second['schema_version']
+                        or 'capabilities' in second
                         or any(info['writes_enabled'] is not False or info['approved_creation']['enabled'] is not False
                                for info in (first, second))):
-                    raise ValueError('Runtime identity or policy differs')
+                    raise ValueError('Runtime identity, policy or compact diagnostics differ')
                 observed = manifest(listed.tools, first['capabilities']['operation_capabilities'], first['schema_version'])
     return observed, {'schema_version': first['schema_version'], 'instance_id': first['instance_id'],
         'stable_instance': True, 'writes_enabled': False, 'approved_creation_enabled': False,

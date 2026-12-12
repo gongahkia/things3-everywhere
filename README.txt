@@ -6,7 +6,7 @@ It uses AppleScript and the Things URL scheme. Use it from a terminal, Codex
 or another local stdio client. No custom Shortcut or remote service is needed.
 
 Writes are off by default. The current checkout exposes 23 tools and 63
-operation descriptors under schema tranche39.0. The older v0.1.0 candidate
+operation descriptors under schema tranche39.1. The older v0.1.0 candidate
 used tranche34.0. The current checkout still needs Mac and client acceptance.
 
 Set up on a Mac
@@ -18,7 +18,7 @@ Python pin in .python-version and the dependencies in uv.lock.
 
   python3 scripts/setup.py
   python3 scripts/setup.py --apply
-  .venv/bin/things3-everywhere health
+  .venv/bin/things3-everywhere health --compact
 
 The first command checks prerequisites. The second prepares .venv, checks
 the Things dictionary and runs a synthetic MCP check. Neither reads tasks
@@ -51,7 +51,8 @@ For a new registration, use the absolute launcher path and keep writes off.
   codex mcp add things3-everywhere --env THINGS_ALLOW_WRITES=false -- "$repo_root/scripts/run_mcp.sh"
   codex mcp get things3-everywhere
 
-After reconnecting, call things_server_info twice on that connection. Check
+After reconnecting, call things_server_info with {} for the full capability
+catalog. Repeat with {"compact":true} for a smaller status check. Check
 for the same instance_id, the current schema, writes_enabled=false and
 approved_creation.enabled=false. A CLI call starts a new process. Keep one
 MCP connection for pagination and manual handoffs. Cursors expire after five

@@ -65,7 +65,8 @@ def summarize(result):
 def main():
     parser = PrivateArgumentParser(description="Local Things bridge; call arguments are JSON on stdin.")
     subcommands = parser.add_subparsers(dest="command", required=True)
-    subcommands.add_parser("health", help="Read task-free runtime metadata and check dictionary compatibility.")
+    health = subcommands.add_parser("health", help="Read task-free runtime metadata and check dictionary compatibility.")
+    health.add_argument("--compact", action="store_true", help="Omit the capability catalog.")
     subcommands.add_parser("doctor", help="Check app and scripting dictionary without reading tasks.")
     call = subcommands.add_parser("call", help="Call one tool with a JSON object on stdin (default {}).")
     call.add_argument("tool", choices=METHODS)
@@ -81,7 +82,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "health":
-            result = live_service(read_only=True).server_info()
+            result = live_service(read_only=True).server_info(compact=args.compact)
             checked, failed = doctor()
             result["configured_writes_enabled"] = checked["writes_enabled"]
             result["dictionary"] = checked.get("dictionary")

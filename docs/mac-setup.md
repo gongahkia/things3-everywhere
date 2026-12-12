@@ -209,7 +209,7 @@ Stdout contains only protocol traffic; redacted diagnostics use stderr.
 
 | Tool | Input and behavior |
 | --- | --- |
-| `things_server_info` | No arguments; task-free runtime, policy and session-count diagnostics. |
+| `things_server_info` | Task-free runtime, policy and session counts. Use `compact=true` to omit the capability catalog. |
 | `things_today` | Actual Things Today list; `limit` 1–100, default 50; `include_notes` default false. |
 | `things_inbox` | Actual Inbox, same result options. |
 | `things_search` | Required `query`; matches open task titles with Things' AppleScript `contains` semantics. Same result options. No notes, completed-task or Logbook search. |
