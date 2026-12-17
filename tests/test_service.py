@@ -171,8 +171,11 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.service.today()["count"], 2)
         for date in ("2031-02-29", "2030-13-01", "2030-1-01", "today", "2030-01-01T00:00:00Z"):
             self.assert_code("INVALID_INPUT", lambda: self.service.create_task({"title": "T", "deadline": date}))
-        for fields in ({"start_date": "2030-01-01"}, {"deadline": None}, {"append_notes": "x"}):
+        for fields in ({"start_date": "2030-01-01"}, {"append_notes": "x"}):
             self.assert_code("UNSUPPORTED_FIELD", lambda: self.service.update_task("synthetic-a", fields))
+        cleared = self.service.update_task("synthetic-a", {"deadline": None})
+        self.assertEqual(cleared["fields"], {"deadline": None})
+        self.assertFalse(cleared["mutated"])
 
     def test_invalid_fields_and_ids(self):
         for fields in ({}, {"title": " "}, {"notes": None}, {"tags": "a"}, {"tags": ["a,b"]},

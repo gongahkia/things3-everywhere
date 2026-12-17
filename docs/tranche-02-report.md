@@ -93,7 +93,7 @@ THINGS_ALLOW_WRITES=false .venv/bin/things3-everywhere digest send-once
 ```
 
 For a **later, explicitly chosen user test**, configure the private bot and chat
-as described in [Telegram setup](telegram-setup.md), inspect a fake dry run, then
+as described in [Telegram setup](https://github.com/gongahkia/things3-everywhere/blob/6c962a8/docs/telegram-setup.md), inspect a fake dry run, then
 run once:
 
 ```sh

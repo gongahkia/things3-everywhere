@@ -96,7 +96,6 @@ class McpCheckCliTests(unittest.TestCase):
         self.assertEqual(body["status"], "PASS")
         self.assertEqual(body["checks"]["things_today"]["count"], 2)
         self.assertEqual(body["checks"]["things_get_task"]["status"], "PASS")
-        self.assertEqual(body["telegram_requests"], 0)
         self.assertFalse(body["writes_enabled"])
         for private in ("synthetic-a", "Duplicate title", "Original notes", "PRIVATE_LOG_SENTINEL"):
             self.assertNotIn(private, result.stdout + result.stderr)

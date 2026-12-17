@@ -72,6 +72,23 @@ on requireCreationTagName(actualName, expectedName)
     if not ((actualBytes's isEqualToData:expectedBytes) as boolean) then error number 7102
 end requireCreationTagName
 
+on validatedTagNames(requestedTags)
+    set newTags to ""
+    repeat with tagName in requestedTags
+        set tagValue to tagName as text
+        tell application id "com.culturedcode.ThingsMac"
+            considering case
+                set matchingTags to tags whose name is tagValue
+                my requireCreationTag(count of matchingTags)
+                my requireCreationTagName((name of item 1 of matchingTags) as text, tagValue)
+            end considering
+        end tell
+        if newTags is not "" then set newTags to newTags & ", "
+        set newTags to newTags & tagValue
+    end repeat
+    return newTags
+end validatedTagNames
+
 on directAreaMatch(actualAreaID, actualProjectID, expectedAreaID)
     if actualAreaID is missing value or actualProjectID is not missing value then return false
     considering case
@@ -778,19 +795,7 @@ on run
                 if fieldKeys contains "notes" then set newNotes to (fields's objectForKey:"notes") as text
                 set newTags to ""
                 if fieldKeys contains "tags" then
-                    set requestedTags to (fields's objectForKey:"tags") as list
-                    repeat with tagName in requestedTags
-                        set tagValue to tagName as text
-                        tell application id "com.culturedcode.ThingsMac"
-                            considering case
-                                set matchingTags to tags whose name is tagValue
-                                my requireCreationTag(count of matchingTags)
-                                my requireCreationTagName((name of item 1 of matchingTags) as text, tagValue)
-                            end considering
-                        end tell
-                        if newTags is not "" then set newTags to newTags & ", "
-                        set newTags to newTags & tagValue
-                    end repeat
+                    set newTags to my validatedTagNames((fields's objectForKey:"tags") as list)
                 end if
                 if fieldKeys contains "deadline" then set newDeadline to my calendarDate((fields's objectForKey:"deadline") as text)
                 if operation is "create" then
@@ -862,6 +867,102 @@ on run
                     response's setObject:placementCode forKey:"placement_error_number"
                 end try
                 response's setObject:placement forKey:"placement"
+            else if operation is "mutate_existing" then
+                set permission to current application's NSProcessInfo's processInfo()'s environment()'s objectForKey:"THINGS_ALLOW_WRITES"
+                if permission is missing value or (permission as text) is not "true" then error number 7101
+                if (request's objectForKey:"execution") as text is not "execute" then error number 7101
+                set targetID to (request's objectForKey:"id") as text
+                set expectedStatus to (request's objectForKey:"status") as text
+                set expectedParent to request's objectForKey:"parent_context"
+                set changeFields to request's objectForKey:"fields"
+                set fieldKeys to changeFields's allKeys() as list
+                if (count of fieldKeys) is not 1 then error number 7103
+                set changeName to item 1 of fieldKeys as text
+                if changeName is not in {"title", "notes", "tags", "deadline", "when", "status", "project_id", "destination"} then error number 7103
+                set newValue to changeFields's objectForKey:changeName
+                if changeName is "tags" then set replacementTags to my validatedTagNames((changeFields's objectForKey:"tags") as list)
+                if changeName is "destination" then
+                    set destinationKind to (newValue's objectForKey:"kind") as text
+                    set destinationID to (newValue's objectForKey:"id") as text
+                    if destinationKind is not "builtin" or destinationID is not "Inbox" then error number 7103
+                end if
+                set matches to my batchTaskMatches(targetID)
+                set targetTask to item 1 of matches
+                set actualParent to my taskParent(targetTask)
+                if not ((actualParent's isEqualToDictionary:expectedParent) as boolean) then error number 7121
+                tell application id "com.culturedcode.ThingsMac"
+                    considering case
+                        if (id of targetTask) is not targetID or (status of targetTask as text) is not expectedStatus then error number 7121
+                    end considering
+                    if changeName is "status" then
+                        set requestedStatus to newValue as text
+                        if expectedStatus is "open" and requestedStatus is "completed" then
+                            set writeStarted to true
+                            set status of targetTask to completed
+                        else if expectedStatus is "open" and requestedStatus is "canceled" then
+                            set writeStarted to true
+                            set status of targetTask to canceled
+                        else if expectedStatus is in {"completed", "canceled"} and requestedStatus is "open" then
+                            set writeStarted to true
+                            set status of targetTask to open
+                        else
+                            error number 7103
+                        end if
+                    else
+                        if expectedStatus is not "open" then error number 7121
+                        if changeName is "title" then
+                            set writeStarted to true
+                            set name of targetTask to newValue as text
+                        else if changeName is "notes" then
+                            set writeStarted to true
+                            set notes of targetTask to newValue as text
+                        else if changeName is "tags" then
+                            set writeStarted to true
+                            set tag names of targetTask to replacementTags
+                        else if changeName is "deadline" and newValue is current application's NSNull's |null|() then
+                            set writeStarted to true
+                            delete due date of targetTask
+                        else if changeName is "deadline" then
+                            set d to my calendarDate(newValue as text)
+                            set writeStarted to true
+                            set due date of targetTask to d
+                        else if changeName is "when" then
+                            set d to my calendarDate(newValue as text)
+                            set time of d to 0
+                            set writeStarted to true
+                            schedule targetTask for d
+                        else if changeName is "project_id" then
+                            set destinationID to newValue as text
+                            set originalProject to project of targetTask
+                            if originalProject is missing value then
+                                if (count of (to dos of list "Inbox" whose id is targetID)) is not 1 then error number 7121
+                            else if status of originalProject is not open or area of originalProject is not missing value then
+                                error number 7121
+                            end if
+                            set destinations to projects whose id is destinationID
+                            if (count of destinations) is not 1 then error number 7121
+                            set destinationProject to item 1 of destinations
+                            considering case
+                                if class of destinationProject is not project or id of destinationProject is not destinationID then error number 7121
+                                if originalProject is not missing value and id of originalProject is destinationID then error number 7121
+                            end considering
+                            if status of destinationProject is not open or area of destinationProject is not missing value then error number 7121
+                            set writeStarted to true
+                            set project of targetTask to destinationProject
+                        else if changeName is "destination" then
+                            set inboxList to list "Inbox"
+                            if id of inboxList is not "TMInboxListSource" then error number 7121
+                            set originalProject to project of targetTask
+                            if originalProject is not missing value then
+                                if status of originalProject is not open or area of originalProject is not missing value then error number 7121
+                                set writeStarted to true
+                                move targetTask to inboxList
+                            end if
+                            if (count of (to dos of inboxList whose id is targetID)) is not 1 then error number 7121
+                        end if
+                    end if
+                end tell
+                response's setObject:targetID forKey:"id"
             else if operation is "inspect_move" then
                 my movementObservation(request, response)
             else if operation is "inspect_task" or operation is "show_task" or operation is "verify_task" then

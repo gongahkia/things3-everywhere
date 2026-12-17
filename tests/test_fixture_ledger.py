@@ -81,6 +81,23 @@ class FixtureLedgerTests(unittest.TestCase):
         self.assertEqual([record["outcome"] for record in records], ["ambiguous", "confirmed"])
         self.assertEqual(self.preview(item(task))["A"]["action"], REMOVE)
 
+    def test_reviewed_personal_project_conversion_preserves_ownership_and_requires_pause(self):
+        self.ledger = FixtureLedger.create(self.root, SOURCE, "personal")
+        project = ref("project", "project")
+        template = ref("template", "project")
+        self.own("P", project)
+        self.own("T", template, role="template", personal_recurrence_review="One future annual copy, then exact Pause.")
+        with self.assertRaises(ValueError):
+            self.ledger.record_verified_occurrence_link("P", ref("foreign", "project"), template, {"link": "observed"})
+        self.ledger.record_verified_occurrence_link("P", project, template, {"link": "observed"})
+        self.assertEqual(self.ledger.owned("P"), (project, None))
+        copy = item(project, template=template, role="occurrence")
+        active = item(template, role="template", scope="repeating", generated=[project], generation="active")
+        plan = self.preview(copy, active)
+        self.assertEqual(plan["T"]["action"], STOP)
+        self.assertEqual(plan["P"]["state"], "blocked")
+        self.assertEqual(self.preview(copy, {**active, "generation": "paused"})["P"]["action"], REMOVE)
+
     def test_duplicate_and_conflicting_exact_identity_cannot_authorize_either_label(self):
         task = ref("task")
         self.own("A", task)

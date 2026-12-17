@@ -175,24 +175,27 @@ class ScheduledRequestTests(unittest.TestCase):
                 runner.assert_not_called()
                 receiver.assert_not_called()
 
-    def test_when_remains_creation_only(self):
+    def test_existing_task_scheduling_requires_an_explicit_date(self):
         with self.assertRaises(BridgeError) as caught:
             v.fields({'when': 'today'})
         self.assertEqual(caught.exception.code, 'UNSUPPORTED_FIELD')
-        service = ThingsService(Mock())
+        adapter = Mock()
+        service = ThingsService(adapter)
         result, failed = dispatch(service, 'things_update_task', {'id': 'synthetic-task', 'fields': {'when': 'today'}})
         self.assertTrue(failed)
-        self.assertEqual(result['error']['code'], 'UNSUPPORTED_FIELD')
+        self.assertEqual(result['error']['code'], 'INVALID_INPUT')
+        adapter.get_task.assert_not_called()
+        self.assertEqual(v.update_fields({'when': '2030-01-01'}), {'when': '2030-01-01'})
 
     def test_capabilities_describe_preview_without_granting_execution(self):
         for enabled in (False, True):
             ops = operation_capabilities(WritePolicy(enabled))['operations']
             descriptor = ops['create.scheduled']
-            self.assertEqual(len(ops), 63)
+            self.assertEqual(len(ops), 64)
             self.assertEqual(descriptor['implementation'], 'preview_only')
             self.assertIn('SCHEDULING_UNVERIFIED', descriptor['execution_blockers'])
             self.assertFalse(descriptor['constraints']['live_execution'])
-            self.assertEqual(ops['unsupported.schedule']['implementation'], 'unsupported')
+            self.assertEqual(ops['existing.schedule']['implementation'], 'supported')
 
     def test_registered_style_dispatch_accepts_scheduled_preview(self):
         service = ThingsService(FakeAdapter(enabled=False))

@@ -387,3 +387,27 @@ Classification B decision without claiming exact raw registered parity.
 | Existing task changes | Guarded human handoffs; automatic edits remain blocked by RECURRENCE_UNSAFE. |
 | UI context | Read-only previews/selection supported; navigation independently requires explicit user intent. No navigation in this tranche. |
 | Scheduling | Optional activation date is observed metadata; scheduled creation remains preview-only under SCHEDULING_UNVERIFIED. |
+
+## L1 lifecycle and L2 exact-ID membership evidence
+
+The L1 personal-library run created three owned fixtures and closed its ledger
+after moving each fixture to Things Trash through the native UI. The exact IDs
+were confirmed from Things links and are kept in the external fixture ledger,
+not this capability record. L1 read evidence and the L2 follow-up are classified
+separately:
+
+| Behavior | Evidence class | Result |
+| --- | --- | --- |
+| Create one project and two duplicate-title ordinary tasks; exact IDs differ and project placement agrees | Native-verified and registered MCP-verified | Accepted in L1. |
+| Read each task and both as a batch; read the project’s children and the two Logbook lifecycle states | Registered MCP-verified | Accepted in L1; completion and cancellation remained associated with the original exact IDs. |
+| Complete task A and cancel task B; inspect and move only those fixtures and their project to Trash | Native-verified | Accepted in L1 through exact-ID Things UI actions; Trash was left intact. |
+| Project-filtered Logbook query with `include_notes=false` | Registered MCP-verified | L2 returned zero candidates scanned for the exact fixture project in 2.6 seconds. This does not establish Trash membership. |
+| Exact-ID `include_membership` positive Trash projection | Synthetic-only | Projection tests cover `trash: present`; L2 returned `not_observed` for all three known trashed controls and the fabricated ID. |
+| Exact Trash membership for tasks or projects through the public AppleScript bridge | Unsupported / unverified | The task reader could not observe Trash membership. The membership tool does not inspect trashed project containers. |
+| Distinguish a trashed task from unsupported type using `things_get_task` alone | Unsupported | The existing active/Logbook lookup reports `ITEM_KIND_UNSUPPORTED` for trashed task IDs. This is a scope/error-mapping limitation, not proof of entity kind or deletion. |
+| Nonexistent fabricated task ID | Registered MCP-verified within active/Logbook lookup | `NOT_FOUND`; membership remained `not_observed` in each queried scope, so it is not an all-store absence claim. |
+
+`not_observed` is not absence, deletion, or a Trash classification. Inconclusive
+membership and unavailable observations must stay distinct from known absence.
+See [the L2 native-read review](l2-native-read-review.md) for exact probe
+outcomes, the dictionary boundary, and the bounded L3 plan.

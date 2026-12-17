@@ -64,24 +64,3 @@ def format_digest(page: dict, *, now: datetime, timezone: str = DEFAULT_TIMEZONE
     if omitted_deadlines:
         lines.append("Some deadline values omitted because their meaning could not be verified.")
     return "\n".join(lines)
-
-
-def split_message(text: str, max_units: int = 4096) -> list[str]:
-    """Bound UTF-16 units conservatively; never split a Unicode code point or drop text."""
-    if not isinstance(text, str) or not text or type(max_units) is not int or not 2 <= max_units <= 4096:
-        raise BridgeError("INVALID_INPUT", "Message must be nonempty Unicode within supported split limits.")
-    try:
-        text.encode("utf-8")
-    except UnicodeError:
-        raise BridgeError("INVALID_INPUT", "Message must be valid Unicode.") from None
-    chunks, current, units = [], [], 0
-    for char in text:
-        width = 2 if ord(char) > 0xFFFF else 1
-        if units + width > max_units:
-            chunks.append("".join(current))
-            current, units = [], 0
-        current.append(char)
-        units += width
-    if current:
-        chunks.append("".join(current))
-    return chunks

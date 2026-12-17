@@ -47,6 +47,10 @@ def recovery(code):
     return {
         'APP_NOT_FOUND': 'Install/open Things on macOS or check THINGS_APP_PATH; no database fallback.',
         'PERMISSION_DENIED': 'Review Automation permission for the launching app to control Things.',
+        'PERMISSION_EXPIRED': 'Request a fresh session grant or use per-operation confirmation in Interactive mode.',
+        'PERMISSION_SCOPE': 'Check things_server_info and request only the needed capability within the startup scope.',
+        'APPROVAL_UNAVAILABLE': 'Use a client with a trusted form UI or configure an explicit local session scope.',
+        'CALLBACK_UNAVAILABLE': 'Check things_server_info, repair the helper and reconnect, or explicitly choose HTTP callbacks.',
         'TIMEOUT': 'Inspect Things before any deliberate retry; an uncertain write remains uncertain.',
         'ITEM_KIND_UNSUPPORTED': 'Target is outside the supported guarded collections or classes; do not bypass the guard.',
         'TASK_LOOKUP_AMBIGUOUS': 'Stop and inspect the exact target; do not substitute a title or recreate a session.',

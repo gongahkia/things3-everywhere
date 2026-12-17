@@ -507,7 +507,7 @@ class MoveTests(unittest.TestCase):
         self.assertEqual(self.service.handoffs._sessions, {})
 
     def test_schema_preserves_tool_count_and_readonly_annotation(self):
-        self.assertEqual(len(TOOL_DEFINITIONS), 23)
+        self.assertEqual(len(TOOL_DEFINITIONS), 24)
         manual = next(t for t in TOOL_DEFINITIONS if t['name'] == 'things_prepare_manual_change')
         self.assertTrue(manual['annotations']['readOnlyHint'])
         self.assertNotIn('things_move_task', [t['name'] for t in TOOL_DEFINITIONS])

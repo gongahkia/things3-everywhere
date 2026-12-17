@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 from things3_everywhere.errors import BridgeError
 from things3_everywhere.safety import WritePolicy
 from things3_everywhere.url_creation import (
-    AddAttempt, CallbackAddress, CallbackResult, LoopbackCallbacks, parse_callback, prepare_add,
+    AddAttempt, CALLBACK_PAGE, CallbackAddress, CallbackResult, LoopbackCallbacks, parse_callback, prepare_add,
 )
 
 ADDRESS = CallbackAddress(51743, 'a' * 64)
@@ -265,6 +265,7 @@ class URLCreationTests(unittest.TestCase):
             handler.send_response = Mock()
             handler.send_header = Mock()
             handler.end_headers = Mock()
+            handler.wfile = io.BytesIO()
             handler.do_GET()
             handler.send_response.assert_called_once_with(404)
             self.assertIsNone(self.attempt.result)
@@ -272,8 +273,10 @@ class URLCreationTests(unittest.TestCase):
             handler.headers.replace_header('Host', ADDRESS.authority)
             handler.send_response.reset_mock()
             handler.do_GET()
-            handler.send_response.assert_called_once_with(204)
-            self.assertFalse(any(args[0].lower() == 'content-length' for args, _ in handler.send_header.call_args_list[-3:]))
+            handler.send_response.assert_called_once_with(200)
+            self.assertIn(unittest.mock.call('Content-Length', str(len(CALLBACK_PAGE))), handler.send_header.call_args_list)
+            self.assertEqual(handler.wfile.getvalue(), CALLBACK_PAGE)
+            self.assertNotIn(b'synthetic-created', CALLBACK_PAGE)
             self.assertEqual(self.attempt.result.task_id, 'synthetic-created')
 
     def test_nonloopback_peer_and_duplicate_host_headers_do_not_consume(self):

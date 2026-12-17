@@ -91,6 +91,45 @@ def fields(value, *, create=False) -> dict:
     return result
 
 
+def update_fields(value) -> dict:
+    if type(value) is not dict:
+        return fields(value)
+    special = {"deadline", "status", "when", "project_id", "destination"}
+    if set(value) - (WRITABLE_FIELDS | special):
+        raise BridgeError("UNSUPPORTED_FIELD", "Update accepts title, notes, tags, deadline, when, status, project_id and destination.")
+    normal = {key: val for key, val in value.items() if key not in special}
+    if not value:
+        return fields(value)
+    result = fields(normal) if normal else {}
+    if "deadline" in value:
+        result["deadline"] = None if value["deadline"] is None else iso_date(value["deadline"])
+    if "status" in value:
+        if value["status"] not in ("open", "completed", "canceled"):
+            invalid("status must be open, completed or canceled.")
+        result["status"] = value["status"]
+    if "when" in value:
+        result["when"] = iso_date(value["when"], "when")
+    if "project_id" in value:
+        result["project_id"] = task_id(value["project_id"])
+    if "destination" in value:
+        if type(value["destination"]) is not dict or value["destination"] != {"kind": "builtin", "id": "Inbox"}:
+            invalid("The update destination is exactly kind=builtin, id=Inbox. Use project_id for a project.")
+        result["destination"] = {"kind": "builtin", "id": "Inbox"}
+    return result
+
+
+def require_native_update(fields):
+    if len(fields) != 1:
+        raise BridgeError("SINGLE_FIELD_REQUIRED", "Supply one field per executed update. Preview may include several fields.")
+
+
+def require_task_transition(fields, status):
+    if status not in ("open", "completed", "canceled"):
+        invalid("Invalid native task status.")
+    if fields != {"status": status} and (status == "open") == (fields == {"status": "open"}):
+        raise BridgeError("TASK_STATE_INELIGIBLE", "Only open tasks can be edited, completed or canceled. Reopen completed or canceled tasks first.")
+
+
 def destination(value=None):
     if value is None:
         return {"kind": "builtin", "id": "Inbox"}

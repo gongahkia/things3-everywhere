@@ -87,7 +87,8 @@ def run(service, fields, execution='preview'):
             raise BridgeError('TAG_CREATION_BUSY', 'Another write operation is active; nothing was queued.')
         service.adapter.check_tag_backend()
         preflight = service.adapter.prepare_tag(**request)
-        blockers = [] if service.policy.enabled else ['READ_ONLY']
+        blocker = service.policy.preview_blocker('create_tags')
+        blockers = [blocker] if blocker else []
         if preflight['exact_name_matches']:
             blockers.append('TAG_NAME_EXISTS')
         if preflight['ambiguous_name_matches']:

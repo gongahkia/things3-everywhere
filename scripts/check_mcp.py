@@ -1,4 +1,4 @@
-"""Explicit, counts-only stdio verification. No writes or Telegram requests.
+"""Explicit, counts-only read-only stdio verification.
 
 --fake selects the test fixture; --live selects the installed production entry
 point. Live failures never fall back to synthetic data. Task content stays in
@@ -130,7 +130,7 @@ async def check_session(session, checks):
 
 async def run_check(fake):
     result = {"source": "synthetic" if fake else "live_read_only", "status": "FAIL",
-              "writes_enabled": False, "telegram_requests": 0,
+              "writes_enabled": False,
               "ui_comparison": "NOT_TESTED", "checks": {}}
     env = {"THINGS_ALLOW_WRITES": "false", "TEST_ENABLE_FAKE_WRITES": "false"}
     if fake:

@@ -512,8 +512,8 @@ class BatchCreationTests(unittest.TestCase):
 
     def test_capability_descriptors_match_contract(self):
         model = operation_capabilities(WritePolicy())
-        self.assertEqual(len(model['tools']), 23)
-        self.assertEqual(len(model['operations']), 63)
+        self.assertEqual(len(model['tools']), 24)
+        self.assertEqual(len(model['operations']), 64)
         self.assertEqual(model['operations']['create.batch_sequential']['execution_blockers'], ['READ_ONLY'])
         self.assertEqual(model['operations']['create.batch_preview']['execution_blockers'], [])
 
@@ -537,6 +537,6 @@ class BatchCreationProtocolTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         report = json.loads(result.stdout)
         self.assertEqual(report['schema_version'], 'tranche37d.0')
-        self.assertEqual(report['tools'], 23)
+        self.assertEqual(report['tools'], 24)
         self.assertEqual(report['real_creation_attempts'], 0)
         self.assertTrue(report['partial_failure_stopped'])

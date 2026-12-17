@@ -1,18 +1,18 @@
 """Handcrafted observation contracts with no Things or platform dependencies."""
 
 from copy import deepcopy
-from dataclasses import replace
 import json
 import unittest
 
 from things3_everywhere.errors import BridgeError
-from things3_everywhere.observation import LogicalEntityID, NativeRef, VerifiedAlias, parse_observation
+from things3_everywhere.observation import NativeRef, parse_observation
 from things3_everywhere.recurrence_evidence import assess_recurrence
 
 
-PHONE = {
+LOCAL_SAMPLE = {
     "version": 1,
-    "source_id": "fixture-iphone",
+    "library_id": "fixture-library",
+    "source_id": "fixture-local",
     "epoch": "fixture-epoch-1",
     "generation": 1,
     "scope": {"kind": "task", "filters": {"status": "open"}, "requested_limit": 500,
@@ -50,8 +50,8 @@ def structured(*entities):
 
 
 class ObservationTests(unittest.TestCase):
-    def test_documented_phone_payload_accepts_context_and_preserves_omissions(self):
-        batch = parse_observation(PHONE, library_id=LIBRARY)
+    def test_local_payload_preserves_omissions(self):
+        batch = parse_observation(LOCAL_SAMPLE)
         self.assertEqual(batch.source.library_id, LIBRARY)
         self.assertEqual(batch.scope.coverage, "incomplete")
         self.assertIsNone(batch.observed_at)
@@ -79,21 +79,6 @@ class ObservationTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             entity.fields["deadline"] = entity.field("tags")
 
-    def test_source_epochs_and_kinds_are_distinct_until_explicit_mapping(self):
-        phone = parse_observation(PHONE, library_id=LIBRARY)
-        mac = parse_observation(structured(row("task", KEY.native_id), row("tag", KEY.native_id)))
-        self.assertNotEqual(phone.identity(KEY), mac.identity(KEY))
-        self.assertNotEqual(mac.identity(KEY), mac.identity(NativeRef("tag", KEY.native_id)))
-        self.assertNotEqual(mac.identity(KEY), replace(mac, source=replace(mac.source, epoch="after-reset")).identity(KEY))
-        logical = LogicalEntityID(LIBRARY, "task", "replica-1")
-        self.assertNotEqual(mac.identity(KEY), logical)
-        self.assertEqual(VerifiedAlias(mac.identity(KEY), logical, "control-1").logical,
-                         VerifiedAlias(phone.identity(KEY), logical, "control-1").logical)
-        for wrong in (LogicalEntityID("other-library", "task", "replica-1"),
-                      LogicalEntityID(LIBRARY, "tag", "replica-1")):
-            with self.assertRaises(BridgeError):
-                VerifiedAlias(mac.identity(KEY), wrong, "control-1")
-
     def test_duplicate_typed_entity_is_invalid_even_if_contents_match(self):
         for title in ("first", "different"):
             with self.subTest(title=title), self.assertRaisesRegex(BridgeError, "Duplicate"):
@@ -113,9 +98,9 @@ class ObservationTests(unittest.TestCase):
         self.assertNotEqual(first.entities[0].field("title"), second.entities[0].field("title"))
         self.assertNotIn("received_at", first.to_payload())
 
-    def test_capped_shortcut_and_failed_empty_batches_are_incomplete(self):
-        raw = deepcopy(PHONE)
-        raw.update(library_id=LIBRARY, producer_kind="shortcuts")
+    def test_capped_and_failed_empty_batches_are_incomplete(self):
+        raw = deepcopy(LOCAL_SAMPLE)
+        raw.update(producer_kind="applescript")
         raw["scope"]["returned_count"] = 500
         raw["entities"] *= 500
         raw["entities"] = [{**entity, "native_id": f"task-{i}"} for i, entity in enumerate(raw["entities"])]
@@ -127,9 +112,6 @@ class ObservationTests(unittest.TestCase):
         raw["scope"].update(returned_count=0, coverage="failed", reason="read_failed")
         raw["entities"] = []
         self.assertEqual(parse_observation(raw).scope.coverage, "failed")
-        raw["scope"]["requested_limit"] = 501
-        with self.assertRaisesRegex(BridgeError, "500"):
-            parse_observation(raw)
         complete = structured()
         complete["scope"].update(kind="task", filters={"status": "open"}, coverage="complete")
         del complete["scope"]["reason"]
@@ -138,22 +120,22 @@ class ObservationTests(unittest.TestCase):
     def test_malformed_envelopes_rejected(self):
         variants = (
             {"version": 2}, {"version": True}, {"version": "1"}, {"generation": False},
-            {"generation": 0}, {"source_id": ""}, {"epoch": []}, {"library_id": "wrong"},
+            {"generation": 0}, {"source_id": ""}, {"epoch": []}, {"library_id": ""},
             {"observed_at": "2031-02-03"}, {"observed_at": "2031-02-03T12:30:00-00:00"},
             {"observed_at": "2031-02-03T12:30:00+00:99"},
             {"received_at": "2031-02-03T12:30:00Z"}, {"producer_kind": "other"},
-            {"scope": {**PHONE["scope"], "kind": []}}, {"scope": {**PHONE["scope"], "kind": "project"}},
-            {"scope": {**PHONE["scope"], "filters": {"status": "canceled"}}},
-            {"scope": {**PHONE["scope"], "returned_count": 0}},
-            {"scope": {**PHONE["scope"], "coverage": "failed"}},
+            {"scope": {**LOCAL_SAMPLE["scope"], "kind": []}}, {"scope": {**LOCAL_SAMPLE["scope"], "kind": "project"}},
+            {"scope": {**LOCAL_SAMPLE["scope"], "filters": {"status": "canceled"}}},
+            {"scope": {**LOCAL_SAMPLE["scope"], "returned_count": 0}},
+            {"scope": {**LOCAL_SAMPLE["scope"], "coverage": "failed"}},
             {"entities": "not an array"}, {"entities": [row("unknown", "a")]},
         )
         for update in variants:
             with self.subTest(update=update), self.assertRaises(BridgeError) as caught:
-                parse_observation({**PHONE, **update}, library_id=LIBRARY)
+                parse_observation({**LOCAL_SAMPLE, **update})
             self.assertEqual(caught.exception.code, "INVALID_INPUT")
         with self.assertRaises(BridgeError):
-            parse_observation(PHONE)
+            parse_observation({key: val for key, val in LOCAL_SAMPLE.items() if key != "library_id"})
 
     def test_malformed_fields_and_relationships_rejected(self):
         variants = (
@@ -246,5 +228,5 @@ class RecurrenceEvidenceTests(unittest.TestCase):
         self.assertEqual(self.assess(child).parent_issue, "parent_unobserved")
         child["fields"]["parent"] = observed(None)
         self.assertEqual(self.assess(child, schema="unknown-format").own_role, "unknown")
-        phone = parse_observation(PHONE, library_id=LIBRARY)
-        self.assertEqual(assess_recurrence(phone, KEY, supported_schema=SCHEMA).own_role, "unknown")
+        local = parse_observation(LOCAL_SAMPLE)
+        self.assertEqual(assess_recurrence(local, KEY, supported_schema=SCHEMA).own_role, "unknown")

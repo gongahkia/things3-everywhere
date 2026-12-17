@@ -10,6 +10,12 @@ def resolved_constraints(operations, name):
 
 def before_ux(definitions):
     definitions = deepcopy(definitions)
+    controls = [d for d in definitions if d['name'] == 'things_permissions']
+    if controls:
+        assert len(controls) == 1
+        assert set(controls[0]['inputSchema']['properties']) == {'action', 'capabilities', 'minutes'}
+        assert controls[0]['annotations']['readOnlyHint'] is False
+        definitions.remove(controls[0])
     approved = [d for d in definitions if d['name'] == 'things_create_task_approved']
     if approved:
         assert len(approved) == 1
@@ -17,6 +23,27 @@ def before_ux(definitions):
         assert approved[0]['annotations']['readOnlyHint'] is False
         definitions.remove(approved[0])
     for tool in definitions:
+        execution = tool['inputSchema']['properties'].get('execution', {})
+        if execution.get('description') == 'Preview never mutates. Execute requires server authorization for the operation.':
+            execution['description'] = 'Preview never mutates. Execute also requires THINGS_ALLOW_WRITES=true.'
+        if tool['name'] == 'things_update_task':
+            fields = tool['inputSchema']['properties']['fields']['properties']
+            if 'project_id' in fields:
+                assert fields.pop('status')['enum'] == ['open', 'completed', 'canceled']
+                assert fields.pop('when')['type'] == 'string'
+                assert fields.pop('project_id')['type'] == 'string'
+                if 'destination' in fields:
+                    assert fields.pop('destination')['properties'] == {'kind': {'const': 'builtin'}, 'id': {'const': 'Inbox'}}
+                deadline, clear = fields['deadline']['anyOf']
+                assert clear['type'] == 'null'
+                fields['deadline'] = {**deadline, 'description': 'Local calendar deadline, not start date. Clearing is unsupported.'}
+                tool['description'] = 'Preview replacement of supplied fields of one stable ID. Omitted fields stay unchanged. Live execution is currently blocked: AppleScript recurrence safety is unknown.'
+        if tool['name'] == 'things_complete_task' and 'reviewed Things build' in tool['description']:
+            tool['description'] = 'Preview completion of one stable ID. Live execution is currently blocked: AppleScript recurrence safety is unknown.'
+        if tool['name'] == 'things_query_tasks':
+            tool['description'] = tool['description'].replace(
+                'Native Logbook date-window and exact project_id selection precede the 500-candidate cap; other filters follow it.',
+                'Native date selection precedes the 500-candidate cap; other filters follow it.')
         if tool['name'] == 'things_get_tasks' and 'include_membership' in tool['inputSchema']['properties']:
             assert tool['inputSchema']['properties'].pop('include_membership') == {
                 'type': 'boolean', 'default': False,
@@ -53,6 +80,41 @@ def before_tag_creation(definitions):
 
 def before_tag_capabilities(capabilities):
     capabilities = deepcopy(capabilities)
+    operations = capabilities['operations']
+    if 'things_permissions' in capabilities['tools']:
+        assert capabilities['tools'].pop('things_permissions') == ['permissions.session']
+        assert operations.pop('permissions.session')['constraints']['scope'] == 'one_connection_and_process'
+    if 'existing.reopen' in operations:
+        for name in ('clear_deadline', 'schedule', 'move', 'cancel', 'reopen'):
+            descriptor = operations.pop('existing.' + name)
+            assert descriptor['authorization'] == 'process_local_write_opt_in'
+            capabilities['tools']['things_update_task'].remove('existing.' + name)
+            operations['unsupported.' + name] = {
+                'implementation': 'unsupported', 'authorization': 'blocked_regardless_of_write_policy',
+                'acceptance': 'not_implemented', 'evidence_scope': 'not_implemented_in_production_mcp',
+                'preview_supported': False, 'execution_blockers': ['UNSUPPORTED_OPERATION'],
+                'constraints': {'scope': 'automatic_only'} if name in ('clear_deadline', 'cancel', 'move') else {},
+            }
+        capabilities['tools']['things_update_task'] = ['existing.' + name for name in (
+            'rename', 'replace_notes', 'change_deadline', 'replace_tags')]
+        for name in ('rename', 'replace_notes', 'change_deadline', 'replace_tags', 'complete'):
+            descriptor = operations['existing.' + name]
+            constraints = resolved_constraints(operations, 'existing.' + name)
+            descriptor.update(implementation='blocked', authorization='blocked_regardless_of_write_policy',
+                              acceptance='synthetically_tested_only',
+                              evidence_scope='preview_and_recurrence_rejection_only_no_live_automatic_edit',
+                              execution_blockers=[c for c in descriptor['execution_blockers'] if c == 'READ_ONLY'] + ['RECURRENCE_UNSAFE'],
+                              constraints={k: constraints[k] for k in ('field', 'preview_notes_fetch', 'manual_fallback')})
+            descriptor['constraints']['semantics'] = 'replace_supplied_fields_preserve_omitted_no_append'
+    canceled = operations['query.canceled_window']
+    canceled.update(acceptance='synthetically_tested_only', evidence_scope='no_live_canceled_positive_control')
+    parents = operations['query.historical_parents']
+    parents.update(acceptance='synthetically_tested_only', evidence_scope='no_positive_live_historical_parent_control')
+    parents['constraints'].pop('native_project_selection')
+    parents['constraints'].pop('direct_area_positive_live')
+    lifecycle = operations['query.lifecycle_projection']
+    lifecycle['evidence_scope'] = 'existing_completed_date_projection_only'
+    lifecycle['constraints']['canceled_positive_live'] = False
     if 'things_create_task_approved' in capabilities['tools']:
         assert capabilities['tools'].pop('things_create_task_approved') == [
             'approved_create.inbox', 'approved_create.project', 'approved_create.area_title']

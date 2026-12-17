@@ -5,7 +5,6 @@ import os
 
 from .digest import DEFAULT_TIMEZONE, format_digest, local_day
 from .runtime import live_service
-from .telegram import send_once
 from .validation import MAX_RESULTS
 
 
@@ -22,11 +21,10 @@ def synthetic_page():
     ], "has_more": False}
 
 
-def briefing(*, action="preview", fake=False, execute=False, zone=None, env=None,
-             service_factory=read_only_service, sender=send_once, now=None):
+def briefing(*, fake=False, zone=None, env=None, service_factory=read_only_service, now=None):
     from .errors import BridgeError
-    if type(fake) is not bool or type(execute) is not bool or action not in ("preview", "send-once") or (action == "preview" and execute):
-        raise BridgeError("INVALID_INPUT", "Preview cannot execute a send.")
+    if type(fake) is not bool:
+        raise BridgeError("INVALID_INPUT", "fake must be a boolean.")
     env = os.environ if env is None else env
     selected_zone = zone if zone is not None else env.get("BRIEFING_TIMEZONE", DEFAULT_TIMEZONE)
     instant = now if now is not None else datetime.now(timezone.utc)
@@ -34,6 +32,4 @@ def briefing(*, action="preview", fake=False, execute=False, zone=None, env=None
     page = synthetic_page() if fake else service_factory().today(limit=MAX_RESULTS, include_notes=False)
     text = format_digest(page, now=instant, timezone=selected_zone)
     source = "synthetic" if fake else "live_things"
-    if action == "preview":
-        return {"source": source, "outcome": "local_preview", "requests": 0, "text": text}
-    return {"source": source, **sender(text, execute=execute, env=env)}
+    return {"source": source, "outcome": "local_preview", "requests": 0, "text": text}

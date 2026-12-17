@@ -6,6 +6,8 @@ from .errors import BridgeError
 from .handoff import Handoffs, VALUE_OMITTED
 from .workspace import WorkspaceReads
 from .diagnostics import RuntimeInfo
+from .callback_config import CallbackConfig
+from .permissions import SessionPolicy, existing_capability
 from .model import Adapter, Task
 from .safety import WritePolicy, require_nonrepeating
 from . import validation as v
@@ -36,8 +38,22 @@ class ThingsService:
 
     def server_info(self):
         result = self.runtime_info.read()
-        result['approved_creation'] = {'enabled': self.approved_creation}
+        managed = isinstance(self.policy, SessionPolicy)
+        result['approved_creation'] = {'enabled': self.approved_creation or (
+            managed and self.policy.form is True and self.policy.startup_profile != 'read-only')}
+        if managed:
+            result['permissions'] = self.policy.status()
+        callback_config = getattr(self.adapter, 'callback_config', None)
+        if isinstance(callback_config, CallbackConfig):
+            result['callback'] = callback_config.status()
+        from .transport import AppleScriptTransport
+        transport = getattr(self.adapter, 'transport', None)
+        if isinstance(transport, AppleScriptTransport):
+            result['things']['automation'] = transport.automation
         return result
+
+    def permissions(self, **request):
+        raise BridgeError('APPROVAL_UNAVAILABLE', 'Permission changes require a running local MCP connection.')
 
     def list_collections(self, kind, page_size=25, cursor=None, include_open_counts=False):
         return self.workspace.collections(kind, page_size, cursor, include_open_counts)
@@ -116,9 +132,8 @@ class ThingsService:
         return task
 
     def _preview(self, operation, fields, task=None):
-        blockers = []
-        if not self.policy.enabled:
-            blockers.append("READ_ONLY")
+        blocker = self.policy.preview_blocker('create_tasks' if operation == 'create' else existing_capability(fields))
+        blockers = [blocker] if blocker else []
         if task is not None and task.recurrence != "none":
             blockers.append("RECURRENCE_UNSAFE")
         return {"outcome": "preview", "operation": operation,
@@ -136,6 +151,9 @@ class ThingsService:
             self.policy.require(execution)
             v.require_creation_support(fields, destination)
         with self._writes:
+            if execution == "execute" and backend == "things_url":
+                # the URL transport checks the exact destination before and after reserving its receiver.
+                return self._create_and_verify(fields, destination, backend)
             content_fields = {k: val for k, val in fields.items() if k != 'when'}
             resolved = self.adapter.prepare_creation(destination, content_fields)
             if 'when' in fields:
@@ -183,10 +201,14 @@ class ThingsService:
         return run(self, tasks, execution)
 
     def update_task(self, id, fields, execution="preview"):
-        id, fields = v.task_id(id), v.fields(fields)
+        id, fields = v.task_id(id), v.update_fields(fields)
         v.execution(execution)
         if execution == "execute":
             self.policy.require(execution)
+        if getattr(self.adapter, "native_existing_writes", False) is True and (
+            self.policy.enabled or execution == 'execute' or isinstance(self.policy, SessionPolicy)
+        ):
+            return self._native_existing_change("update", id, fields, execution)
         with self._writes:
             task = self._get(id, include_notes=execution != "preview")
             if execution == "preview":
@@ -201,6 +223,10 @@ class ThingsService:
         v.execution(execution)
         if execution == "execute":
             self.policy.require(execution)
+        if getattr(self.adapter, "native_existing_writes", False) is True and (
+            self.policy.enabled or execution == 'execute' or isinstance(self.policy, SessionPolicy)
+        ):
+            return self._native_existing_change("complete", id, {"status": "completed"}, execution)
         with self._writes:
             task = self._get(id, include_notes=execution != "preview")
             if execution == "preview":
@@ -210,7 +236,47 @@ class ThingsService:
             return self._write_and_verify(
                 lambda: self.adapter.complete_task(id, execution=execution), expected, id)
 
-    def _write_and_verify(self, write, expected, target_id=None, destination=None):
+    def _native_existing_change(self, operation, id, fields, execution):
+        with self._writes:
+            if execution == "execute":
+                v.require_native_update(fields)
+            task, parent = self.adapter.get_task_with_parent(
+                id, include_notes=execution == "execute", include_activation_date=execution == "execute",
+            )
+            payload = {"id": id, "fields": fields, "status": task.status, "parent_context": parent}
+            if execution == "preview":
+                result = self._preview(operation, fields, task)
+                blocker = self.policy.preview_blocker(existing_capability(fields))
+                result["execution_blockers"] = [blocker] if blocker else []
+                try:
+                    v.require_native_update(fields)
+                    v.require_task_transition(fields, task.status)
+                    self.adapter.transport._validate_existing_target(payload)
+                except BridgeError as error:
+                    result["execution_blockers"].append(error.code)
+                return result
+            expected = task.public(include_activation_date=True)
+            when = fields.get("when")
+            project_id = fields.get("project_id")
+            moving = project_id is not None or "destination" in fields
+            expected_parent = {"project_id": project_id, "area_id": None} if moving else parent
+            if when is not None:
+                del expected["activation_date"]
+                del expected["activation_date_state"]
+            elif project_id is not None and parent == expected_parent:
+                v.require_task_transition(fields, task.status)
+                self.adapter.transport._validate_existing_target(payload)
+                return {"outcome": "verified", "id": id, "task": task.public(), "retry_safe": False}
+            elif not moving and all(set(expected[key]) == set(value) if key == "tags" else expected[key] == value
+                                    for key, value in fields.items()):
+                return {"outcome": "verified", "id": id, "task": task.public(), "retry_safe": False}
+            expected.update({key: value for key, value in fields.items() if key not in {"when", "project_id", "destination"}})
+            return self._write_and_verify(
+                lambda: self.adapter.dispatch_existing_task(id, fields, task.status, parent, execution),
+                expected, id, existing_projection=(expected_parent, when),
+            )
+
+    def _write_and_verify(self, write, expected, target_id=None, destination=None, *, existing_projection=None):
         # Exactly one dispatch. A timeout or malformed receipt must never cause retry.
         try:
             affected_id = write()
@@ -219,9 +285,10 @@ class ThingsService:
         except Exception:
             raise BridgeError("WRITE_UNCERTAIN", "The write outcome is unknown. Inspect Things "
                               "before any manual retry.", outcome="unknown") from None
-        return self._verify_written_task(affected_id, expected, target_id, destination)
+        return self._verify_written_task(affected_id, expected, target_id, destination,
+                                         existing_projection=existing_projection)
 
-    def _verify_written_task(self, affected_id, expected, target_id=None, destination=None):
+    def _verify_written_task(self, affected_id, expected, target_id=None, destination=None, *, existing_projection=None):
         """Read-only verification of an acknowledged ID; never dispatch a mutation."""
         recovery_id = None
         stage = "receipt_validation"
@@ -236,6 +303,9 @@ class ThingsService:
             stage = "task_readback"
             if destination is not None:
                 actual, placement = self.adapter.inspect_created_task(affected_id, destination)
+            elif existing_projection is not None:
+                actual, actual_parent = self.adapter.get_task_with_parent(affected_id, include_activation_date=True)
+                expected_parent, when = existing_projection
             else:
                 actual = self._get(affected_id)
             if actual.id != affected_id:
@@ -243,6 +313,10 @@ class ThingsService:
                 raise ValueError()
             stage = "content_comparison"
             content_verified = False
+            if existing_projection is not None and (
+                    actual_parent != expected_parent or
+                    when is not None and (actual.activation_date_state != "available" or actual.activation_date[:10] != when)):
+                raise ValueError()
             for key, value in expected.items():
                 observed = getattr(actual, key)
                 if key == "tags":

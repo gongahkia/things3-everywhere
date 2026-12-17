@@ -195,6 +195,10 @@ boundaries. Existing status applicability and historical parent rules remain.
 {"scope":{"kind":"builtin","id":"Logbook"},"filters":{"status":"completed"},"sort":"completed_desc","page_size":25}
 ```
 
+A Logbook with more than 500 completed items returns `SNAPSHOT_LIMIT` for the
+unwindowed form above. Add `completed_from`/`completed_before` (or an exact
+`project_id`) to bound the native scan before the cap.
+
 Processing validates scope/filters/sort, performs the existing bounded native
 scan (including native lifecycle-window selection before the candidate cap),
 applies summary filters, searches all eligible notes if requested, sorts the

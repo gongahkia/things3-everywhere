@@ -102,12 +102,14 @@ def dictionary_summary(app: Path, *, run=subprocess.run) -> dict:
 
 class AppleScriptTransport:
     def __init__(self, policy=WritePolicy(), *, app_path=None, run=subprocess.run,
-                 preflight=None, timeout=20):
+                 preflight=None, timeout=20, existing_scope=None):
         self.policy = policy
         self.app_path = app_path
         self.run = run
         self.preflight = preflight or self._preflight
         self.timeout = timeout
+        self.existing_scope = existing_scope
+        self.automation = 'not_checked'
         self._dictionary_lock = Lock()
         self._dictionary_cache = None
 
@@ -139,14 +141,68 @@ class AppleScriptTransport:
         except (OSError, plistlib.InvalidFileException):
             return None
 
+    def _validate_existing_target(self, payload):
+        from .native_observer import NativeObserver
+
+        expected_status = {"open": 0, "canceled": 2, "completed": 3}[payload["status"]]
+        observer = NativeObserver.local(self.app_path)
+        with observer.snapshot() as db:
+            target = payload["id"]
+            assessment = db.recurrence(target)
+            if assessment.own_role != "non_repeating" or assessment.project_role not in {"non_repeating", "no_project"}:
+                raise BridgeError("RECURRENCE_UNSAFE", "Could not establish an ordinary task and ordinary project ancestry on this build.")
+            row = db.task(target)
+            project_id = assessment.project.native_id if assessment.project is not None else None
+            if (row["status"] != expected_status
+                    or {"project_id": project_id, "area_id": row["area"]} != payload["parent_context"]):
+                raise BridgeError("TASK_STATE_CHANGED", "Native status or placement differs from the current Things read. Read the exact target again.")
+            if "when" in payload["fields"] and row["reminderTime"] is not None:
+                raise BridgeError("REMINDER_PRESERVATION_UNVERIFIED", "Use Things to reschedule this task with its reminder.")
+            fields = payload["fields"]
+            if "project_id" in fields or "destination" in fields:
+                if row["heading"] is not None or row["area"] is not None or row["reminderTime"] is not None:
+                    raise BridgeError("DESTINATION_INELIGIBLE", "Use Things to move tasks filed under headings, directly in an area, or with a reminder.")
+                source = db.task(project_id) if project_id is not None else None
+                if (source is None and row["start"] != 0) or (
+                        source is not None and (source["status"] != 0 or source["area"] is not None)):
+                    raise BridgeError("DESTINATION_INELIGIBLE", "Movement requires Inbox or an open source project without an area.")
+                if "project_id" in fields:
+                    destination = fields["project_id"]
+                    dest = db.task(destination)
+                    role = db.recurrence(destination, "project")
+                    if (role.own_role, role.project_role) != ("non_repeating", "no_project") or dest["status"] != 0 or dest["area"] is not None:
+                        raise BridgeError("DESTINATION_INELIGIBLE", "Movement requires an exact open ordinary destination project without an area.")
+                elif row["startDate"] is not None:
+                    raise BridgeError("DESTINATION_INELIGIBLE", "Use Things to move a scheduled task to Inbox.")
+            return observer, row
+
+    @staticmethod
+    def _verify_existing_structure(payload, observer, before):
+        target = payload["id"]
+        try:
+            with observer.snapshot() as db:
+                after = db.task(target)
+            if after is None or after["trashed"] != 0 or after["heading"] != before["heading"]:
+                raise ValueError()
+            if "destination" in payload["fields"] and after["start"] != 0:
+                raise ValueError()
+            if set(payload["fields"]) & {"title", "notes", "tags", "deadline"} and any(
+                    after[key] != before[key] for key in ("reminderTime", "checklistItemsCount", "openChecklistItemsCount")):
+                raise ValueError()
+        except (BridgeError, ValueError):
+            raise BridgeError("WRITE_UNVERIFIED", "Things acknowledged the edit, but the task structure could not be verified. Inspect the exact task before retrying.",
+                              outcome="accepted_unverified", affected_id=target,
+                              verification_stage="native_structure", verification_code="POSTCONDITION_MISMATCH") from None
+
     def call(self, operation, payload):
-        if operation not in {"today", "inbox", "search", "get", "get_tasks", "selected_tasks", "prepare_show", "show_item", "create", "inspect_task", "show_task", "verify_task", "workspace_collections", "workspace_tasks", "workspace_notes", "prepare_creation", "inspect_creation", "get_collection", "get_task_parent", "prepare_project", "inspect_project", "inspect_move", "prepare_area", "create_area", "inspect_area", "prepare_tag", "create_tag", "inspect_tag", "inspect_tag_usage"}:
+        if operation not in {"today", "inbox", "search", "get", "get_tasks", "selected_tasks", "prepare_show", "show_item", "create", "inspect_task", "show_task", "verify_task", "workspace_collections", "workspace_tasks", "workspace_notes", "prepare_creation", "inspect_creation", "get_collection", "get_task_parent", "prepare_project", "inspect_project", "inspect_move", "prepare_area", "create_area", "inspect_area", "prepare_tag", "create_tag", "inspect_tag", "inspect_tag_usage", "mutate_existing"}:
             raise BridgeError("UNSUPPORTED_OPERATION", "This transport operation is not available.")
         activation_requested = v.boolean(payload.get('include_activation_date', False), 'include_activation_date')
         if 'include_activation_date' in payload and operation not in {'get', 'get_task_parent', 'get_tasks', 'workspace_tasks'}:
             v.invalid('This internal operation does not support activation-date projection.')
         workspace = operation.startswith("workspace_")
-        writing = operation in {"create", "create_area", "create_tag"}
+        existing = operation == "mutate_existing"
+        writing = existing or operation in {"create", "create_area", "create_tag"}
         area_operation = operation in {'prepare_area', 'create_area', 'inspect_area'}
         tag_operation = operation in {'prepare_tag', 'create_tag', 'inspect_tag', 'inspect_tag_usage'} or (workspace and payload.get('kind') == 'tag')
         navigating = operation == 'show_item'
@@ -154,7 +210,19 @@ class AppleScriptTransport:
         if "include_notes" in payload and not projected and operation not in {"get_collection", "get_tasks", "selected_tasks"}:
             v.invalid("This internal operation does not support a notes projection.")
         include_notes = v.boolean(payload.get("include_notes", True), "include_notes") if projected else None
-        if area_operation:
+        if existing:
+            from .details import parent_record
+            if type(payload) is not dict or set(payload) != {"id", "fields", "status", "parent_context", "execution"}:
+                v.invalid("Unknown native task mutation arguments.")
+            self.policy.require(payload["execution"])
+            fields = v.update_fields(payload["fields"])
+            v.require_native_update(fields)
+            status = payload["status"]
+            v.require_task_transition(fields, status)
+            parent = parent_record(payload["parent_context"])
+            payload = {"id": v.task_id(payload["id"]), "fields": fields, "status": status,
+                       "parent_context": parent, "execution": "execute"}
+        elif area_operation:
             from .area_creation import request_value
             if operation == 'inspect_area':
                 if type(payload) is not dict or set(payload) != {'id'}:
@@ -292,7 +360,7 @@ class AppleScriptTransport:
             if len(request) > REQUEST_BYTES:
                 v.invalid('Batch request exceeds the input byte budget.')
         env = dict(os.environ)
-        permission = self.policy.enabled
+        permission = False
         env['THINGS_ALLOW_WRITES'] = 'false'
         try:
             script = SCRIPT.with_name("workspace.applescript") if workspace else SCRIPT
@@ -302,8 +370,16 @@ class AppleScriptTransport:
                 script = SCRIPT.with_name('tag_creation.applescript')
             if not script.is_file():
                 raise BridgeError('SCRIPT_UNAVAILABLE', 'A bundled native script is missing. Reinstall the complete package before retrying.')
-            if operation == 'create':
+            if existing:
+                observer, before = self._validate_existing_target(payload)
+                if self.existing_scope is not None:
+                    self.existing_scope(payload)
+                from .permissions import existing_capability
+                permission = self.policy.dispatch(existing_capability(payload['fields']))
+            elif operation == 'create':
                 permission = self.policy.creation_dispatch(payload['fields'], payload['destination'])
+            elif writing:
+                permission = self.policy.dispatch({'create_area': 'create_areas', 'create_tag': 'create_tags'}[operation])
             env['THINGS_ALLOW_WRITES'] = 'true' if writing and permission else 'false'
             result = self.run(["/usr/bin/osascript", str(script)], input=request,
                               capture_output=True, timeout=self.timeout, check=False, env=env)
@@ -316,6 +392,8 @@ class AppleScriptTransport:
         if result.returncode:
             # Compilation and process errors may contain private content; never echo stderr.
             code = "PERMISSION_DENIED" if b"(-1743)" in result.stderr else "SCRIPT_FAILED"
+            if code == 'PERMISSION_DENIED':
+                self.automation = 'denied'
             raise BridgeError(code, "AppleScript failed. Check Things installation and Automation permission "
                               "for the launching app; inspect Things before retrying a write.",
                               outcome="unknown" if writing or navigating else "not_attempted")
@@ -341,7 +419,11 @@ class AppleScriptTransport:
         except (ValueError, UnicodeDecodeError):
             raise BridgeError("INVALID_RESPONSE", "AppleScript returned an invalid or oversized response.",
                               outcome="unknown" if writing or navigating else "not_attempted") from None
-        if not response["ok"]:
+        if response["ok"]:
+            self.automation = 'observed'
+        else:
+            if response.get('error_number') == -1743:
+                self.automation = 'denied'
             errors = {
                 -1743: ("PERMISSION_DENIED", "Allow the launching app to control Things in System Settings → "
                         "Privacy & Security → Automation. Full Disk Access is not needed."),
@@ -362,6 +444,7 @@ class AppleScriptTransport:
                 7117: ("NOTES_SEARCH_LIMIT", "Task notes exceed the search text budget. Narrow the project, status, title or deadline filters."),
                 7119: ("UNSUPPORTED_INTERFACE", "The local calendar boundary could not be represented."),
                 7120: ('INVALID_RESPONSE', 'Things returned an invalid activation-date observation.'),
+                7121: ('TASK_STATE_CHANGED', 'Task identity, status or placement changed before dispatch. Read the exact target again.'),
                 7101: ("READ_ONLY", "The script's write gate rejected execution."),
                 7202: ("UNSUPPORTED_CREATION_COMBINATION", "AppleScript creation is restricted to Inbox."),
                 7102: ("UNKNOWN_TAG", "Every supplied tag must already exist with a unique matching name."),
@@ -430,5 +513,7 @@ class AppleScriptTransport:
             uncertain = writing and (response.get("write_started") is not False or response.get("error_number") == -1712)
             uncertain = uncertain or (navigating and (response.get('ui_started') is not False or response.get('error_number') == -1712))
             raise BridgeError(code, message, outcome="unknown" if uncertain else "not_attempted")
+        if existing and response == {"ok": True, "id": payload["id"]}:
+            self._verify_existing_structure(payload, observer, before)
         return response
 

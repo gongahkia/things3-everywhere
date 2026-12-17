@@ -73,7 +73,8 @@ def run(service, fields, execution='preview'):
         if not locked:
             raise BridgeError('AREA_CREATION_BUSY', 'Another write operation is active; nothing was queued.')
         preflight = service.adapter.prepare_area(**request)
-        blockers = [] if service.policy.enabled else ['READ_ONLY']
+        blocker = service.policy.preview_blocker('create_areas')
+        blockers = [blocker] if blocker else []
         if preflight['exact_name_matches']:
             blockers.append('AREA_NAME_EXISTS')
         expected = {'name': request['fields']['title'], 'tags': [], 'direct_task_count': 0, 'project_count': 0}

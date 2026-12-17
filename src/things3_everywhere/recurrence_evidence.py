@@ -58,8 +58,9 @@ def _task_context(entity, rows, own_role):
         heading_record = rows.get(heading)
         if heading_record is None:
             return RecurrenceAssessment(own_role, "unknown", heading=heading, parent_issue="heading_missing")
-        target = heading_record.field("parent").value
-        if target is None:
+        heading_parent = heading_record.field("parent")
+        target = heading_parent.value
+        if heading_parent.state != "observed" or target is None or target.kind != "project":
             return RecurrenceAssessment(own_role, "unknown", heading=heading, parent_issue="heading_project_unresolved")
     project = target if target and target.kind == "project" else None
     reported = entity.field("project")

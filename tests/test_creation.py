@@ -21,6 +21,7 @@ from things3_everywhere.safety import WritePolicy
 from things3_everywhere.service import ThingsService
 from things3_everywhere.tools import dispatch
 from things3_everywhere.transport import AppleScriptTransport, SCRIPT
+from things3_everywhere.url_creation import ProjectURLTransport
 from test_adapter import response
 
 
@@ -32,18 +33,31 @@ AREA = {"kind": "area", "id": "area-a"}
 from creation_fixture import CreationTransport
 
 
-class FakeProjectURL:
-    def __init__(self, transport):
+class FakeProjectURL(ProjectURLTransport):
+    """The real pre-dispatch destination checks; a synthetic dispatch replaces the URL and callback.
+
+    The service delegates URL-backend destination validation to this transport, so the
+    fake must keep the real contract: validate before and after reserving the receiver.
+    """
+    def __init__(self, transport, validate_destination):
+        super().__init__(WritePolicy(True), validate_destination=validate_destination)
         self.transport = transport
 
     def create_task(self, fields, destination, *, execution="preview"):
+        self._validate(destination, fields)  # before reserving the receiver
+        self._validate(destination, fields)  # after reserving, immediately before dispatch
         return self.transport.call('create', {'fields': fields, 'destination': destination, 'execution': execution})['id']
+
+
+# URL-backend execution: one service-delegated validation before and one after receiver reservation.
+URL_VALIDATIONS = ['prepare_creation', 'prepare_creation']
 
 
 class CreationTests(unittest.TestCase):
     def setUp(self):
         self.transport = CreationTransport()
-        self.adapter = ThingsAppleScriptAdapter(WritePolicy(True), transport=self.transport, url_transport=FakeProjectURL(self.transport))
+        self.adapter = ThingsAppleScriptAdapter(WritePolicy(True), transport=self.transport)
+        self.adapter.url_transport = FakeProjectURL(self.transport, self.adapter.prepare_creation)
         self.service = ThingsService(self.adapter, WritePolicy(True))
 
     def call(self, destination=None, execution='preview', fields=None):
@@ -231,8 +245,10 @@ class CreationTests(unittest.TestCase):
         # requested parent. Nothing executes the runner's AppleScript command.
         observed = []
         url_calls = []
-        class URL:
+        class URL(ProjectURLTransport):
             def create_task(self, fields, destination, *, execution):
+                self._validate(destination, fields)
+                self._validate(destination, fields)
                 url_calls.append((fields, destination, execution))
                 return 'synthetic-created'
         def capture(command, **kwargs):
@@ -250,7 +266,9 @@ class CreationTests(unittest.TestCase):
             self.fail('Unexpected transport operation')
         policy = WritePolicy(True)
         transport = AppleScriptTransport(policy, run=capture, preflight=lambda: None)
-        service = ThingsService(ThingsAppleScriptAdapter(policy, transport=transport, url_transport=URL()), policy)
+        adapter = ThingsAppleScriptAdapter(policy, transport=transport)
+        adapter.url_transport = URL(policy, validate_destination=adapter.prepare_creation)
+        service = ThingsService(adapter, policy)
         request = {'fields': {'title': 'Synthetic'}, 'destination': PROJECT, 'execution': 'execute'}
         output = io.StringIO()
         with patch.object(cli, 'live_service', return_value=service), \
@@ -264,7 +282,7 @@ class CreationTests(unittest.TestCase):
         self.assertEqual(error['verification_stage'], 'destination_comparison')
         self.assertEqual(error['verification_code'], 'PLACEMENT_UNVERIFIED')
         self.assertEqual(error['id'], 'synthetic-created')
-        self.assertEqual([p['operation'] for _, p in observed], ['prepare_creation', 'inspect_creation'])
+        self.assertEqual([p['operation'] for _, p in observed], URL_VALIDATIONS + ['inspect_creation'])
         self.assertEqual(url_calls, [(request['fields'], PROJECT, 'execute')])
         for command, payload in observed:
             self.assertEqual(command, ['/usr/bin/osascript', str(SCRIPT)])
@@ -282,7 +300,7 @@ class CreationTests(unittest.TestCase):
             self.transport.override = {'placement': placement}
             error = self.error('WRITE_UNVERIFIED', lambda: self.call(PROJECT, 'execute'))
             self.assertEqual(error.affected_id, 'new-task')
-            self.assertEqual([op for op, _ in self.transport.calls], ['prepare_creation', 'create', 'inspect_creation'])
+            self.assertEqual([op for op, _ in self.transport.calls], URL_VALIDATIONS + ['create', 'inspect_creation'])
 
     def test_readonly_verification_has_no_mutation_boundary_and_rejects_real_failure_pattern(self):
         # seed a fixed observation; no synthetic creation precedes this read.

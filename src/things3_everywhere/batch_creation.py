@@ -116,7 +116,10 @@ def _run_locked(service, tasks, execution, clock):
                         creation_backend=preview['creation_backend'], backend_limits=preview['backend_limits'],
                         expected_properties={**preview['fields'], **preview['default_properties']},
                         execution_blockers=blockers,
-                        supported_for_execution=not any(code != 'READ_ONLY' for code in blockers))
+                        supported_for_execution=not any(code not in {
+                            'READ_ONLY', 'APPROVAL_REQUIRED', 'APPROVAL_UNAVAILABLE',
+                            'PERMISSION_SCOPE', 'PERMISSION_EXPIRED', 'PERMISSION_REVOKED',
+                        } for code in blockers))
         except BridgeError as error:
             _error(item, error)
         except Exception:

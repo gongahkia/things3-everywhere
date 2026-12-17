@@ -15,8 +15,7 @@ KINDS = get_args(EntityKind)
 STATUSES = ("open", "completed", "canceled")
 RECURRENCE_ROLES = ("non_repeating", "repeating_template", "recurring_occurrence")
 RECURRENCE_MODES = ("fixed_calendar", "after_completion")
-PRODUCER_KINDS = ("applescript", "sqlite", "shortcuts", "synthetic")
-SHORTCUTS_LIMIT = 500
+PRODUCER_KINDS = ("applescript", "sqlite", "synthetic")
 
 
 def _identifier(value, field):
@@ -77,38 +76,6 @@ class NativeRef:
     def __post_init__(self):
         _choice(self.kind, KINDS, "entity kind")
         _identifier(self.native_id, "native_id")
-
-
-@dataclass(frozen=True)
-class SourceEntityID:
-    source: ObservationSource
-    ref: NativeRef
-
-
-@dataclass(frozen=True)
-class LogicalEntityID:
-    library_id: str
-    kind: EntityKind
-    entity_id: str
-
-    def __post_init__(self):
-        _identifier(self.library_id, "library_id")
-        _choice(self.kind, KINDS, "entity kind")
-        _identifier(self.entity_id, "entity_id")
-
-
-@dataclass(frozen=True)
-class VerifiedAlias:
-    """Internally asserted mapping. Construct only after external identity verification."""
-
-    local: SourceEntityID
-    logical: LogicalEntityID
-    evidence_id: str
-
-    def __post_init__(self):
-        _identifier(self.evidence_id, "identity evidence_id")
-        if self.local.source.library_id != self.logical.library_id or self.local.ref.kind != self.logical.kind:
-            v.invalid("An identity mapping must preserve library and entity kind.")
 
 
 FieldValue = str | datetime | NativeRef | tuple[str, ...] | None
@@ -189,9 +156,6 @@ class ObservationBatch:
     producer_kind: str | None = None
     schema: str | None = None
 
-    def identity(self, ref: NativeRef) -> SourceEntityID:
-        return SourceEntityID(self.source, ref)
-
     def to_payload(self):
         result = {"version": 1, "library_id": self.source.library_id, "source_id": self.source.source_id,
                   "epoch": self.source.epoch, "generation": self.generation, "scope": self.scope.to_payload(),
@@ -207,7 +171,7 @@ class ObservationBatch:
         return result
 
 
-def _scope(raw, producer_kind):
+def _scope(raw):
     raw = _object(raw, ("kind", "filters", "returned_count", "coverage"), ("reason", "requested_limit"))
     filters = _object(raw["filters"], (), ("status", "native_id"))
     kind = _choice(raw["kind"], KINDS, "scope kind") if raw["kind"] is not None else None
@@ -221,8 +185,6 @@ def _scope(raw, producer_kind):
         v.invalid("An exact native ID scope requires a kind and at most one entity.")
     limit = _integer(raw["requested_limit"], "requested_limit", 1) if "requested_limit" in raw else None
     reason = _identifier(raw["reason"], "coverage reason") if "reason" in raw else None
-    if producer_kind == "shortcuts" and (limit is None or limit > SHORTCUTS_LIMIT):
-        v.invalid("Shortcuts observations require a declared limit of at most 500.")
     if limit is not None and (count > limit or (count == limit and coverage == "complete")):
         v.invalid("A capped observation cannot claim complete coverage.")
     if (coverage == "complete") != (reason is None) or (coverage == "failed" and count):
@@ -304,20 +266,17 @@ def _entities(raw, scope):
         yield entity
 
 
-def parse_observation(payload, *, library_id=None) -> ObservationBatch:
-    """Parse a v1 JSON object. An externally provided library must match any body claim."""
-    raw = _object(payload, ("version", "source_id", "epoch", "generation", "scope", "entities"),
-                  ("library_id", "observed_at", "producer_kind", "schema"))
+def parse_observation(payload) -> ObservationBatch:
+    """Parse a v1 local observation payload."""
+    raw = _object(payload, ("version", "library_id", "source_id", "epoch", "generation", "scope", "entities"),
+                  ("observed_at", "producer_kind", "schema"))
     if type(raw["version"]) is not int or raw["version"] != 1:
         v.invalid("Unsupported observation contract version.")
-    claimed_library = raw.get("library_id", library_id)
-    if library_id is not None and claimed_library != library_id:
-        v.invalid("Observation library disagrees with its supplied context.")
-    source = ObservationSource(claimed_library, raw["source_id"], raw["epoch"])
+    source = ObservationSource(raw["library_id"], raw["source_id"], raw["epoch"])
     generation = _integer(raw["generation"], "generation", 1)
     kind = _choice(raw["producer_kind"], PRODUCER_KINDS, "producer_kind") if "producer_kind" in raw else None
     observed_at = _time(raw["observed_at"], "observed_at") if "observed_at" in raw else None
     schema = _identifier(raw["schema"], "schema") if "schema" in raw else None
-    scope = _scope(raw["scope"], kind)
+    scope = _scope(raw["scope"])
     return ObservationBatch(source, generation, scope, tuple(_entities(raw["entities"], scope)),
                             observed_at, kind, schema)

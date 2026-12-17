@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from datetime import date, timedelta
 from time import monotonic
 
 import anyio
@@ -66,6 +67,12 @@ async def check_workspace(session, checks, *, fake=False):
     for name in ('Inbox', 'Today', 'Anytime', 'Upcoming', 'Someday', 'Logbook'):
         start = monotonic()
         args = {'scope': {'kind': 'builtin', 'id': name}, 'page_size': 2, 'include_notes': name == 'Today'}
+        if name == 'Logbook':
+            # real Logbooks routinely exceed the 500-candidate cap; an explicit recent window is
+            # the documented way to bound a history scan (SNAPSHOT_LIMIT otherwise).
+            today = date.today()
+            args['filters'] = {'status': 'completed', 'completed_from': (today - timedelta(days=30)).isoformat(),
+                               'completed_before': (today + timedelta(days=1)).isoformat()}
         p = await call(session, 'things_query_tasks', args)
         require(p['count'] == len(p['tasks']) <= 2 and not p['truncated'])
         require(all(('notes' in r) == args['include_notes'] and r['kind'] == 'task' for r in p['tasks']))
@@ -136,7 +143,7 @@ async def check_workspace(session, checks, *, fake=False):
 async def run(fake):
     checks = {}
     report = {'source': 'synthetic' if fake else 'fresh_production_mcp', 'status': 'FAIL',
-              'writes_enabled': False, 'telegram_requests': 0, 'checks': checks}
+              'writes_enabled': False, 'checks': checks}
     env = {'THINGS_ALLOW_WRITES': 'false', 'TEST_ENABLE_FAKE_WRITES': 'false'}
     if os.environ.get('THINGS_APP_PATH'):
         env['THINGS_APP_PATH'] = os.environ['THINGS_APP_PATH']

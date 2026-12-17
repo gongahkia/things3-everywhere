@@ -36,6 +36,9 @@ def operation_capabilities(policy):
             notes_fetch='only_when_include_notes_true',
             matching='native_open_title_contains' if name == 'search' else 'actual_builtin_membership',
             history=False)
+    add('things_permissions', 'permissions.session', authorization='trusted_host_form_per_request',
+        evidence_scope='local_stdio_permission_controls', scope='one_connection_and_process',
+        reduction='immediate_before_native_claim', grant='trusted_host_form_or_scoped_startup_configuration')
     add('things_get_task', 'read.task', evidence_scope='exact_id_ordinary_task_readbacks',
         identity='exact_stable_id_ordinary_task_only', notes='included_by_default_optional_source_projection',
         notes_output_default=schemas['things_get_task']['include_notes']['default'],
@@ -149,22 +152,23 @@ def operation_capabilities(policy):
         dates='observed_current_properties_not_immutable_event_history')
     for status, field in w.LIFECYCLE.items():
         add(query, 'query.' + status + '_window',
-            acceptance='live_verified' if status == 'completed' else 'synthetically_tested_only',
+            acceptance='live_verified',
             evidence_scope='stable_id_positive_negative_completion_windows' if status == 'completed'
-                else 'no_live_canceled_positive_control',
+                else 'exact_canceled_fixture_in_project_logbook_window',
             scope='explicit_logbook_only', required_status=status,
             paired_filters=[status + '_from', status + '_before'],
             bounds='start_inclusive_end_exclusive_local_calendar_dates',
             projection=field, include_lifecycle_dates=True,
             native_selection='before_candidate_cap', unlogged_completions_included=False)
-    add(query, 'query.historical_parents', acceptance='synthetically_tested_only',
-        evidence_scope='no_positive_live_historical_parent_control', scope='explicit_logbook_only',
+    add(query, 'query.historical_parents',
+        evidence_scope='exact_project_logbook_fixture_direct_area_synthetic', scope='explicit_logbook_only',
         filters=['project_id', 'direct_area_id'], mutually_exclusive=True,
-        semantics='exact_observed_relationship_not_original_assignment', area='direct_only')
-    add(query, 'query.lifecycle_projection', evidence_scope='existing_completed_date_projection_only',
+        semantics='exact_observed_relationship_not_original_assignment', area='direct_only',
+        native_project_selection='before_candidate_cap', direct_area_positive_live=False)
+    add(query, 'query.lifecycle_projection', evidence_scope='completed_history_and_canceled_fixture',
         scope='explicit_logbook_only', opt_in='include_lifecycle_dates',
         fields=list(w.LIFECYCLE.values()), applicability='matching_status_only',
-        missing_and_not_applicable='explicit', canceled_positive_live=False)
+        missing_and_not_applicable='explicit', canceled_positive_live=True)
     for tool in (query, 'things_list_collections'):
         add(tool, 'pagination.' + tool.removeprefix('things_'),
             evidence_scope='bounded_workspace_and_completion_continuations',
@@ -243,17 +247,20 @@ def operation_capabilities(policy):
 
     manual_operations = schemas['things_prepare_manual_change']['operation']['enum'][:]
     mutation_fields = {'rename': 'title', 'replace_notes': 'notes', 'change_deadline': 'deadline',
+                       'clear_deadline': 'deadline', 'complete': 'status', 'cancel': 'status',
+                       'reopen': 'status', 'schedule': 'when', 'move': 'project_id_or_destination',
                        'replace_tags': 'tags'}
-    for operation in [*mutation_fields, 'complete']:
+    for operation, field in mutation_fields.items():
         tool = 'things_complete_task' if operation == 'complete' else 'things_update_task'
-        add(tool, 'existing.' + operation, implementation='blocked',
-            authorization='blocked_regardless_of_write_policy', acceptance='synthetically_tested_only',
-            evidence_scope='preview_and_recurrence_rejection_only_no_live_automatic_edit',
-            preview=True, blockers=write_blockers + ['RECURRENCE_UNSAFE'],
-            field=mutation_fields.get(operation, 'status'),
-            preview_notes_fetch=False,
+        common = {'eligibility_blocker_is_conditional': True, 'one_field_per_request': True,
+                  'preview_notes_fetch': False, 'target': 'exact_ordinary_task_and_project', 'build': '32401504',
+                  'verification': 'exact_id_fields_and_placement', 'consistency': 'sequential_non_atomic'}
+        add(tool, 'existing.' + operation, authorization='process_local_write_opt_in',
+            evidence_scope='native_fixture_stdio',
+            preview=True, blockers=write_blockers + ['RECURRENCE_UNSAFE'], field=field,
             manual_fallback=operation in manual_operations,
-            semantics='replace_supplied_fields_preserve_omitted_no_append')
+            **(common if operation == 'rename' else {'shared_contract': 'existing.rename'}),
+            **({'destination': 'open_unfiled_ordinary_project_or_inbox'} if operation == 'move' else {}))
     for step in ('prepare', 'reveal', 'verify'):
         add('things_' + step + '_manual_change', 'manual.' + step,
             authorization='explicit_user_action' if step == 'reveal' else 'read_only',
@@ -334,9 +341,7 @@ def operation_capabilities(policy):
         notes=False, items='opt_in_id_status_pages', matching='observed_names_no_inheritance_expansion',
         provenance='direct_inherited_unestablished', consistency='bounded_rescan_non_atomic',
         cursor='shared_workspace_tag_hierarchy_and_scope_digest', global_complete=False)
-    for operation in ('delete', 'schedule', 'checklists', 'headings', 'recurrence_rules',
-                      'cancel', 'reopen', 'move', 'clear_deadline', 'append_notes',
-                      'manual_tags'):
+    for operation in ('delete', 'checklists', 'headings', 'recurrence_rules', 'append_notes', 'manual_tags'):
         add(None, 'unsupported.' + operation, implementation='unsupported',
             authorization='blocked_regardless_of_write_policy', acceptance='not_implemented',
             evidence_scope='not_implemented_in_production_mcp', blockers=['UNSUPPORTED_OPERATION'])
@@ -345,9 +350,6 @@ def operation_capabilities(policy):
         evidence_scope='historical_isolated_tranche14_3_tests_only_not_retested_here',
         blockers=['NOT_INSTALLED'], installed=False, enabled_by_default=False,
         live_database_validated=False, wal_compatibility='unresolved', edit_authorization=False)
-    operations['unsupported.clear_deadline']['constraints']['scope'] = 'automatic_only'
-    operations['unsupported.cancel']['constraints']['scope'] = 'automatic_only'
-    operations['unsupported.move']['constraints']['scope'] = 'automatic_only'
     return {'version': 1, 'permission_semantics': 'descriptive_only_never_grants_authorization',
             'backend_probe': 'not_performed_app_detection_is_not_operation_health',
             'unlisted_operations': 'unsupported', 'tools': tools, 'operations': operations}

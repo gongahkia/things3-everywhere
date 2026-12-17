@@ -1,14 +1,10 @@
 from datetime import datetime, timezone, tzinfo
-import contextlib
-import io
-import json
 import os
 import unittest
 from unittest.mock import patch
 
 from things3_everywhere.briefing import briefing, read_only_service
-from things3_everywhere.cli import main
-from things3_everywhere.digest import format_digest, local_day, split_message
+from things3_everywhere.digest import format_digest, local_day
 from things3_everywhere.errors import BridgeError
 
 
@@ -24,7 +20,7 @@ class DigestSafetyTests(unittest.TestCase):
 
     def test_bad_options_fail_before_live_reads(self):
         for options in ({"zone": ""}, {"zone": "Invalid/PrivateZone"}, {"now": "invalid"},
-                        {"execute": "true"}, {"fake": 1}, {"action": "poll"}):
+                        {"fake": 1}):
             with self.subTest(options=options), self.assertRaises(BridgeError):
                 briefing(service_factory=lambda: self.fail("Unexpected live read"), **options)
 
@@ -55,32 +51,10 @@ class DigestSafetyTests(unittest.TestCase):
         with self.assertRaises(BridgeError):
             local_day(self.now.replace(tzinfo=NoOffset()))
 
-    def test_long_title_is_preserved_across_chunks(self):
+    def test_long_title_is_preserved(self):
         title = "Synthetic 🐢 e\u0301 雪 " * 1000
         digest = format_digest({"tasks": [{"id": "a", "title": title}]}, now=self.now)
-        chunks = split_message(digest)
         self.assertIn(title, digest)
-        self.assertEqual("".join(chunks), digest)
-        self.assertTrue(all(len(c.encode("utf-16-le")) // 2 <= 4096 for c in chunks))
-
-    def test_credentials_never_enable_preview_or_dry_run(self):
-        env = {"TELEGRAM_BOT_TOKEN": "12345:" + "SYNTHETIC_" * 4, "TELEGRAM_ALLOWED_CHAT_ID": "1"}
-        with patch("http.client.HTTPSConnection", side_effect=AssertionError("Network forbidden")):
-            for action in ("preview", "send-once"):
-                result = briefing(action=action, fake=True, env=env, now=self.now)
-                self.assertEqual(result["requests"], 0)
-
-    def test_cli_exit_codes_reflect_delivery_outcome(self):
-        for outcome, expected in (("accepted", 0), ("dry_run", 0), ("partial", 1), ("unknown", 1), ("rejected", 1)):
-            output = io.StringIO()
-            with patch("sys.argv", ["things3-everywhere", "digest", "send-once", "--fake", "--execute"]), \
-                 patch("things3_everywhere.cli.briefing", return_value={"outcome": outcome}) as mock, \
-                 contextlib.redirect_stdout(output), self.assertRaises(SystemExit) as caught:
-                main()
-            self.assertEqual(caught.exception.code, expected)
-            self.assertTrue(mock.call_args.kwargs["execute"])
-            self.assertEqual(json.loads(output.getvalue())["outcome"], outcome)
-
 
 if __name__ == "__main__":
     unittest.main()

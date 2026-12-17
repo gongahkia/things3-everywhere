@@ -1,0 +1,96 @@
+"""Connect permissions to the client's MCP form approval channel."""
+
+from functools import partial
+import json
+
+import anyio
+
+from .approved_creation import DISPLAY_BYTES, TTL
+from .errors import BridgeError
+from .permissions import mutation_capability
+from .tools import dispatch, validate_call
+
+
+async def confirm(service, context, message):
+    if not service.policy.form:
+        raise BridgeError('APPROVAL_UNAVAILABLE',
+                          'This client does not offer MCP forms. Use a form-capable client or configure a scoped trusted session locally.')
+    if len(message.encode('utf-8')) > DISPLAY_BYTES:
+        raise BridgeError('APPROVAL_DISPLAY_LIMIT', 'The complete request exceeds the approval display limit.')
+    if not service._approval_gate.acquire(blocking=False):
+        raise BridgeError('APPROVAL_BUSY', 'Answer the current approval form before requesting another.')
+    try:
+        with anyio.fail_after(TTL):
+            response = await context.session.elicit_form(
+                message, {'type': 'object', 'properties': {'confirm': {
+                    'type': 'boolean', 'title': 'Approve this Things request', 'default': False}},
+                    'required': ['confirm']}, related_request_id=context.request_id)
+    except TimeoutError:
+        raise BridgeError('APPROVAL_EXPIRED', 'The confirmation form expired.') from None
+    except Exception:
+        raise BridgeError('APPROVAL_UNAVAILABLE', 'The client could not complete the form. No permission was granted.') from None
+    finally:
+        service._approval_gate.release()
+    if response.action == 'cancel':
+        raise BridgeError('APPROVAL_CANCELED', 'The confirmation was canceled.')
+    if response.action != 'accept' or type(response.content) is not dict or (
+        set(response.content) != {'confirm'} or response.content['confirm'] is not True
+    ):
+        raise BridgeError('APPROVAL_DENIED', 'The requested permission was not approved.')
+
+
+async def manage(service, context, arguments):
+    policy = service.policy
+    action = arguments.get('action', 'status')
+    if action == 'request':
+        capabilities = arguments.get('capabilities')
+        if not capabilities:
+            raise BridgeError('INVALID_INPUT', 'A permission request needs explicit capabilities.')
+        minutes = arguments.get('minutes')
+        generation = policy.request_scope(capabilities)
+        duration = f'{minutes} minutes' if minutes is not None else 'the lifetime of this MCP connection'
+        started = policy.clock()
+        await confirm(service, context, 'Allow these Things capabilities for ' + duration +
+                      ' on this connection, including any conversations sharing it?\n' +
+                      '\n'.join(sorted(capabilities)) + '\nThis replaces the current session grant.')
+        if policy.clock() >= started + TTL:
+            raise BridgeError('APPROVAL_EXPIRED', 'The permission request expired.')
+        policy.grant(generation, capabilities, minutes)
+    elif action == 'restrict' and arguments.get('capabilities') and 'minutes' not in arguments:
+        policy.restrict(arguments['capabilities'])
+    elif action == 'restrict' or 'capabilities' in arguments or 'minutes' in arguments:
+        raise BridgeError('INVALID_INPUT', 'Capabilities and minutes are only accepted for a scope request.')
+    elif action in ('read_only', 'interactive'):
+        policy.reduce('read-only' if action == 'read_only' else 'interactive')
+    return {'permissions': policy.status()}, False
+
+
+async def run(service, context, name, arguments):
+    policy = service.policy
+    try:
+        policy.bind(context.session)
+        if name == 'things_permissions':
+            validate_call(name, arguments)
+            return await manage(service, context, arguments)
+        force_form = name == 'things_create_task_approved'
+        if force_form or (isinstance(arguments, dict) and arguments.get('execution') == 'execute'):
+            validate_call(name, arguments)
+            capability = mutation_capability(name, arguments)
+            if capability is not None:
+                count = len(arguments['tasks']) if name == 'things_create_tasks' else 1
+                permit, needs_form = policy.plan(capability, count, force_form=force_form)
+                if force_form:
+                    name, arguments = 'things_create_task', {**arguments, 'execution': 'execute'}
+                if needs_form:
+                    expires = policy.clock() + TTL
+                    if permit.expires is not None:
+                        expires = min(expires, permit.expires)
+                    permit.expires = expires
+                    await confirm(service, context, 'Execute this exact Things request once?\n' +
+                                  json.dumps({'tool': name, 'arguments': arguments}, indent=2, ensure_ascii=True))
+                with policy.use(permit):
+                    return await anyio.to_thread.run_sync(partial(dispatch, service, name, arguments),
+                                                          abandon_on_cancel=True)
+        return await anyio.to_thread.run_sync(partial(dispatch, service, name, arguments))
+    except BridgeError as error:
+        return {'error': error.public()}, True

@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from things3_everywhere.briefing import briefing, read_only_service
-from things3_everywhere.digest import format_digest, local_day, split_message
+from things3_everywhere.digest import format_digest, local_day
 from things3_everywhere.errors import BridgeError
 from things3_everywhere.service import ThingsService
 from test_service import FakeAdapter, sample
@@ -53,32 +53,20 @@ class DigestTests(unittest.TestCase):
         del row["deadline"]
         self.assertNotIn(" — deadline ", format_digest({"tasks": [row]}, now=self.now))
 
-    def test_unicode_long_messages_preserve_every_code_point(self):
-        text = ('"quoted" \\ 中文 👨‍👩‍👧‍👦 e\u0301\n' * 600)
-        chunks = split_message(text)
-        self.assertGreater(len(chunks), 1)
-        self.assertEqual("".join(chunks), text)
-        self.assertTrue(all(len(c.encode("utf-16-le")) // 2 <= 4096 for c in chunks))
-        self.assertEqual(len(split_message("🧪" * 2048)), 1)
-        for invalid in ("", "\ud800"):
-            with self.assertRaises(BridgeError):
-                split_message(invalid)
-
     def test_multiline_controls_do_not_disappear(self):
         text = format_digest({"tasks": [sample(title="line\nnext\x1b").public()]}, now=self.now)
         self.assertIn("line\n  next\\u001b", text)
 
-    def test_fake_preview_never_reads_things_or_calls_sender(self):
+    def test_fake_preview_never_reads_things(self):
         def forbidden(*args, **kwargs):
             self.fail("unexpected external boundary")
-        result = briefing(fake=True, service_factory=forbidden, sender=forbidden, now=self.now)
+        result = briefing(fake=True, service_factory=forbidden, now=self.now)
         self.assertEqual(result["source"], "synthetic")
         self.assertEqual(result["requests"], 0)
 
     def test_live_preview_uses_existing_adapter_and_never_writes(self):
         adapter = FakeAdapter([sample()])
-        result = briefing(service_factory=lambda: ThingsService(adapter), now=self.now,
-                          sender=lambda *a, **k: self.fail("Telegram called"))
+        result = briefing(service_factory=lambda: ThingsService(adapter), now=self.now)
         self.assertEqual(result["source"], "live_things")
         self.assertEqual(adapter.reads, ["Today"])
         self.assertEqual(adapter.writes, [])
@@ -89,16 +77,7 @@ class DigestTests(unittest.TestCase):
         self.assertFalse(service.policy.enabled)
         self.assertFalse(service.adapter.policy.enabled)
 
-    def test_send_choice_is_explicit_and_timezone_configurable(self):
-        calls = []
-        def sender(text, **kwargs):
-            calls.append(kwargs["execute"])
-            return {"outcome": "mock"}
-        for execute in (False, True):
-            briefing(action="send-once", fake=True, execute=execute, env={}, sender=sender, now=self.now)
-        self.assertEqual(calls, [False, True])
-        with self.assertRaises(BridgeError):
-            briefing(execute=True)
+    def test_timezone_is_configurable(self):
         result = briefing(fake=True, env={"BRIEFING_TIMEZONE": "UTC"}, now=self.now)
         self.assertIn("2026-10-24 (UTC)", result["text"])
 

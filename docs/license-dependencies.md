@@ -1,9 +1,10 @@
 # v0.1.0 license scope and dependency review
 
 The owner selected the [MIT License](https://opensource.org/license/mit) on
-2026-11-19 for project-owned source, tests, scripts and documentation. The grant
-is in [LICENSE](../LICENSE); package metadata declares `MIT` and includes that
-file in source and wheel distributions.
+2026-11-19 for project-owned source, tests, scripts and documentation. The
+historical license text is preserved in Git. Package metadata retains the
+`MIT` expression. The current local checkout omits the license file by owner
+choice.
 
 ## Authority and provenance
 

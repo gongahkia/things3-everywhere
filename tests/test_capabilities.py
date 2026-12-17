@@ -38,7 +38,7 @@ class CapabilityTests(unittest.TestCase):
         for names in self.model['tools'].values():
             self.assertTrue(names)
             self.assertTrue(set(names) <= self.ops.keys())
-        self.assertEqual(len(self.model['tools']), 23)
+        self.assertEqual(len(self.model['tools']), 24)
 
     def test_public_definitions_are_preserved_exactly(self):
         # exclude the authorized sort/batch additions and normalize tranche20 projections;
@@ -194,18 +194,18 @@ class CapabilityTests(unittest.TestCase):
             self.assertTrue(self.ops['existing.' + operation]['constraints']['manual_fallback'])
         self.assertFalse(self.ops['existing.replace_tags']['constraints']['manual_fallback'])
 
-    def test_manual_cancel_reuses_descriptors_while_automatic_cancel_remains_unsupported(self):
-        self.assertEqual(len(self.ops), 63)
+    def test_manual_and_automatic_cancel_have_separate_authorization(self):
+        self.assertEqual(len(self.ops), 64)
         for step in ('prepare', 'reveal', 'verify'):
             descriptor = self.ops['manual.' + step]
             self.assertEqual(descriptor['constraints']['operations'],
                              ['rename', 'replace_notes', 'change_deadline', 'complete', 'clear_deadline', 'cancel', 'move'])
             self.assertEqual(descriptor['evidence_scope'], 'history_live_move_mocked')
             self.assertEqual(descriptor['authorization'], 'explicit_user_action' if step == 'reveal' else 'read_only')
-        automatic = self.ops['unsupported.cancel']
-        self.assertEqual(automatic['implementation'], 'unsupported')
-        self.assertEqual(automatic['execution_blockers'], ['UNSUPPORTED_OPERATION'])
-        self.assertEqual(automatic['constraints'], {'scope': 'automatic_only'})
+        automatic = self.ops['existing.cancel']
+        self.assertEqual(automatic['implementation'], 'supported')
+        self.assertEqual(automatic['authorization'], 'process_local_write_opt_in')
+        self.assertTrue(resolved_constraints(self.ops, 'existing.cancel')['eligibility_blocker_is_conditional'])
 
     def test_manual_reveal_requires_explicit_action_and_never_claims_auto_edit(self):
         self.assertEqual(self.ops['manual.reveal']['authorization'], 'explicit_user_action')
@@ -217,7 +217,7 @@ class CapabilityTests(unittest.TestCase):
             self.assertEqual(constraints['manual_tags'], 'deferred')
 
     def test_unsupported_operations_do_not_suppress_supported_reads(self):
-        for operation in ('delete', 'schedule', 'checklists', 'headings', 'recurrence_rules', 'manual_tags'):
+        for operation in ('delete', 'checklists', 'headings', 'recurrence_rules', 'manual_tags'):
             self.assertEqual(self.ops['unsupported.' + operation]['implementation'], 'unsupported')
             self.assertEqual(self.ops['unsupported.' + operation]['acceptance'], 'not_implemented')
         self.assertEqual(self.ops['read.today']['implementation'], 'supported')
@@ -256,16 +256,17 @@ class CapabilityTests(unittest.TestCase):
             with self.assertRaises(BridgeError):
                 w.history_value({'kind': 'builtin', 'id': 'Logbook'}, {**filters, 'status': 'open'})
             self.assertFalse(descriptor['constraints']['unlogged_completions_included'])
-        self.assertEqual(self.ops['query.canceled_window']['acceptance'], 'synthetically_tested_only')
+        self.assertEqual(self.ops['query.canceled_window']['evidence_scope'], 'exact_canceled_fixture_in_project_logbook_window')
 
     def test_historical_parent_and_projection_acceptance_are_narrow(self):
         parent = self.ops['query.historical_parents']
-        self.assertEqual(parent['acceptance'], 'synthetically_tested_only')
+        self.assertEqual(parent['acceptance'], 'live_verified')
         self.assertEqual(parent['constraints']['scope'], 'explicit_logbook_only')
+        self.assertFalse(parent['constraints']['direct_area_positive_live'])
         with self.assertRaises(BridgeError):
             w.history_value({'kind': 'builtin', 'id': 'Today'}, {'project_id': 'synthetic-parent'})
         projection = self.ops['query.lifecycle_projection']['constraints']
-        self.assertFalse(projection['canceled_positive_live'])
+        self.assertTrue(projection['canceled_positive_live'])
         self.assertEqual(set(projection['fields']), {'completion_date', 'cancellation_date'})
 
     def test_pagination_limits_are_shared_and_nonatomic(self):
@@ -323,7 +324,9 @@ class CapabilityTests(unittest.TestCase):
         encoded = json.dumps(result)
         for secret in ('PRIVATE', 'synthetic-a', 'Original notes', proposal['session_id'], str(Path.home())):
             self.assertNotIn(secret, encoded)
-        self.assertLess(len(encoded), 40000)
+        # bloat guard, not a protocol limit: ~90% is the operation descriptors (64 in tranche37d.0,
+        # ~36 KB). Raised from 40000 when things_permissions and existing.cancel were added.
+        self.assertLess(len(encoded), 45000)
 
     def test_diagnostics_cannot_dispatch_transport_ui_url_or_mutation(self):
         transport = Mock()

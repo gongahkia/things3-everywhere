@@ -128,7 +128,7 @@ class FixtureLedger:
         row = db.execute("SELECT * FROM run").fetchone()
         return {"run_id": row["id"], "source": json.loads(row["source"]), "mode": row["mode"]}
 
-    def prepare(self, label, kind, *, parent=None, template=None, role="ordinary"):
+    def prepare(self, label, kind, *, parent=None, template=None, role="ordinary", personal_recurrence_review=None):
         """Commit an intent before creation or any action that may generate a copy."""
         text(label, "fixture label", 128, nonempty=True)
         _require(kind in PARENTS and role in ROLES, "Unsupported fixture kind or role.")
@@ -138,9 +138,12 @@ class FixtureLedger:
         _require((role == "occurrence") == (template is not None) and
                  (template is None or template["kind"] == kind) and
                  (role == "ordinary" or kind in ("task", "project")), "Invalid recurrence fixture.")
+        if personal_recurrence_review is not None:
+            text(personal_recurrence_review, "personal recurrence review", 2000, nonempty=True)
         with self._transaction(write=True) as db:
-            _require(self._info(db)["mode"] != "personal" or role == "ordinary",
-                     "Recurrence fixtures require a disposable library.")
+            needs_review = self._info(db)["mode"] == "personal" and role != "ordinary"
+            _require(needs_review == (personal_recurrence_review is not None),
+                     "Personal recurrence fixtures require a recorded bounded-run review.")
             for relation in (parent_key, template_key):
                 if relation is not None:
                     row = db.execute("SELECT * FROM fixtures WHERE ref=? AND state='owned'", (relation,)).fetchone()
@@ -148,6 +151,11 @@ class FixtureLedger:
                     _require(relation != template_key or row["role"] == "template", "Invalid template reference.")
             db.execute("INSERT INTO fixtures (label,kind,parent,template,role) VALUES (?,?,?,?,?)",
                        (label, kind, parent_key, template_key, role))
+            if needs_review:
+                db.execute("INSERT INTO receipts VALUES (?,?,NULL,0)", (label, _json({
+                    "outcome": "ambiguous", "ref": None,
+                    "evidence": {"personal_recurrence_review": personal_recurrence_review},
+                })))
 
     def receipt(self, label, outcome, evidence, *, ref=None):
         """Keep ambiguous receipts and explicit later evidence under the original intent."""
@@ -209,6 +217,22 @@ class FixtureLedger:
         with self._transaction() as db:
             items = self._capture(db, capture)
             return self._plan(db, items)
+
+    def record_verified_occurrence_link(self, label, ref, template, evidence):
+        """Record a converted fixture that retained its ID as a generated copy."""
+        key, template_key = _ref(ref), _ref(template)
+        _require(type(evidence) is dict and evidence, "Exact native link evidence is required.")
+        payload = _json({"outcome": "confirmed", "ref": ref, "evidence": evidence})
+        with self._transaction(write=True) as db:
+            row = db.execute("SELECT * FROM fixtures WHERE label=?", (label,)).fetchone()
+            owner = db.execute("SELECT * FROM fixtures WHERE ref=?", (template_key,)).fetchone()
+            _require(row is not None and row["ref"] == key and row["role"] == "ordinary" and self._owned(db, row)
+                     and owner is not None and owner["role"] == "template" and owner["kind"] == row["kind"]
+                     and self._owned(db, owner), "Both original and template must be exact owned fixtures.")
+            _require(not db.execute("SELECT 1 FROM cleanup WHERE ref IN (?,?)", (key, template_key)).fetchone(),
+                     "Reconcile earlier cleanup before changing the recorded native relationship.")
+            db.execute("INSERT INTO receipts VALUES (?,?,?,0)", (label, payload, key))
+            db.execute("UPDATE fixtures SET role='occurrence',template=? WHERE label=?", (template_key, label))
 
     def record_verified_project_move(self, label, before, after):
         """Advance the cleanup parent only after both typed fixture locations agree."""

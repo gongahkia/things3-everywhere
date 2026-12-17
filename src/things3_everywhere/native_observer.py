@@ -1,8 +1,4 @@
-"""Build-scoped, exact-ID inspection of the local Things store.
-
-Observations are experimental. They never authorize an Apple Event or claim
-that a record with empty recurrence fields is non-repeating.
-"""
+"""Build-scoped, read-only inspection of exact identities in the local Things store."""
 
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -10,8 +6,9 @@ import plistlib
 import sqlite3
 from time import monotonic
 
-from . import sqlite_budget
 from .errors import BridgeError
+from .observation import NativeRef
+from .recurrence_evidence import RecurrenceAssessment
 from .transport import find_app
 from .validation import task_id
 
@@ -28,6 +25,13 @@ TASK_TEXT = {"uuid", "area", "project", "heading", "rt1_repeatingTemplate"}
 TASK_TYPES = {name: "TEXT" if name in TASK_TEXT else "INTEGER" for name in TASK_COLUMNS}
 TASK_TYPES.update(rt1_recurrenceRule="BLOB", repeater="BLOB", repeaterMigrationDate="REAL")
 CHECKLIST_TYPES = {"uuid": "TEXT", "task": "TEXT", "title": "TEXT", "status": "INTEGER", "index": "INTEGER"}
+TASK_KIND = {"task": 0, "project": 1, "heading": 2}
+ORDINARY_MARKERS = {
+    "leavesTombstone": 0, "has_rule": 0, "rt1_repeatingTemplate": None,
+    "rt1_instanceCreationStartDate": None, "rt1_instanceCreationPaused": 0,
+    "rt1_instanceCreationCount": 0, "rt1_afterCompletionReferenceDate": None,
+    "rt1_nextInstanceStartDate": None,
+}
 
 
 def _unavailable():
@@ -67,15 +71,16 @@ class NativeObserver:
     @contextmanager
     def snapshot(self):
         try:
-            with sqlite_budget.sqlite_deadline(monotonic() + 2):
-                # Use SQLite's live WAL snapshot. Immutable mode would ignore committed WAL data.
-                with closing(sqlite_budget.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
-                    db.row_factory = sqlite3.Row
-                    db.execute("PRAGMA query_only=ON")
-                    db.execute("PRAGMA trusted_schema=OFF")
-                    db.execute("BEGIN")
-                    _checked_schema(db)
-                    yield NativeSnapshot(db)
+            deadline = monotonic() + 2
+            # Use SQLite's live WAL snapshot. Immutable mode would ignore committed WAL data.
+            with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
+                db.set_progress_handler(lambda: int(monotonic() >= deadline), 1000)
+                db.row_factory = sqlite3.Row
+                db.execute("PRAGMA query_only=ON")
+                db.execute("PRAGMA trusted_schema=OFF")
+                db.execute("BEGIN")
+                _checked_schema(db)
+                yield NativeSnapshot(db)
         except (OSError, sqlite3.Error):
             raise _unavailable() from None
 
@@ -98,14 +103,85 @@ class NativeSnapshot:
             raise _unavailable()
         return dict(row[0])
 
+    @staticmethod
+    def _reviewed_row(row, kind):
+        return (row is not None and row["type"] == TASK_KIND[kind]
+                and row["trashed"] == 0 and row["status"] in (0, 2, 3)
+                and row["has_repeater"] == 0 and row["has_migration"] == 0)
+
+    @staticmethod
+    def _template(row):
+        return (row["has_rule"] == 1 and row["rt1_repeatingTemplate"] is None
+                and row["leavesTombstone"] == 0 and row["status"] == 0
+                and row["rt1_instanceCreationPaused"] in (0, 1))
+
+    def _role(self, row, kind):
+        if not self._reviewed_row(row, kind):
+            return "unknown"
+        if self._template(row):
+            return "repeating_template"
+        link = row["rt1_repeatingTemplate"]
+        if link is not None:
+            if (row["has_rule"] or row["leavesTombstone"] != (1 if kind == "task" else 0) or link == row["uuid"]
+                    or any(row[col] != value for col, value in ORDINARY_MARKERS.items()
+                           if col not in {"leavesTombstone", "rt1_repeatingTemplate"})):
+                return "unknown"
+            try:
+                template = self.task(link)
+            except BridgeError:
+                return "unknown"
+            if self._reviewed_row(template, kind) and self._template(template):
+                return "recurring_occurrence"
+            return "unknown"
+        # Stop can leave an unlinked live copy with leavesTombstone=1. Null links
+        # alone cannot establish that this ID has the ordinary native shape.
+        if all(row[col] == value for col, value in ORDINARY_MARKERS.items()):
+            return "non_repeating"
+        return "unknown"
+
+    def recurrence(self, target, kind="task"):
+        """Assess the reviewed native shape and its direct ancestry in one snapshot."""
+        row = self.task(target)
+        role = self._role(row, kind)
+        if not self._reviewed_row(row, kind):
+            return RecurrenceAssessment("unknown", "unknown")
+        project_id = row["project"]
+        heading = None
+        if row["heading"] is not None:
+            try:
+                heading = NativeRef("heading", row["heading"])
+                heading_row = self.task(heading.native_id)
+            except (BridgeError, ValueError):
+                return RecurrenceAssessment(role, "unknown", parent_issue="heading_link_invalid")
+            if (kind != "task" or self._role(heading_row, "heading") != "non_repeating"
+                    or heading_row["heading"] is not None or heading_row["area"] is not None
+                    or heading_row["project"] is None or project_id not in (None, heading_row["project"])):
+                return RecurrenceAssessment(role, "unknown", heading=heading, parent_issue="heading_project_unresolved")
+            project_id = heading_row["project"]
+        if project_id is None:
+            return RecurrenceAssessment(role, "no_project")
+        if kind != "task" or project_id == target:
+            return RecurrenceAssessment(role, "unknown", parent_issue="project_link_conflict")
+        try:
+            project = NativeRef("project", project_id)
+            project_row = self.task(project_id)
+        except (BridgeError, ValueError):
+            return RecurrenceAssessment(role, "unknown", parent_issue="project_link_invalid")
+        if (not self._reviewed_row(project_row, "project") or project_row["project"] is not None
+                or project_row["heading"] is not None or row["area"] is not None):
+            return RecurrenceAssessment(role, "unknown", project, heading, "project_ancestry_unverified")
+        return RecurrenceAssessment(role, self._role(project_row, "project"), project, heading)
+
     def project_children(self, project, *, include_trashed=False):
         """Return IDs only, including logged children and headings; overflow is unavailable."""
         project = task_id(project)
         rows = self.db.execute(
             """SELECT uuid FROM main.TMTask
-               WHERE project COLLATE BINARY = ? AND (? OR trashed IS NOT 1)
-                 AND leavesTombstone IS NOT 1 LIMIT 26""",
-            (project, include_trashed),
+               WHERE (project COLLATE BINARY = ? OR heading COLLATE BINARY IN (
+                   SELECT uuid FROM main.TMTask WHERE project COLLATE BINARY = ? AND type = 2
+               )) AND (? OR trashed IS NOT 1)
+               LIMIT 26""",
+            (project, project, include_trashed),
         ).fetchall()
         if len(rows) > 25:
             raise _unavailable()

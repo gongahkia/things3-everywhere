@@ -24,7 +24,7 @@ async def check_session(session):
     listed = await session.list_tools()
     require({tool.name: tool.inputSchema for tool in listed.tools} == {
         tool['name']: tool['inputSchema'] for tool in TOOL_DEFINITIONS})
-    require(len(listed.tools) == 23)
+    require(len(listed.tools) == 24)
     first = await call(session, 'things_server_info', {})
     second = await call(session, 'things_server_info', {})
     require(first['schema_version'] == second['schema_version'] == SCHEMA_VERSION)
@@ -39,19 +39,19 @@ async def check_session(session):
     require(ops['create.area_optional']['implementation'] == 'preview_only')
     require(ops['create.area_title']['acceptance'] == 'implemented_live_unverified')
     require(ops['manual.reveal']['authorization'] == 'explicit_user_action')
-    require(len(ops) == 63)
+    require(len(ops) == 64)
     require(ops['create.project_container_fields']['implementation'] == 'supported')
     require(ops['create.project_container_fields']['acceptance'] == 'live_verified')
     require(ops['create.project_container_fields']['evidence_scope'] == 'tranche31_live')
     require(ops['create.project_container_fields']['execution_blockers'] == ['READ_ONLY'])
     require(ops['create.project_container_area']['constraints']['optional_fields_blocker'] == 'PROJECT_AREA_UNVERIFIED')
     require(ops['manual.prepare']['constraints']['operations'][-2:] == ['cancel', 'move'])
-    require(ops['unsupported.move']['constraints'] == {'scope': 'automatic_only'})
+    require(ops['existing.move']['constraints']['destination'] == 'open_unfiled_ordinary_project_or_inbox')
     require(ops['manual.prepare']['constraints']['move'] == 'project_only_mocked_non_atomic_tag_changes_inconclusive')
-    require(ops['unsupported.cancel']['constraints'] == {'scope': 'automatic_only'})
+    require(ops['existing.cancel']['acceptance'] == 'live_verified')
     require(ops['unsupported.delete']['implementation'] == 'unsupported')
     require(ops['query.completed_window']['constraints']['scope'] == 'explicit_logbook_only')
-    require(ops['query.canceled_window']['acceptance'] == 'synthetically_tested_only')
+    require(ops['query.canceled_window']['acceptance'] == 'live_verified')
     require(ops['experimental.recurrence_inspector']['constraints']['installed'] is False)
     # this is a local immutable policy value, never an environment or server setting.
     enabled = operation_capabilities(WritePolicy(True))['operations']
@@ -59,8 +59,10 @@ async def check_session(session):
     require(enabled['create.area_optional']['execution_blockers'] == ['AREA_FIELDS_UNVERIFIED'])
     require(enabled['create.project_container_fields']['execution_blockers'] == [])
     require(enabled['create.project_container_area']['constraints']['optional_fields_blocker'] == 'PROJECT_AREA_UNVERIFIED')
-    for operation in ('rename', 'replace_notes', 'change_deadline', 'replace_tags', 'complete'):
+    for operation in ('rename', 'replace_notes', 'change_deadline', 'clear_deadline', 'complete',
+                      'cancel', 'reopen', 'schedule', 'move'):
         require(enabled['existing.' + operation]['execution_blockers'] == ['RECURRENCE_UNSAFE'])
+    require(enabled['existing.replace_tags']['execution_blockers'] == ['RECURRENCE_UNSAFE'])
     return {'tools': len(listed.tools), 'operations': len(ops), 'schema_version': SCHEMA_VERSION,
             'stable_instance': True, 'writes_enabled': False, 'synthetic_enabled_policy': 'PASS',
             'task_tool_calls': 0}

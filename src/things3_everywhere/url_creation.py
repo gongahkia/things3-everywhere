@@ -12,24 +12,34 @@ from time import monotonic
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 from .errors import BridgeError
+from .permissions import PermissionRejected
 from .safety import WritePolicy
 from . import validation as v
 
 
+CALLBACK_PAGE = (
+    b'<!doctype html><meta charset="utf-8"><title>Things callback</title>'
+    b'<script>history.replaceState(null,"","/");if(history.length===1)window.close();</script>'
+)
+
+
 @dataclass(frozen=True)
 class CallbackAddress:
-    port: int
+    port: int | None
     nonce: str = field(repr=False)
+    via_app: bool = False
 
     def __post_init__(self):
-        if type(self.port) is not int or not 1024 <= self.port <= 65535:
+        if self.via_app and self.port is not None:
+            v.invalid('Application callbacks do not use a port.')
+        if not self.via_app and (type(self.port) is not int or not 1024 <= self.port <= 65535):
             v.invalid('Callback port must be an integer from 1024 to 65535.')
         if not isinstance(self.nonce, str) or not re.fullmatch('[a-f0-9]{64}', self.nonce):
             v.invalid('Callback correlation must contain 64 random hex characters.')
 
     @property
     def authority(self):
-        return f'127.0.0.1:{self.port}'
+        return 'ack' if self.via_app else f'127.0.0.1:{self.port}'
 
     def path(self, event):
         if event not in ('success', 'error', 'cancel'):
@@ -37,7 +47,8 @@ class CallbackAddress:
         return f'/things-callback/{self.nonce}/{event}'
 
     def url(self, event):
-        return f'http://{self.authority}{self.path(event)}'
+        scheme = 'things3everywhere-callback' if self.via_app else 'http'
+        return f'{scheme}://{self.authority}{self.path(event)}'
 
 
 @dataclass(frozen=True)
@@ -171,6 +182,11 @@ class AddAttempt:
             self.dispatched = True
         try:
             send(self.prepared.url)
+        except PermissionRejected:
+            with self._lock:
+                self.dispatched = False
+                self._result = CallbackResult('not_attempted', 'permission_denied')
+            raise
         except Exception:
             with self._lock:
                 if self._result is None:
@@ -242,6 +258,9 @@ class LoopbackCallbacks:
             raise BridgeError('CALLBACK_UNAVAILABLE', 'The receiver is not bound.')
         return self.server.server_address[1]
 
+    def address(self, nonce):
+        return CallbackAddress(self.port, nonce)
+
     def attach(self, attempt):
         if self.attempt is not None or attempt.prepared.callbacks.port != self.port:
             raise BridgeError('CALLBACK_UNAVAILABLE', 'Callback address does not match the reserved receiver.')
@@ -271,16 +290,21 @@ class LoopbackCallbacks:
                     status = 409
                 else:
                     status = receiver.attempt.receive(self.path, host)
-                # The callback has already been consumed. A no-content response
-                # lets the browser keep its current document without loading a
-                # localhost receipt page.
-                self.send_response(204 if status == 200 else status)
+                # The acknowledgment is already consumed. The static page can
+                # close a fresh browser tab without participating in dispatch.
+                body = CALLBACK_PAGE if status == 200 else b''
+                self.send_response(status)
                 self.send_header('Cache-Control', 'no-store')
                 self.send_header('Referrer-Policy', 'no-referrer')
                 self.send_header('Connection', 'close')
-                if status != 200:
-                    self.send_header('Content-Length', '0')
+                self.send_header('Content-Length', str(len(body)))
+                if body:
+                    self.send_header('Content-Type', 'text/html; charset=utf-8')
+                    self.send_header('Content-Security-Policy',
+                                     "default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
                 self.end_headers()
+                if body:
+                    self.wfile.write(body)
 
         port = self.attempt.prepared.callbacks.port if self.attempt is not None else 0
         self.server = self.server_factory(('127.0.0.1', port), Handler)
@@ -327,10 +351,19 @@ class _CallbackServer(HTTPServer):
 class ProjectURLTransport:
     """One project or title-only direct-area dispatch; the shared service owns task read-back."""
     def __init__(self, policy=WritePolicy(), *, validate_destination=None, run=subprocess.run,
-                 receiver_factory=LoopbackCallbacks, clock=monotonic, nonce_factory=None):
+                 receiver_factory=None, clock=monotonic, nonce_factory=None):
         self.policy, self.validate_destination = policy, validate_destination
         self.run, self.receiver_factory, self.clock = run, receiver_factory, clock
         self.nonce_factory = nonce_factory or (lambda: token_hex(32))
+
+    def _receiver(self):
+        if self.receiver_factory is not None:
+            return self.receiver_factory(clock=self.clock, ttl=60)
+        bundle = os.environ.get('THINGS_CALLBACK_APP')
+        if bundle:
+            from .app_callbacks import AppCallbacks
+            return AppCallbacks(bundle, clock=self.clock, ttl=60)
+        return LoopbackCallbacks(clock=self.clock, ttl=60)
 
     def _validate(self, destination, fields):
         if self.validate_destination is None:
@@ -371,8 +404,8 @@ class ProjectURLTransport:
         attempt = None
         try:
             self._validate(destination, fields)
-            with self.receiver_factory(clock=self.clock, ttl=60) as receiver:
-                address = CallbackAddress(receiver.port, self.nonce_factory())
+            with self._receiver() as receiver:
+                address = receiver.address(self.nonce_factory())
                 prepared = prepare_add(fields, destination, address)
                 attempt = AddAttempt(prepared, self.policy, ttl=60, clock=self.clock)
                 receiver.attach(attempt)

@@ -60,6 +60,23 @@ class FixtureRun:
             "time": datetime.now(timezone.utc).isoformat(),
         }, ref={"kind": kind, "native_id": ref})
 
+    def authorize_existing_dispatch(self, payload):
+        ref, parent = self.ledger.owned("A")
+        if (ref != {"kind": "task", "native_id": payload["id"]}
+                or payload["parent_context"] != {"project_id": parent["native_id"], "area_id": None}):
+            raise BridgeError("FIXTURE_SCOPE", "Existing-task writes are limited to the exact owned fixture.")
+        key, value = next(iter(payload["fields"].items()))
+        if key == "project_id" and self.ledger.owned("D")[0] != {"kind": "project", "native_id": value}:
+            raise BridgeError("FIXTURE_SCOPE", "Movement requires the exact owned destination project.")
+        action = f"{key}-{value}" if key in {"status", "deadline"} else key
+        if key == "status" and value == "open":
+            action += "-" + payload["status"]
+        path = self.ledger.path.parent / f"A-exec-{action}.json"
+        with path.open("x") as stream:
+            json.dump(payload, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+
     def native(self, label, operation, *args, capture=None, review=None):
         ref, parent = self.ledger.owned(label)
         if review is not None and (operation != "trash" or review["ref"] != ref):
@@ -220,6 +237,7 @@ class FixtureAdapter(ThingsAppleScriptAdapter):
     def __init__(self, run, policy):
         self.fixture_run = run
         super().__init__(policy)
+        self.transport.existing_scope = run.authorize_existing_dispatch
         self.url_transport = ProjectURLTransport(policy, validate_destination=self.prepare_creation)
         self.project_transport = ProjectContainerURLTransport(policy, validate_destination=self.prepare_project)
         # Guard the final dispatch paths, including internally reused transport calls.
@@ -280,8 +298,11 @@ class FixtureService(ThingsService):
             return self._write_and_verify(dispatch, expected, id)
 
 
-async def exercise(run, deadline_probe=False, move_probe=False):
-    params = StdioServerParameters(command=sys.executable, args=[__file__, "--server", str(run.ledger.path)])
+async def exercise(run, deadline_probe=False, move_probe=False, ordinary_probe=False):
+    args = [__file__, "--server", str(run.ledger.path)]
+    if ordinary_probe:
+        args.append("--ordinary-probe")
+    params = StdioServerParameters(command=sys.executable, args=args)
     with anyio.fail_after(180), open(os.devnull, "w") as stderr:
         async with stdio_client(params, errlog=stderr) as streams, ClientSession(*streams) as session:
             initialized = await session.initialize()
@@ -302,8 +323,13 @@ async def exercise(run, deadline_probe=False, move_probe=False):
             await call("things_create_project", {"fields": run.fields["P"], "execution": "execute"})
             project = run.ledger.owned("P")[0]["native_id"]
             destination = {"kind": "project", "id": project}
-            if deadline_probe or move_probe:
+            if deadline_probe or move_probe or ordinary_probe:
                 await call("things_create_task", {"fields": run.fields["A"], "destination": destination, "execution": "execute"})
+                if ordinary_probe and move_probe:
+                    await check_ordinary_move(run, call, project)
+                    return
+                if ordinary_probe:
+                    await check_ordinary(run, call, project)
                 if deadline_probe:
                     await check_deadline(run, call, project)
                 if move_probe:
@@ -391,6 +417,65 @@ async def check_deadline(run, call, project):
     print("deadline cleared with verified exact ID, parent, activation, notes, title, tags and status")
 
 
+async def check_ordinary(run, call, project):
+    target = run.ledger.owned("A")[0]["native_id"]
+    args = {"id": target, "include_parent": True, "include_activation_date": True}
+    expected = await call("things_get_task", args)
+    assert expected["parent_context"] == {"project_id": project, "area_id": None}
+    when = (date.today() + timedelta(days=3)).isoformat()
+    planned = [
+        ("title", run.fields["A"]["title"] + " edited"),
+        ("notes", "Updated notes\n雪"),
+        ("deadline", "2030-02-04"),
+        ("deadline", None),
+        ("when", when),
+        ("status", "completed"),
+        ("status", "open"),
+        ("status", "canceled"),
+        ("status", "open"),
+    ]
+    for key, value in planned:
+        request = {"id": target, "fields": {key: value}, "execution": "execute"}
+        if (key, value) == ("status", "completed"):
+            response = await call("things_complete_task", {"id": target, "execution": "execute"})
+        else:
+            response = await call("things_update_task", request)
+        assert response["outcome"] == "verified" and response["id"] == target
+        observed = await call("things_get_task", args)
+        if key == "when":
+            assert observed["task"]["activation_date"][:10] == when
+            for field in ("activation_date", "activation_date_state"):
+                expected["task"][field] = observed["task"][field]
+        else:
+            expected["task"][key] = value
+        assert expected == observed
+    await call("things_update_task", {"id": project, "fields": {"title": "Outside fixture"}, "execution": "execute"},
+               error="ITEM_KIND_UNSUPPORTED")
+
+
+async def check_ordinary_move(run, call, source):
+    await call("things_create_project", {"fields": run.fields["D"], "execution": "execute"})
+    target = run.ledger.owned("A")[0]["native_id"]
+    dest, _ = run.ledger.owned("D")
+    read = {"id": target, "include_parent": True, "include_activation_date": True}
+    before = await call("things_get_task", read)
+    assert before["parent_context"] == {"project_id": source, "area_id": None}
+    request = {"id": target, "fields": {"project_id": run.info["run_id"] + "-missing"}, "execution": "execute"}
+    await call("things_update_task", request, error="DESTINATION_INELIGIBLE")
+    baseline = run.capture()
+    request["fields"]["project_id"] = dest["native_id"]
+    try:
+        result = await call("things_update_task", request)
+    finally:
+        # Even an unverified acknowledgment can follow an actual native move.
+        _, row = run.observed("A")
+        if row is not None and row["project"] == dest["native_id"]:
+            run.ledger.record_verified_project_move("A", baseline, run.capture(moved_parent=dest))
+    assert result["outcome"] == "verified" and result["id"] == target
+    expected = {**before, "parent_context": {"project_id": dest["native_id"], "area_id": None}}
+    assert (await call("things_get_task", read)) == expected
+
+
 async def check_move(run, call, source_id):
     await call("things_create_project", {"fields": run.fields["D"], "execution": "execute"})
     dest, _ = run.ledger.owned("D")
@@ -422,13 +507,17 @@ def main():
     modes.add_argument("--cleanup", type=Path, help="Reconcile an existing fixture ledger without rerunning creation.")
     parser.add_argument("--deadline-probe", action="store_true", help="With --run, create one project and one task for the deadline probe.")
     parser.add_argument("--move-probe", action="store_true", help="With --run, use two projects and one task for movement validation.")
+    parser.add_argument("--ordinary-probe", action="store_true", help="Exercise production ordinary-task edits through scoped stdio.")
     args = parser.parse_args()
     if (args.deadline_probe or args.move_probe) and not args.run:
         parser.error("Probe options require --run.")
+    if args.ordinary_probe and not (args.run or args.server):
+        parser.error("Ordinary probe requires --run.")
     os.umask(0o077)
     if args.server:
         policy = WritePolicy(True)
-        anyio.run(serve, FixtureService(FixtureAdapter(FixtureRun(FixtureLedger(args.server)), policy), policy))
+        service = ThingsService if args.ordinary_probe else FixtureService
+        anyio.run(serve, service(FixtureAdapter(FixtureRun(FixtureLedger(args.server)), policy), policy))
     elif args.cleanup:
         remaining = FixtureRun(FixtureLedger(args.cleanup)).cleanup()
         print("cleanup preview", remaining)
@@ -438,7 +527,7 @@ def main():
         run = FixtureRun(ledger)
         print("ledger", ledger.path, flush=True)
         try:
-            anyio.run(exercise, run, args.deadline_probe, args.move_probe)
+            anyio.run(exercise, run, args.deadline_probe, args.move_probe, args.ordinary_probe)
         finally:
             remaining = run.cleanup()
             print("cleanup preview", remaining)

@@ -60,6 +60,6 @@ After Mac setup, register read-only:
 
 Remove with **codex mcp remove things3-everywhere**. Registration syntax was checked against official docs and local CLI help; registration was not performed.
 
-For phone-only use, begin with [Guide A](iphone-shortcuts.md), run manually, then test while locked before keeping a daily trigger. Only one daily sender should be enabled.
+For phone-only use, begin with [Guide A](https://github.com/gongahkia/things3-everywhere/blob/6c962a8/docs/iphone-shortcuts.md), run manually, then test while locked before keeping a daily trigger. Only one daily sender should be enabled.
 
-The smallest later Things write is one user-identified disposable creation, previewed first and executed once using both explicit controls in the [manual write procedure](manual-write-test.md). Cleanup is manual. A later synthetic Telegram delivery uses **digest send-once --fake --execute** only after private configuration and destination review in [Telegram setup](telegram-setup.md).
+The smallest later Things write is one user-identified disposable creation, previewed first and executed once using both explicit controls in the [manual write procedure](manual-write-test.md). Cleanup is manual. A later synthetic Telegram delivery uses **digest send-once --fake --execute** only after private configuration and destination review in [Telegram setup](https://github.com/gongahkia/things3-everywhere/blob/6c962a8/docs/telegram-setup.md).

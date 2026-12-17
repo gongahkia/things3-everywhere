@@ -9,8 +9,8 @@ nothing was staged, committed, pushed, reset, cleaned, or discarded.
 | File | Result |
 | --- | --- |
 | `README.md` (historical; removed in a later revision) | Phone-first starting sequence; links distinguished implemented Mac features, phone recipes, and future work. |
-| [iPhone Shortcuts](iphone-shortcuts.md) | Current requirements, explicit variable/property selection, read-only date-filter briefing, daily 8:30 AM setup and locked-phone test, single selected-item completion with cancellation. |
-| [Phone Telegram](iphone-telegram.md) | Private setup, explicit request/receipt variable wiring, standalone synthetic send test, offline Unicode/length preflight, fixed destination and error/privacy limitations. |
+| [iPhone Shortcuts](https://github.com/gongahkia/things3-everywhere/blob/6c962a8/docs/iphone-shortcuts.md) | Current requirements, explicit variable/property selection, read-only date-filter briefing, daily 8:30 AM setup and locked-phone test, single selected-item completion with cancellation. |
+| [Phone Telegram](https://github.com/gongahkia/things3-everywhere/blob/6c962a8/docs/iphone-telegram.md) | Private setup, explicit request/receipt variable wiring, standalone synthetic send test, offline Unicode/length preflight, fixed destination and error/privacy limitations. |
 | [Verification checklist](verification.md) | Selected-item guard and phone delivery preflight checks; distinction between Python tests and pending device verification. |
 | This report | Sources, corrections, checks, and shortest first-use sequence. |
 
@@ -97,11 +97,11 @@ and completion stay blocked by recurrence safety. Things Cloud sync is unverifie
 
 ## Shortest first use
 
-1. On iPhone, build [Guide A](iphone-shortcuts.md) and run it manually with local
+1. On iPhone, build [Guide A](https://github.com/gongahkia/things3-everywhere/blob/6c962a8/docs/iphone-shortcuts.md) and run it manually with local
    notifications only. No Mac setup is required.
 2. Check an empty and populated result, then test a temporary Time of Day trigger
    with the phone locked. Only then keep the daily 8:30 AM Singapore trigger.
-3. Add manual completion or [Telegram](iphone-telegram.md) separately if wanted;
+3. Add manual completion or [Telegram](https://github.com/gongahkia/things3-everywhere/blob/6c962a8/docs/iphone-telegram.md) separately if wanted;
    begin with the disposable/synthetic tests. Enable one daily sender initially.
 
 For the independent Mac route, follow [Mac setup](mac-setup.md); the first safe

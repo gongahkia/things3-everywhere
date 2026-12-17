@@ -1,11 +1,9 @@
 # Things3 Everywhere
 
-Release-facing documentation checked **2026-11-19**. This is the Mac-local setup and verification
-guide. For independent phone use, see [iPhone Shortcuts](iphone-shortcuts.md).
-For digest commands, see [digest and Telegram setup](telegram-setup.md).
+Release-facing documentation checked **2026-12-05**. This is the Mac-local setup and verification
+guide for the local Things3Everywhere bridge.
 
-The local MCP requires no manually constructed Apple Shortcut. The separate
-phone guide is an earlier optional workflow, not a Mac MCP setup step. Install
+Install
 Things 3 and the locked Python dependencies, configure an MCP client with the
 absolute launcher path, and grant normal Automation access when needed.
 
@@ -13,20 +11,21 @@ A local bridge to Things 3 through supported automation interfaces. Version
 `0.1.0` provides a reusable Python adapter, a CLI, and a local stdio MCP server for Codex.
 It is not an independent task manager or an official Cultured Code product.
 
-**Writes are disabled by default.** The original Tranche 01 development Mac
+**New MCP connections start Interactive by default.** Reads and previews run
+without a confirmation. Live execution needs server authorization. An explicit
+`THINGS_ALLOW_WRITES=false` keeps an existing registration locked read-only.
+The original Tranche 01 development Mac
 intentionally lacked Things; `APP_NOT_FOUND` was expected in that environment.
-Later verification on a Mac with Things installed established read-only access
-and the manual test results recorded in [manual handoffs](manual-handoff.md).
-Those results do not authorize automated updates or completion.
+Later Mac verification established read-only access and the tests recorded in
+[manual handoffs](manual-handoff.md). Dedicated fixture runs supplied separate
+native evidence for ordinary task mutations on Things 3.24.1, build 32401504.
 
-Schema `tranche34.0` has 22 tools and 60 operation descriptors covering Today, Inbox, title search, exact-ID single/batch reads,
+Schema `tranche37d.0` has 24 tools and 64 operation descriptors covering Today, Inbox, title search, exact-ID single/batch reads,
 collection discovery/details, scoped queries, navigation/selection, task/batch/project
 creation, native Area/tag creation, tag usage, guarded updates/completion, diagnostics and prepare/reveal/verify for
-[manual handoffs](manual-handoff.md). All write tools default to previews. Creation has a guarded execution
-path with read-back verification. **Live update and completion are blocked**:
-the reviewed AppleScript interface cannot establish recurrence safety. Their
-shared service contracts are implemented and tested with fakes. There is no
-override that asserts a real task is nonrepeating.
+[manual handoffs](manual-handoff.md). Write tools default to preview or require
+separate approval. Live ordinary task changes require write opt-in, exact-ID
+readback and the build-scoped eligibility checks below.
 The owner accepts Classification B registered evidence equivalence for this
 v0.1.0 candidate; exact raw declarations from the embedded client remain
 inaccessible. See [release policy and testing limits](release-readiness.md) and
@@ -131,11 +130,9 @@ server configuration. No credentials are needed. To check digest behavior too:
 
 ```sh
 THINGS_ALLOW_WRITES=false .venv/bin/things3-everywhere digest preview --fake
-THINGS_ALLOW_WRITES=false .venv/bin/things3-everywhere digest send-once --fake
 ```
 
-Both print synthetic text; the second is a dry run and makes zero Telegram
-requests. Do not add `--execute` during read-only verification.
+This prints a synthetic local preview.
 
 **On the target Mac only**, inspect the Things dictionary manually as described
 above. Then run the diagnostic and the bounded MCP read check:
@@ -160,7 +157,7 @@ tool discovery, Today, Inbox, a synthetic unlikely-to-match title search, and
 get-by-ID for one item from those bounded results. Each list is limited to **3**
 items. With no item available, lookup is explicitly **SKIPPED**, not fabricated.
 It formats the returned Today subset locally in memory; the usual partial-list
-notice applies if capped. It never calls Telegram or a mutation tool.
+notice applies if capped. The checker is read-only.
 
 Only counts, schema-check outcomes, and allowlisted error codes are printed.
 Task titles, notes, IDs, and digest text stay in the local process; no response
@@ -173,8 +170,7 @@ never changes mode after failure.
 A live PASS establishes successful reads and validated structure, not equality
 with the Things UI. Compare privately in Things and record that separately.
 Things determines Today using the target Mac's local state/day; the digest's
-date heading uses Asia/Singapore. Synchronization to iPhone/Things Cloud, live
-writes, Telegram delivery, and locked-phone execution remain separate tests.
+date heading uses Asia/Singapore by default. Run native writes separately with the fixture ledger.
 The [controlled write test](manual-write-test.md) is user-invoked and is not part
 of this runbook. No Codex registration is required to run the MCP check.
 
@@ -183,7 +179,7 @@ of this runbook. No Codex registration is required to run the MCP check.
 After `uv sync --frozen`, from the repository root:
 
 ```sh
-codex mcp add things3-everywhere --env THINGS_ALLOW_WRITES=false -- "$PWD/.venv/bin/things3-everywhere-mcp"
+codex mcp add things3-everywhere -- "$PWD/scripts/run_mcp.sh"
 codex mcp list
 ```
 
@@ -200,8 +196,8 @@ THINGS_ALLOW_WRITES=false .venv/bin/things3-everywhere-mcp
 ```
 
 This waits for MCP protocol messages on stdin. Startup, reads and previews open no
-network listener. Only an authorized project creation opens a bounded loopback
-callback receiver; see [creation routing](destination-creation.md).
+network listener. URL-backed creation opens a bounded loopback callback
+receiver. See [creation routing](destination-creation.md).
 Stdout contains only protocol traffic; redacted diagnostics use stderr.
 
 ## Tool contract
@@ -214,8 +210,8 @@ Stdout contains only protocol traffic; redacted diagnostics use stderr.
 | `things_search` | Required `query`; matches open task titles with Things' AppleScript `contains` semantics. Same result options. No notes, completed-task or Logbook search. |
 | `things_get_task` | Required stable `id`; includes notes. Missing ID returns `NOT_FOUND`. |
 | `things_create_task` | `fields` with required title; optional top-level destination and execution. Inbox retains existing fields; project execution supports title, notes (10,000 characters), existing tags and date-only deadline; direct area execution supports title only and remains live untested. Defaults to preview. |
-| `things_update_task` | Required stable `id` and nonempty `fields`; preview available, live execution blocked by recurrence safety. |
-| `things_complete_task` | Required stable `id`; preview available, live execution blocked by recurrence safety. |
+| `things_update_task` | Preview or execute one change for an eligible task ID. Supports title, notes, replacing or clearing tags, deadline, scheduling, status, and moves between Inbox and open ordinary projects without an area. |
+| `things_complete_task` | Preview or complete one eligible open task by exact stable ID. |
 | `things_prepare_manual_change` | One stable ID, operation and replacement value; private 15-minute snapshot, no UI or task mutation. |
 | `things_reveal_manual_change` | Explicitly approved UI reveal using the returned session ID; no task mutation. |
 | `things_list_collections` | Bounded project/area/tag/built-in discovery; stable IDs and process-local pagination. |
@@ -237,25 +233,28 @@ this live adapter). A missing start-date field means unsupported, not unschedule
 | --- | --- |
 | `title` | Nonblank text, at most 500 characters. Replacement only; cannot clear. |
 | `notes` | Text, at most 20,000 characters. Replacement only; `""` explicitly clears. |
-| `tags` | At most 25 distinct existing names, each at most 80 characters. Replacement only; `[]` explicitly clears. Commas, newlines and surrounding whitespace are rejected. Missing or ambiguous tag names reject creation before dispatch. |
-| `deadline` | Valid `YYYY-MM-DD` local calendar date, maps to Things' `due date`. Not a start date. Clearing via null is explicitly unsupported pending verification. |
+| `tags` | Up to 25 distinct existing names, each at most 80 characters. Updates replace the task's tags, and `[]` clears them. |
+| `deadline` | A local date in `YYYY-MM-DD`. On update, `null` clears the due date. |
+| `when` | On update, schedule an open task without a reminder for a local date in `YYYY-MM-DD`. On creation, scheduling remains preview-only. |
+| `status` | Use `canceled` or `completed` on an open task and `open` on a completed or canceled task. |
+| `project_id` | Move an open task from Inbox or an open ordinary project without an area to another such project. Supply the exact destination ID. |
+| `destination` | Move an unheaded, open, unscheduled project task to Inbox with `{"kind":"builtin","id":"Inbox"}`. |
 
-Omitted fields remain unchanged on updates. There is no append/merge mode.
-`start_date`, recurrence, checklists, headings, placement inside `fields`, and all
-other fields produce explicit errors. Destination is a separate top-level creation
+Executed updates take one field at a time and verify the exposed unchanged
+fields. Reminder, checklist, heading and recurrence changes are unavailable.
+Destination is a separate top-level creation
 argument. Project notes are capped at 10,000 characters, retaining the 20,000
 Inbox limit. One combined project request passed live acceptance. Direct areas
 share the URL route with title-only execution; additional area fields remain
-preview-only until separately accepted. See [destination semantics](destination-creation.md). No deletes, bulk mutations, template
-changes, arbitrary script/shell execution, or database access are exposed.
+preview-only until separately accepted. [Destination semantics](destination-creation.md)
 
 ## Write safety
 
-Live creation needs **both** `THINGS_ALLOW_WRITES=true` on the launching process
-and `execution: "execute"` on that individual call. The exact string `true` is
-required; other values fail closed. A global opt-in never changes preview
-behavior. The service, adapter, transport, URL attempt and fixed opener enforce
-their write gates. Inbox uses the existing AppleScript handler. Future interfaces must call the shared service.
+Live execution needs a permit for the exact operation and
+`execution: "execute"` on that call. See [permission setup and migration](permissions.md)
+for scoped sessions, forms and compatibility modes. The standalone task CLI
+retains its legacy environment opt-in. Native eligibility and verification apply
+to both surfaces.
 
 Results distinguish `preview`, `verified`, `accepted_unverified` and `unknown`.
 Errors include a fixed code/message and outcome. A creation preview resolves the destination and requested existing tags, and
@@ -271,9 +270,50 @@ before a manual retry; this bridge offers no rollback or transaction with Things
 Other apps and Cloud sync can change tasks between calls. Cloud sync was not
 tested and is not a success criterion for local verification.
 
-Use the [manual disposable-task procedure](manual-write-test.md) only when
-you explicitly choose to test a real write later. Leave Codex registered with
-writes disabled during that separate CLI test.
+Use `things_server_info` to check the effective permission profile. Find the
+task, inspect its exact ID, and preview the change before requesting execution.
+Existing-task mutations are reviewed on Things 3.24.1 build
+32401504. They use a bounded, read-only SQLite snapshot of the exact target and
+project relationships, followed by an exact-ID AppleScript mutation and readback.
+For an ordinary task under a heading, the gate resolves the exact heading and
+project and checks the resulting project against AppleScript. Moving headed
+tasks and moves involving areas remain outside the supported scope. The gate
+rejects recurring, ambiguous and mismatched observations, and unreviewed builds
+or schemas. These checks are sequential with respect to other Things clients and
+Cloud sync.
+
+### Browser behavior
+
+Reads, previews, ordinary task updates and Inbox creation use AppleScript.
+Project creation and task creation in a project or directly in an area use
+Things URLs. The launcher automatically checks the compatible background
+callback app in `~/Applications/Things3Everywhere Callback.app`.
+Building it requires Apple's Swift command line tools. It runs on demand and
+exits after two seconds. It handles only its own callback scheme and hands
+acknowledgments to the waiting bridge over a private local socket. The default
+browser assignment and normal Codex registration stay intact.
+
+```sh
+.venv/bin/python scripts/install_callback_app.py
+```
+
+The installer is idempotent. Pass `--repair` to rebuild a recognized incompatible
+bundle. Set `THINGS_CALLBACK_APP` only for a nonstandard location. Start a fresh
+server after installation or repair. If `things_server_info` reports an
+unavailable helper, fix it or explicitly configure `THINGS_CALLBACK_MODE=http`
+for browser callbacks. HTTP acknowledgment preserved Helium's exact tab set in
+acceptance and briefly brought the browser to the foreground.
+The bridge independently reads back the native object on either route and
+never switches routes or retries after dispatch. If creation is uncertain,
+inspect its returned ID when available before any new attempt.
+
+On macOS 26.5.2 and Things 3.24.1 (32401504), the background app delivered
+verified project and task receipts without either it or Helium coming to the
+foreground. Helium's exact window and tab IDs stayed the same. Things itself
+can still come forward when opening a Things URL.
+
+Call `things_server_info` on the current connection and start a fresh client
+session if `disk_changed_since_start` is true.
 
 ## Architecture and verification
 
@@ -281,13 +321,13 @@ writes disabled during that separate CLI test.
 | --- | --- |
 | `src/things3_everywhere/adapter.py`, `transport.py`, `things.applescript` | Supported AppleScript adapter; fixed source, JSON data on stdin, bounded subprocess timeouts, sanitized errors. |
 | `model.py`, `validation.py`, `safety.py`, `service.py` | Reusable task model, validation, policy, preview/execute handling and read-back verification. |
-| `tools.py`, `server.py` | Eleven MCP schemas/handlers and stdio transport using the official MCP SDK. |
+| `tools.py`, `server.py` | 24 MCP tool declarations and stdio transport using the official MCP SDK. |
 | `cli.py`, `runtime.py` | Local diagnostics, calls, and environment wiring. |
 | `tests/` | Synthetic adapter, subprocess and MCP protocol tests. Never real Things tasks. |
 
 The MCP SDK is pinned to `mcp==1.28.0`; all resolved dependencies and hashes are
 in `uv.lock`, and the build backend is pinned. The SDK brings transitive web
-packages, but this project starts only stdio. The foundation starts no web server, scheduler, daemon, sync engine, or replacement task store. The optional digest sender added in tranche 02 is an explicitly invoked outbound client; see [digest and Telegram setup](telegram-setup.md).
+packages. The bridge starts stdio and uses an ephemeral localhost callback receiver for URL creation. Things Cloud handles synchronization.
 
 ```sh
 uv run --frozen python -m unittest discover -s tests -v

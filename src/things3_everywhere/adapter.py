@@ -40,11 +40,14 @@ def parse_task(row, *, include_notes=True, include_activation_date=False) -> Tas
 
 
 class ThingsAppleScriptAdapter:
-    def __init__(self, policy=WritePolicy(), *, transport=None, app_path=None, url_transport=None, project_transport=None):
+    def __init__(self, policy=WritePolicy(), *, transport=None, app_path=None, url_transport=None,
+                 project_transport=None, callback_config=None):
         self.policy = policy
         self.transport = transport or AppleScriptTransport(policy, app_path=app_path)
+        self.native_existing_writes = isinstance(self.transport, AppleScriptTransport)
         self.url_transport = url_transport
         self.project_transport = project_transport
+        self.callback_config = callback_config
 
     def _page(self, response, limit, include_notes):
         rows = response.get("rows")
@@ -320,7 +323,9 @@ class ThingsAppleScriptAdapter:
         request = request_value(fields, area_id)
         self.policy.require(execution)
         require_support(request)
-        transport = self.project_transport or ProjectContainerURLTransport(self.policy, validate_destination=self.prepare_project)
+        transport = self.project_transport or ProjectContainerURLTransport(
+            self.policy, validate_destination=self.prepare_project,
+            receiver_factory=self.callback_config.receiver if self.callback_config else None)
         return transport.create_project(fields, area_id=area_id, execution=execution)
 
     def check_project_backend(self):
@@ -393,7 +398,9 @@ class ThingsAppleScriptAdapter:
         if backend == "things_url":
             if self.url_transport is None:
                 from .url_creation import ProjectURLTransport
-                self.url_transport = ProjectURLTransport(self.policy, validate_destination=self.prepare_creation)
+                self.url_transport = ProjectURLTransport(
+                    self.policy, validate_destination=self.prepare_creation,
+                    receiver_factory=self.callback_config.receiver if self.callback_config else None)
             return self.url_transport.create_task(fields, destination, execution=execution)
         response = self.transport.call("create", {"fields": fields, "execution": execution, "destination": destination})
         try:
@@ -412,6 +419,15 @@ class ThingsAppleScriptAdapter:
         v.task_id(id)
         self.policy.require(execution)
         self._reject_existing_mutation()
+
+    def dispatch_existing_task(self, id, fields, status, parent, execution):
+        response = self.transport.call("mutate_existing", {
+            "id": id, "fields": fields, "status": status, "parent_context": parent, "execution": execution,
+        })
+        if response != {"ok": True, "id": id}:
+            raise BridgeError("WRITE_UNVERIFIED", "The native acknowledgment did not match the exact task. Inspect Things before retrying.",
+                              outcome="accepted_unverified", affected_id=id)
+        return id
 
     @staticmethod
     def _reject_existing_mutation():

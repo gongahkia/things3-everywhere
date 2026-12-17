@@ -77,8 +77,8 @@ def main():
            production_platform='darwin_required', verified_runtime='3.11.16')
     record('dependency_versions', 'source_only', all(importlib.metadata.version(k) == v for k, v in
         (('mcp', '1.28.0'), ('anyio', '4.15.1'), ('jsonschema', '4.26.0'))))
-    record('inventory', 'source_only', len(source['tools']) == 23 and
-           len(source['operation_capabilities']['operations']) == 63 and source['schema_version'] == 'tranche37d.0',
+    record('inventory', 'source_only', len(source['tools']) == 24 and
+           len(source['operation_capabilities']['operations']) == 64 and source['schema_version'] == 'tranche37d.0',
            schema=source['schema_version'], tools=len(source['tools']),
            operations=len(source['operation_capabilities']['operations']), hashes=source['hashes'])
     commands = [

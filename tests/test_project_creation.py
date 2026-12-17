@@ -99,6 +99,7 @@ class URLRuntime:
                 h.send_response = lambda status: runtime.statuses.append(status)
                 h.send_header = Mock()
                 h.end_headers = Mock()
+                h.wfile = Mock()
                 h.do_GET()
             def handle_request(server):
                 server.requests += 1
@@ -260,7 +261,7 @@ class IntegratedProjectTests(unittest.TestCase):
             self.error('UNKNOWN_TAG', lambda: self.service.create_task({'title': 'T', 'tags': [name]}, 'execute', PROJECT))
         self.assertEqual(self.url.binds, [])
         self.reads.calls.clear()
-        self.reads.drop_tag_after = 3
+        self.reads.drop_tag_after = 2
         self.error('UNKNOWN_TAG', lambda: self.service.create_task({'title': 'T', 'tags': ['Existing']}, 'execute', PROJECT))
         self.assertEqual(self.url.sends, [])
         self.assertTrue(self.url.servers[0].closed)
@@ -312,7 +313,7 @@ class IntegratedProjectTests(unittest.TestCase):
         run.assert_not_called()
 
     def test_destination_changes_before_dispatch_close_receiver_without_send(self):
-        self.reads.change_after = 3
+        self.reads.change_after = 2
         self.error('DESTINATION_INELIGIBLE', self.create)
         self.assertEqual(self.url.sends, [])
         self.assertTrue(self.url.servers[0].closed)
@@ -321,7 +322,7 @@ class IntegratedProjectTests(unittest.TestCase):
         original = self.reads.call
         def delayed(operation, payload):
             result = original(operation, payload)
-            if len(self.reads.calls) == 3:
+            if len(self.reads.calls) == 2:
                 self.url.now = 50
             return result
         self.reads.call = delayed

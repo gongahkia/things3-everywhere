@@ -1,23 +1,9 @@
 # Installation and operations
 
-Current source is `tranche37d.0` (23 tools / 63 descriptors). The historical
-registered/release evidence below remains `tranche34.0`; new source behavior
-requires [fresh registered acceptance](tranche-36-acceptance.md). Do not overwrite
-or claim new contents for the accepted candidate before acceptance and a separate
-rebuild. New read-only summary contract: [project summaries](project-summaries.md).
-
-Tranche 37D adds individually approved task creation through a trusted local host.
-The source activation gate remains closed until production-style synthetic client
-acceptance. Ordinary process write policy stays false; only a matching one-use
-creation permit reaches the native task dispatcher. Chat and outer tool permission
-are insufficient. Current behavior: [approved creation](approved-creation.md).
-Historical CLI fallback remains [manual creation](manual-write-test.md).
-
-Version `0.1.0` uses schema `tranche34.0`, 22 MCP tools and 60 operation
-descriptors. Current owner decisions, registered evidence equivalence and release
-qualifications are in the [release-gate record](v0.1.0-release-gate.md).
-Project-owned material is [MIT licensed](../LICENSE); dependencies retain
-[their own terms](license-dependencies.md).
+Things3Everywhere runs locally over stdio with Things 3 as the task store.
+The current source has 24 tools and 64 operation descriptors. New connections
+start Interactive. A deliberate read-only startup configuration stays locked.
+Reconnect when changing the checkout or startup configuration. [Mac setup](mac-setup.md) · [Architecture](architecture.md) · [Permissions](permissions.md)
 
 Use macOS with Things 3 installed and open. Install Python >=3.11 and uv first;
 `python3 scripts/setup.py` validates these prerequisites without changes.
@@ -30,8 +16,9 @@ The lockfile is authoritative; do not regenerate it just to bypass an install er
 Run `.venv/bin/things3-everywhere health` for task-free runtime metadata and app/
 dictionary compatibility. Detection alone does not test Automation consent.
 macOS requests Automation permission for the launching app to control Things on
-first actual access. No Full Disk Access, cloud credentials or database access
-is required. Explicit `python3 scripts/setup.py --apply --live` adds bounded
+first actual access. Ordinary reads require no database access. Existing-task
+writes use the local read-only observer. Explicit
+`python3 scripts/setup.py --apply --live` adds bounded
 production reads; alternatively use the live checker below. A missing Things app
 blocks installation verification even if dependencies installed successfully.
 No data is deleted to repair failed installation.
@@ -92,7 +79,7 @@ platform, non-secret instance ID, UTC service start time, monotonic uptime, writ
 policy, app detection, capability categories and bounded session counts/limits.
 The ID is a diagnostic namespace, not an authentication token or session secret.
 `capabilities.operation_capabilities`, introduced in `tranche19.0`, describes
-implementation, authorization and scoped acceptance states for the current 23 tools.
+implementation, authorization and scoped acceptance states for the current 24 tools.
 Select the applicable operation/creation combination; the metadata grants no
 permission and does not probe backend operation health. See the
 [capability contract](capabilities.md) and [Tranche 19 report](tranche-19-report.md).
@@ -108,7 +95,7 @@ Repeated calls on one retained service have the same instance ID. A fresh servic
 has a new ID. Compare IDs on the actual Codex connection; a standalone health
 command or checker creates a different process and cannot diagnose routing of a
 historical conversational call. Missing current tools or an older schema can
-indicate older code or cached discovery. Require 23 tools, 63 descriptors
+indicate older code or cached discovery. Require 24 tools, 64 descriptors
 and schema `tranche37d.0`, then inspect the operation descriptors. Do not infer the old session-loss
 cause from this observation. No automatic reconnection or snapshot restoration
 is performed.
@@ -162,11 +149,11 @@ The opt-in production check is:
 THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_mcp.py --live
 ```
 
-It discovers 23 tools, checks repeated diagnostic identity and read-only
+It discovers 24 tools, checks repeated diagnostic identity and read-only
 policy, then reads at most three Today/Inbox/search records and one stable ID.
 Only counts and statuses are printed; task content remains in memory. A lookup
 may be explicitly skipped when bounded pages are empty. Health never reads tasks;
-the live checker does. Neither sends Telegram requests. Guarded Logbook lookup
+the live checker does. Guarded Logbook lookup
 is separately read-only verified as recorded in the tranche report.
 
 GitHub Actions runs portable Ubuntu tests with Python 3.11.16 and frozen uv
@@ -189,14 +176,14 @@ assertions and timeout intact while investigating timing under suite load.
 
 ## Workspace reads in local Codex
 
-The local Codex CLI is the primary client. Optional legacy integrations are
-independent of this MCP; no Telegram, hosted service, phone workflow or UI is
-required. See [workspace reads](workspace-reads.md) for tool arguments, filters,
+The local Codex CLI is the primary client. Things Cloud handles cross-device
+synchronization. See [workspace reads](workspace-reads.md) for tool arguments, filters,
 English-only list resolution, projection and cursor errors. The installed backend
 uses AppleScript for reads/Inbox creation and the official URL scheme for
-project creation with title, notes, existing tags and date-only deadline. Areas
-share that route with separately accepted historical title-only controls; optional area
-fields remain blocked; see [creation routing](destination-creation.md). Diagnostics describe implemented capability; app detection
+project creation with title, notes, existing tags and date-only deadline. A
+title-only project inside an Area passed historical acceptance. Direct-area task
+placement remains live untested. See [creation routing](destination-creation.md).
+Diagnostics describe implemented capability; app detection
 does not establish permission, dictionary or scope availability.
 
 Finish handoffs, reconnect the existing server after these schema changes, and

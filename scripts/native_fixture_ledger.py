@@ -9,7 +9,22 @@ from things3_everywhere.errors import BridgeError
 from things3_everywhere.fixture_ledger import FixtureLedger
 from things3_everywhere.observation import ObservationSource
 
-from compare_native_observations import read_json
+MAX_FILE_BYTES = 4_000_000
+
+
+def _unique_object(pairs):
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("Duplicate JSON keys.")
+    return value
+
+
+def read_json(path):
+    with path.open("rb") as stream:
+        body = stream.read(MAX_FILE_BYTES + 1)
+    if len(body) > MAX_FILE_BYTES:
+        raise ValueError("Fixture file exceeds 4 MB.")
+    return json.loads(body, object_pairs_hook=_unique_object)
 
 
 def main():

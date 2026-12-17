@@ -5,6 +5,7 @@ from importlib.metadata import version
 from pathlib import Path
 import os
 import platform
+import plistlib
 import subprocess
 import sys
 from time import monotonic
@@ -56,8 +57,16 @@ class RuntimeInfo:
 
     def read(self):
         try:
-            find_app(os.environ.get("THINGS_APP_PATH"))
+            app = find_app(os.environ.get("THINGS_APP_PATH"))
             detection = {'detected': True, 'error_code': None}
+            try:
+                from .native_observer import BUILD
+                with (app / "Contents/Info.plist").open('rb') as stream:
+                    build = plistlib.load(stream).get('CFBundleVersion')
+                if isinstance(build, str) and build.isascii() and build.isdigit():
+                    detection.update(build=build, existing_task_build_reviewed=build == BUILD)
+            except (TypeError, OSError, plistlib.InvalidFileException):
+                pass
         except BridgeError as error:
             detection = {'detected': False, 'error_code': error.code}
         except Exception:
@@ -126,7 +135,7 @@ class RuntimeInfo:
                                                      'area': 'implemented_live_placement_untested'},
                              'url_callbacks': {'host': '127.0.0.1', 'port': 'dynamic', 'ttl_seconds': 60, 'request_byte_cap': 8192},
                              'creation_verification': 'exact_id_content_and_direct_placement',
-                             'existing_update_completion': 'blocked_recurrence_unknown',
+                             'existing_update_completion': 'ordinary_exact_id_on_reviewed_build_with_explicit_opt_in',
                              'ui': {'navigation': 'explicit_user_intent_one_show_attempt',
                                     'data_mutation': False, 'write_opt_in_required': False,
                                     'selection': 'on_demand_typed_ordinary_tasks_max_25',

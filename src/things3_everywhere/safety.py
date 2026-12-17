@@ -84,6 +84,13 @@ class WritePolicy:
                 permit.consumed = True
         return True
 
+    def dispatch(self, capability):
+        self.require('execute')
+        return True
+
+    def preview_blocker(self, capability):
+        return None if self.enabled else 'READ_ONLY'
+
 
 def require_nonrepeating(task: Task):
     if task.recurrence != "none":

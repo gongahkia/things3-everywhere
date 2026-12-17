@@ -17,7 +17,7 @@ LIST = {"limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50
 ID = {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$",
       "description": "Stable Things ID from a read tool; never a title."}
 EXECUTION = {"type": "string", "enum": ["preview", "execute"], "default": "preview",
-             "description": "Preview never mutates. Execute also requires THINGS_ALLOW_WRITES=true."}
+             "description": "Preview never mutates. Execute requires server authorization for the operation."}
 FIELDS = object_schema({
     "title": {"type": "string", "minLength": 1, "maxLength": 500},
     "notes": {"type": "string", "maxLength": 20000, "description": "Replace notes; empty string clears. No append mode."},
@@ -31,6 +31,14 @@ FIELDS["minProperties"] = 1
 CREATE_FIELDS = {**FIELDS, "required": ["title"], "properties": {**FIELDS['properties'],
     'when': {'type': 'string', 'pattern': '^(today|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
              'description': 'Preview only: requested Things Start/When, independently of deadline and destination. Only today or YYYY-MM-DD; all scheduled execution is blocked.'}}}
+UPDATE_FIELDS = {**FIELDS, "properties": {**FIELDS["properties"],
+    "deadline": {"anyOf": [FIELDS["properties"]["deadline"] | {"description": "Set the local calendar deadline."},
+                           {"type": "null", "description": "Clear the deadline."}]},
+    "status": {"enum": ["open", "completed", "canceled"], "description": "Reopen, complete or cancel."},
+    "when": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Schedule an open task for a local date."},
+    "project_id": ID | {"description": "Move an open task from Inbox or an ordinary unfiled project into an exact open ordinary unfiled project."},
+    "destination": object_schema({"kind": {"const": "builtin"}, "id": {"const": "Inbox"}}, ["kind", "id"]) |
+                   {"description": "Move an open unscheduled task from an ordinary unfiled project to Inbox."}}}
 
 
 def definition(name, description, schema, *, writing=False):
@@ -47,9 +55,9 @@ TOOL_DEFINITIONS = [
     definition("things_get_task", "Retrieve one ordinary task by stable ID. Notes are fetched and included by default; include_notes=false omits them at the source. Projects and areas require things_get_collection. Optional include_parent returns direct parent IDs without parent notes.", object_schema({"id": ID, "include_parent": {"type": "boolean", "default": False}, "include_notes": {"type": "boolean", "default": True}}, ["id"])),
     definition("things_create_task", "Preview one task. Without fields.when, omitted destination defaults to Inbox; no discovery is needed. Simplest Inbox preview: {\"fields\":{\"title\":\"Example task\"},\"execution\":\"preview\"}. Explicit Inbox destination is {\"kind\":\"builtin\",\"id\":\"Inbox\"}; native collection ID TMInboxListSource is invalid here. Project and area destinations require their exact stable IDs. Execute supports title, notes, existing tags and date-only deadline in Inbox or an exact project ID. Direct area execution supports title only; optional area fields remain preview-only. Notes max 10000 Unicode characters for URL destinations, 20000 for Inbox. Recurrence remains unknown. Title required; start_date unsupported. Execute requires process-local write opt-in and read-back verification. Never retry an uncertain write automatically.",
                object_schema({"fields": CREATE_FIELDS, "execution": EXECUTION, "destination": object_schema({"kind": {"enum": ["builtin", "project", "area"]}, "id": ID}, ["kind", "id"])}, ["fields"]), writing=True),
-    definition("things_update_task", "Preview replacement of supplied fields of one stable ID. Omitted fields stay unchanged. Live execution is currently blocked: AppleScript recurrence safety is unknown.",
-               object_schema({"id": ID, "fields": FIELDS, "execution": EXECUTION}, ["id", "fields"]), writing=True),
-    definition("things_complete_task", "Preview completion of one stable ID. Live execution is currently blocked: AppleScript recurrence safety is unknown.",
+    definition("things_update_task", "Preview or change one field on an exact ordinary task. Tags replace the current set. Use existing exact names or [] to clear. Use deadline=null to clear, when to schedule a task without a reminder, and status=canceled or status=open to cancel or reopen. Use project_id to move from Inbox or an open unfiled project. To move an unscheduled unfiled project task to Inbox, set destination kind=builtin and id=Inbox. Heading-bound tasks with verified ancestry are eligible for edits. Movement requires an unheaded task. Execution requires local write opt-in and a reviewed Things build. Never retry an uncertain write.",
+               object_schema({"id": ID, "fields": UPDATE_FIELDS, "execution": EXECUTION}, ["id", "fields"]), writing=True),
+    definition("things_complete_task", "Preview or complete one exact ordinary task. Execution requires local write opt-in, a reviewed Things build and ordinary task and project evidence. Never retry an uncertain write.",
                object_schema({"id": ID, "execution": EXECUTION}, ["id"]), writing=True),
 ]
 SESSION = {"session_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$"}}
@@ -153,6 +161,10 @@ for tool in TOOL_DEFINITIONS:
             'description': 'Observe exact IDs in application, Logbook and top-level Trash to-do collections.'}
         tool['description'] += (' Optional include_membership reports exact-ID observations per scope, including for a missed ID. '
                                 'Trash does not expand trashed containers. A non-observation does not establish deletion or type.')
+    if tool['name'] == 'things_query_tasks':
+        tool['description'] = tool['description'].replace(
+            'Native date selection precedes the 500-candidate cap; other filters follow it.',
+            'Native Logbook date-window and exact project_id selection precede the 500-candidate cap; other filters follow it.')
 
 METHODS = {"things_get_tasks": "get_tasks", "things_server_info": "server_info", "things_today": "today", "things_inbox": "inbox", "things_search": "search",
            "things_get_task": "get_task", "things_get_collection": "get_collection", "things_create_task": "create_task",
@@ -206,40 +218,55 @@ TOOL_DEFINITIONS[-1]['annotations']['idempotentHint'] = False
 METHODS['things_tag_usage'] = 'tag_usage'
 TOOL_DEFINITIONS.append(definition(
     'things_create_task_approved',
-    'Create ONE task after a server-initiated confirmation of the exact request in the trusted local Codex host. Use for natural requests to add a task. Omitted destination is Inbox; no Inbox discovery needed. True + Enter authorizes; False + Enter rejects; Esc cancels. Outer tool permission, chat approval and approval arguments do not authorize. Supported: title, optional notes, existing tags, date-only deadline in Inbox or exact existing project; direct Area title only. Scheduling and existing-task mutations stay blocked. Requires supported form elicitation and activated integration; otherwise fails closed. No persistent write opt-in. Wait on the SAME running exec cell until the final result. Never retry or create a replacement after uncertainty.',
+    'Create ONE task after a server-initiated confirmation of the exact request in the trusted local Codex host. Use for natural requests to add a task. Omitted destination is Inbox; no Inbox discovery needed. True + Enter authorizes; False + Enter rejects; Esc cancels. Outer tool permission, chat approval and approval arguments do not authorize. Supported: title, optional notes, existing tags, date-only deadline in Inbox or exact existing project; direct Area title only. This confirmation applies only to the specified creation. Scheduled creation is preview-only. Requires supported form elicitation and activated integration; otherwise fails closed. No persistent write opt-in. Wait on the SAME running exec cell until the final result. Never retry or create a replacement after uncertainty.',
     object_schema({'fields': CREATE_FIELDS,
                    'destination': object_schema({'kind': {'enum': ['builtin', 'project', 'area']}, 'id': ID}, ['kind', 'id'])},
                   ['fields']), writing=True))
 METHODS['things_create_task_approved'] = 'create_task_approved'
+from .permissions import CAPABILITIES
+TOOL_DEFINITIONS.append(definition(
+    'things_permissions',
+    'Show Things permissions, reduce an active grant, return to read-only, or request scoped session permissions. '
+    'A request opens a trusted client form and grants authority only on approval. '
+    'Omit minutes for the lifetime of this stdio connection. Use interactive to resume per-operation confirmation.',
+    object_schema({'action': {'enum': ['status', 'request', 'restrict', 'read_only', 'interactive']},
+                   'capabilities': {'type': 'array', 'minItems': 1, 'uniqueItems': True,
+                                    'items': {'enum': list(CAPABILITIES)}},
+                   'minutes': {'type': 'integer', 'minimum': 1, 'maximum': 480}}, []), writing=True))
+METHODS['things_permissions'] = 'permissions'
 VALIDATORS = {d["name"]: Draft202012Validator(d["inputSchema"]) for d in TOOL_DEFINITIONS}
 # item validation belongs to all-item preflight so failures retain item indices.
 BATCH_ENVELOPE = Draft202012Validator(object_schema({
     'tasks': {'type': 'array', 'minItems': 1, 'maxItems': 5}, 'execution': EXECUTION}, ['tasks']))
 
 
+def validate_call(name, arguments):
+    if name not in METHODS:
+        raise BridgeError("UNKNOWN_TOOL", "This tool is not exposed by Things3 Everywhere.")
+    if type(arguments) is not dict:
+        raise BridgeError("INVALID_INPUT", "Tool arguments must be an object.")
+    if name == "things_create_task" and "fields" in arguments:
+        v.creation_fields(arguments["fields"], v.destination(arguments.get("destination")))
+    elif name == 'things_create_project' and 'fields' in arguments:
+        from .project_creation import request_value
+        request_value(arguments['fields'], arguments.get('area_id'))
+    elif name == 'things_create_tag' and 'fields' in arguments:
+        from .tag_creation import request_value
+        request_value(arguments['fields'])
+    elif name == 'things_create_area' and 'fields' in arguments:
+        from .area_creation import request_value
+        request_value(arguments['fields'])
+    elif name == "things_update_task" and "fields" in arguments:
+        v.update_fields(arguments["fields"])
+    validator = BATCH_ENVELOPE if name == 'things_create_tasks' else VALIDATORS[name]
+    if not validator.is_valid(arguments):
+        raise BridgeError("INVALID_INPUT", "Arguments do not match the tool schema; unknown arguments are rejected.")
+
+
 def dispatch(service, name, arguments):
     """Return (structured body, is_error) for either MCP or CLI. Never echo exceptions."""
     try:
-        if name not in METHODS:
-            raise BridgeError("UNKNOWN_TOOL", "This tool is not exposed by Things3 Everywhere.")
-        if type(arguments) is not dict:
-            raise BridgeError("INVALID_INPUT", "Tool arguments must be an object.")
-        if name == "things_create_task" and "fields" in arguments:
-            v.creation_fields(arguments["fields"], v.destination(arguments.get("destination")))
-        elif name == 'things_create_project' and 'fields' in arguments:
-            from .project_creation import request_value
-            request_value(arguments['fields'], arguments.get('area_id'))
-        elif name == 'things_create_tag' and 'fields' in arguments:
-            from .tag_creation import request_value
-            request_value(arguments['fields'])
-        elif name == 'things_create_area' and 'fields' in arguments:
-            from .area_creation import request_value
-            request_value(arguments['fields'])
-        elif name == "things_update_task" and "fields" in arguments:
-            v.fields(arguments["fields"])
-        validator = BATCH_ENVELOPE if name == 'things_create_tasks' else VALIDATORS[name]
-        if not validator.is_valid(arguments):
-            raise BridgeError("INVALID_INPUT", "Arguments do not match the tool schema; unknown arguments are rejected.")
+        validate_call(name, arguments)
         body = getattr(service, METHODS[name])(**arguments)
         return body, name == 'things_create_tasks' and body['outcome'] in ('stopped', 'rejected_before_dispatch')
     except BridgeError as error:

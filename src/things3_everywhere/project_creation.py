@@ -11,8 +11,7 @@ from urllib.parse import quote, urlencode
 from . import validation as v
 from .details import collection_record, collection_request
 from .errors import BridgeError
-from .url_creation import (AddAttempt, CallbackAddress, CallbackResult, LoopbackCallbacks,
-                           ProjectURLTransport, parse_callback)
+from .url_creation import AddAttempt, CallbackAddress, CallbackResult, ProjectURLTransport, parse_callback
 
 REQUEST_BYTES = 100000
 RECEIPT_BYTES = 350000
@@ -152,7 +151,8 @@ def run(service, fields, execution='preview', area_id=None, *, clock=monotonic):
         preflight = service.adapter.prepare_project(**request)
         service.adapter.check_project_backend()
         expected = expected_properties(request)
-        blockers = ([] if service.policy.enabled else ['READ_ONLY']) + support_blockers(request)
+        blocker = service.policy.preview_blocker('create_projects')
+        blockers = ([blocker] if blocker else []) + support_blockers(request)
         if preflight['exact_name_matches']:
             blockers.append('PROJECT_NAME_EXISTS')
         if preflight['unclassified_history_matches']:
@@ -291,6 +291,7 @@ class ProjectContainerURLTransport(ProjectURLTransport):
         remaining = deadline - self.clock()
         if remaining <= 0:
             raise BridgeError('WRITE_UNCERTAIN', 'Project callback deadline expired before dispatch.', outcome='unknown')
+        self.policy.dispatch('create_projects')
         result = self.run(['/usr/bin/osascript', str(Path(__file__).with_name('open_add_project_url.applescript'))],
                           input=json.dumps({'url': prepared.url, 'execution': execution}).encode(),
                           capture_output=True, timeout=min(20, remaining), check=False,
@@ -305,8 +306,8 @@ class ProjectContainerURLTransport(ProjectURLTransport):
         attempt = None
         try:
             self._validate(fields, area_id)
-            with self.receiver_factory(clock=self.clock, ttl=60) as receiver:
-                prepared = prepare_project_add(fields, area_id, CallbackAddress(receiver.port, self.nonce_factory()))
+            with self._receiver() as receiver:
+                prepared = prepare_project_add(fields, area_id, receiver.address(self.nonce_factory()))
                 attempt = ProjectAttempt(prepared, self.policy, ttl=60, clock=self.clock)
                 receiver.attach(attempt)
                 self._validate(fields, area_id)

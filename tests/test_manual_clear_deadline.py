@@ -210,7 +210,7 @@ class ClearDeadlineTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'HANDOFF_LIMIT')
         self.assertEqual(len(self.service.handoffs._sessions), 32)
 
-    def test_no_automatic_deadline_edit_under_either_policy(self):
+    def test_legacy_adapter_cannot_bypass_deadline_eligibility(self):
         for enabled in (False, True):
             self.adapter.policy = WritePolicy(enabled)
             self.adapter.transport = Mock()
@@ -219,6 +219,7 @@ class ClearDeadlineTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, 'RECURRENCE_UNSAFE' if enabled else 'READ_ONLY')
             self.adapter.transport.call.assert_not_called()
             result, failed = dispatch(self.service, 'things_update_task',
-                {'id': 'synthetic-a', 'fields': {'deadline': None}})
+                {'id': 'synthetic-a', 'fields': {'deadline': None}, 'execution': 'execute'})
             self.assertTrue(failed)
-            self.assertEqual(result['error']['code'], 'UNSUPPORTED_FIELD')
+            self.assertEqual(result['error']['code'], 'READ_ONLY')
+            self.adapter.transport.call.assert_not_called()

@@ -21,7 +21,7 @@ class PrivateArgumentParser(argparse.ArgumentParser):
 def doctor():
     result = {"writes_enabled": WritePolicy.from_env(os.environ).enabled,
               "mechanism": "AppleScript + Things URL", "cloud_sync": "unverified",
-              "existing_task_execution": "blocked_recurrence_unknown"}
+              "existing_task_execution": "conditional_on_opt_in_reviewed_build_and_exact_id_eligibility"}
     try:
         app = find_app(os.environ.get("THINGS_APP_PATH"))
         result["app_found"] = True
@@ -59,14 +59,11 @@ def main():
     call = subcommands.add_parser("call", help="Call one tool with a JSON object on stdin (default {}).")
     call.add_argument("tool", choices=METHODS)
     call.add_argument("--summary", action="store_true", help="Print counts/outcomes without task content or IDs.")
-    digest = subcommands.add_parser("digest", help="Preview Today locally or explicitly send once to Telegram.")
+    digest = subcommands.add_parser("digest", help="Preview Today locally.")
     digest_commands = digest.add_subparsers(dest="digest_action", required=True)
-    for action in ("preview", "send-once"):
-        command = digest_commands.add_parser(action)
-        command.add_argument("--fake", action="store_true", help="Use synthetic demo data, without reading Things.")
-        command.add_argument("--timezone", help="IANA briefing timezone; default Asia/Singapore.")
-        if action == "send-once":
-            command.add_argument("--execute", action="store_true", help="Actually send; otherwise dry-run only.")
+    preview = digest_commands.add_parser("preview")
+    preview.add_argument("--fake", action="store_true", help="Use synthetic demo data, without reading Things.")
+    preview.add_argument("--timezone", help="IANA briefing timezone; default Asia/Singapore.")
     args = parser.parse_args()
     try:
         if args.command == "health":
@@ -77,9 +74,7 @@ def main():
         elif args.command == "doctor":
             result, failed = doctor()
         elif args.command == "digest":
-            result = briefing(action=args.digest_action, fake=args.fake, zone=args.timezone,
-                              execute=getattr(args, "execute", False))
-            failed = result["outcome"] in ("partial", "unknown", "rejected")
+            result, failed = briefing(fake=args.fake, zone=args.timezone), False
         else:
             raw = "" if sys.stdin.isatty() else sys.stdin.read(100_001)
             if len(raw) > 100_000:
