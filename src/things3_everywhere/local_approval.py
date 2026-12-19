@@ -50,6 +50,37 @@ CAPABILITY_TEXT = {
 }
 
 
+def session_view(capabilities, subtitle):
+    return {'kind': 'session', 'subtitle': subtitle,
+            'rows': [{'kind': c, 'text': CAPABILITY_TEXT[c][0].upper() + CAPABILITY_TEXT[c][1:]}
+                     for c in capabilities],
+            'footnote': 'Each change is still checked and read back. You can end this early.',
+            'action': 'Allow'}
+
+
+APPROVAL_METHODS = ('auto', 'touch_id', 'form')
+
+
+def touch_id_ready(folder=APPROVAL_DIR, helper=HELPER):
+    try:
+        return helper.is_file() and len((folder / 'key.pub').read_bytes()) == 64
+    except OSError:
+        return False
+
+
+class MCPApproval:
+    """How an MCP server asks for approval: Touch ID when set up (auto), always (touch_id), or the
+    client's form (form). An unknown method fails closed to touch_id."""
+
+    def __init__(self, method='auto', approvals=None, ready=touch_id_ready):
+        self.method = method if method in APPROVAL_METHODS else 'touch_id'
+        self.approvals = approvals or Approvals()
+        self.ready = ready
+
+    def active(self):
+        return self.method == 'touch_id' or (self.method == 'auto' and self.ready())
+
+
 def _duration(minutes):
     hours, rest = divmod(minutes, 60)
     if not hours:
@@ -202,13 +233,8 @@ class Approvals:
                   '\n\nEvery change is still checked and read back. End it early with:\n'
                   '  things3-everywhere session end')
         until = datetime.fromtimestamp(now + minutes * 60).strftime('%-H:%M')
-        view = {'kind': 'session',
-                'subtitle': f'Until {until}, an assistant using the Things command line can do these '
-                            'without asking again.',
-                'rows': [{'kind': c, 'text': CAPABILITY_TEXT[c][0].upper() + CAPABILITY_TEXT[c][1:]}
-                         for c in capabilities],
-                'footnote': 'Each change is still checked and read back. You can end this early.',
-                'action': 'Allow'}
+        view = session_view(capabilities, f'Until {until}, an assistant using the Things command line can do these '
+                                          'without asking again.')
         record = self._sign(payload, title=f'Allow changes to Things for {_duration(minutes)}?', detail=detail,
                             reason=f'allow an assistant to change Things for {_duration(minutes)}', view=view)
         self._write(self.folder / 'session.json', record)
@@ -280,6 +306,33 @@ class Approvals:
                 'action': 'Approve'}
         self._sign(payload, title=f'Make {count} {noun} in Things?', detail=detail,
                    reason=f'approve {count} Things {noun}', view=view)
+
+    def approve_request(self, digest, summary, capability, client=None):
+        """One Touch ID approval of one exact MCP request, bound to its hash; never stored."""
+        payload = {'v': 1, 'kind': 'mcp_request', 'request_hash': digest,
+                   'issued_at': self.clock(), 'nonce': secrets.token_hex(16)}
+        who = f'The MCP client “{client}”' if client else 'An MCP client'
+        view = {'kind': 'plan', 'subtitle': who + ' asked to make this change.',
+                'rows': [{'kind': capability, 'text': summary}],
+                'footnote': 'Things is checked again just before writing. Cancel writes nothing.',
+                'action': 'Approve'}
+        self._sign(payload, title='Make 1 change in Things?', detail=summary,
+                   reason='approve 1 Things change', view=view)
+
+    def approve_grant(self, digest, capabilities, minutes, client=None):
+        """One Touch ID approval of an in-memory MCP session grant; never stored."""
+        capabilities = sorted(set(capabilities))
+        payload = {'v': 1, 'kind': 'mcp_grant', 'request_hash': digest,
+                   'issued_at': self.clock(), 'nonce': secrets.token_hex(16)}
+        who = f'the MCP client “{client}”' if client else 'an MCP client'
+        if minutes is None:
+            span, title = 'Until it disconnects, ' + who, 'Allow changes to Things for this connection?'
+        else:
+            until = datetime.fromtimestamp(self.clock() + minutes * 60).strftime('%-H:%M')
+            span, title = f'Until {until}, ' + who, f'Allow changes to Things for {_duration(minutes)}?'
+        view = session_view(capabilities, span + ' can do these without asking again.')
+        self._sign(payload, title=title, detail='\n'.join(CAPABILITY_TEXT[c] for c in capabilities),
+                   reason='allow an assistant to change Things', view=view)
 
     def consume(self, plan_id):
         """Mark single use before any dispatch, so a crash cannot lead to a replay."""

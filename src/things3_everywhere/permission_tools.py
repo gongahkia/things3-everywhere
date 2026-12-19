@@ -1,6 +1,7 @@
 """Connect permissions to the client's MCP form approval channel."""
 
 from functools import partial
+import hashlib
 import json
 
 import anyio
@@ -14,7 +15,7 @@ from .tools import dispatch, validate_call
 async def confirm(service, context, message):
     if not service.policy.form:
         raise BridgeError('APPROVAL_UNAVAILABLE',
-                          'This client does not offer MCP forms. Use a form-capable client or configure a scoped trusted session locally.')
+                          'This client does not offer MCP forms. Set up Touch ID approval with `things3-everywhere approval setup`, use a form-capable client, or configure a scoped trusted session locally.')
     if len(message.encode('utf-8')) > DISPLAY_BYTES:
         raise BridgeError('APPROVAL_DISPLAY_LIMIT', 'The complete request exceeds the approval display limit.')
     if not service._approval_gate.acquire(blocking=False):
@@ -39,6 +40,34 @@ async def confirm(service, context, message):
         raise BridgeError('APPROVAL_DENIED', 'The requested permission was not approved.')
 
 
+def _local(service):
+    gate = getattr(service, 'mcp_approval', None)
+    return gate if gate is not None and gate.active() else None
+
+
+def _client(context):
+    try:
+        info = context.session.client_params.clientInfo
+        name = ' '.join(str(info.name).split())[:40]
+        return name or None
+    except AttributeError:
+        return None
+
+
+async def touch_id(service, method, *args):
+    """Run one Touch ID approval off the event loop; one prompt at a time."""
+    if not service._approval_gate.acquire(blocking=False):
+        raise BridgeError('APPROVAL_BUSY', 'Answer the current approval before requesting another.')
+    try:
+        await anyio.to_thread.run_sync(partial(method, *args))
+    finally:
+        service._approval_gate.release()
+
+
+def _digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True).encode('ascii')).hexdigest()
+
+
 async def manage(service, context, arguments):
     policy = service.policy
     action = arguments.get('action', 'status')
@@ -50,11 +79,17 @@ async def manage(service, context, arguments):
         generation = policy.request_scope(capabilities)
         duration = f'{minutes} minutes' if minutes is not None else 'the lifetime of this MCP connection'
         started = policy.clock()
-        await confirm(service, context, 'Allow these Things capabilities for ' + duration +
-                      ' on this connection, including any conversations sharing it?\n' +
-                      '\n'.join(sorted(capabilities)) + '\nThis replaces the current session grant.')
-        if policy.clock() >= started + TTL:
-            raise BridgeError('APPROVAL_EXPIRED', 'The permission request expired.')
+        gate = _local(service)
+        if gate is not None:
+            await touch_id(service, gate.approvals.approve_grant,
+                           _digest({'capabilities': sorted(capabilities), 'minutes': minutes}),
+                           capabilities, minutes, _client(context))
+        else:
+            await confirm(service, context, 'Allow these Things capabilities for ' + duration +
+                          ' on this connection, including any conversations sharing it?\n' +
+                          '\n'.join(sorted(capabilities)) + '\nThis replaces the current session grant.')
+            if policy.clock() >= started + TTL:
+                raise BridgeError('APPROVAL_EXPIRED', 'The permission request expired.')
         policy.grant(generation, capabilities, minutes)
     elif action == 'restrict' and arguments.get('capabilities') and 'minutes' not in arguments:
         policy.restrict(arguments['capabilities'])
@@ -62,7 +97,11 @@ async def manage(service, context, arguments):
         raise BridgeError('INVALID_INPUT', 'Capabilities and minutes are only accepted for a scope request.')
     elif action in ('read_only', 'interactive'):
         policy.reduce('read-only' if action == 'read_only' else 'interactive')
-    return {'permissions': policy.status()}, False
+    status = policy.status()
+    gate = getattr(service, 'mcp_approval', None)
+    if gate is not None:
+        status['approval_method'] = 'touch_id' if gate.active() else 'client_form'
+    return {'permissions': status}, False
 
 
 async def run(service, context, name, arguments):
@@ -81,7 +120,26 @@ async def run(service, context, name, arguments):
                 permit, needs_form = policy.plan(capability, count, force_form=force_form)
                 if force_form:
                     name, arguments = 'things_create_task', {**arguments, 'execution': 'execute'}
-                if needs_form:
+                gate = _local(service) if needs_form else None
+                if gate is not None:
+                    # Same Touch ID window as the command line, naming the exact change.
+                    preview, failed = await anyio.to_thread.run_sync(
+                        partial(dispatch, service, name, {**arguments, 'execution': 'preview'}))
+                    if failed:
+                        return preview, True
+                    from .assistant import describe
+                    try:
+                        summary = describe(service, name, arguments, preview)
+                    except Exception:
+                        summary = name + ' ' + json.dumps(arguments, ensure_ascii=True)
+                    session_expiry = permit.expires
+                    await touch_id(service, gate.approvals.approve_request,
+                                   _digest({'tool': name, 'arguments': arguments}), summary, capability,
+                                   _client(context))
+                    permit.expires = policy.clock() + TTL
+                    if session_expiry is not None:
+                        permit.expires = min(permit.expires, session_expiry)
+                elif needs_form:
                     expires = policy.clock() + TTL
                     if permit.expires is not None:
                         expires = min(expires, permit.expires)

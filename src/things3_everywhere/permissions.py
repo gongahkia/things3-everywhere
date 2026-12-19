@@ -81,6 +81,7 @@ class SessionPolicy:
         self.expires = None
         self.capabilities = frozenset()
         self.config_error = None
+        self.local_approval = None  # set by the MCP server when Touch ID approval is available
         legacy = env.get('THINGS_ALLOW_WRITES')
         profile = env.get('THINGS_PERMISSION_PROFILE')
         if legacy is not None and legacy != 'true':
@@ -161,7 +162,8 @@ class SessionPolicy:
             if self.profile == 'read-only':
                 return 'READ_ONLY'
             if self.profile == 'interactive':
-                return 'APPROVAL_REQUIRED' if self.form else 'APPROVAL_UNAVAILABLE'
+                local = self.local_approval is not None and self.local_approval()
+                return 'APPROVAL_REQUIRED' if self.form or local else 'APPROVAL_UNAVAILABLE'
             return None if capability in self.capabilities else 'PERMISSION_SCOPE'
 
     def request_scope(self, capabilities):

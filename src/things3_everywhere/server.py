@@ -100,10 +100,21 @@ async def serve(service):
         await server.run(read_stream, write_stream, server.create_initialization_options())
 
 
+def mcp_service():
+    """The production MCP service, with Touch ID approval per THINGS_APPROVAL_METHOD (default auto)."""
+    import os
+    from .local_approval import MCPApproval
+    service = live_service(mcp=True)
+    service.mcp_approval = MCPApproval(os.environ.get('THINGS_APPROVAL_METHOD', 'auto'))
+    if hasattr(service.policy, 'local_approval'):
+        service.policy.local_approval = service.mcp_approval.active
+    return service
+
+
 def main():
     configure_logging()
     try:
-        anyio.run(serve, live_service(mcp=True))
+        anyio.run(serve, mcp_service())
     except KeyboardInterrupt:
         pass
     except Exception:

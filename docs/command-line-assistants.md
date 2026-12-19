@@ -6,6 +6,9 @@ Some assistants cannot load a local MCP server but can run commands on this Mac
 write needs your Touch ID (or Mac password), either for one batch of changes
 or for a time-limited session.
 
+The same setup also gives MCP clients (Claude Desktop, Claude Code, Codex) this
+Touch ID window for their writes; see `docs/permissions.md`.
+
 ## One-time setup
 
 ```sh
