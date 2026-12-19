@@ -234,6 +234,20 @@ TOOL_DEFINITIONS.append(definition(
                                     'items': {'enum': list(CAPABILITIES)}},
                    'minutes': {'type': 'integer', 'minimum': 1, 'maximum': 480}}, []), writing=True))
 METHODS['things_permissions'] = 'permissions'
+TOOL_DEFINITIONS.extend([
+    definition('things_delete_task',
+               'Preview or delete one exact ordinary task by moving it to Things\' Trash. It stays recoverable in Things '
+               'with Put Back until the Trash is emptied; the bridge never empties the Trash. Repeating tasks are refused. '
+               'Execution requires approval for delete_tasks and a reviewed Things build. Never retry an uncertain write.',
+               object_schema({'id': ID, 'execution': EXECUTION}, ['id']), writing=True),
+    definition('things_delete_project',
+               'Preview or delete one exact project by moving it, with everything inside it, to Things\' Trash. Preview '
+               'reports how many tasks and headings it contains. Recoverable in Things with Put Back until the Trash is '
+               'emptied. Projects containing repeating tasks are refused. Execution requires approval for delete_projects. '
+               'Never retry an uncertain write.',
+               object_schema({'id': ID, 'execution': EXECUTION}, ['id']), writing=True),
+])
+METHODS.update({'things_delete_task': 'delete_task', 'things_delete_project': 'delete_project'})
 VALIDATORS = {d["name"]: Draft202012Validator(d["inputSchema"]) for d in TOOL_DEFINITIONS}
 # item validation belongs to all-item preflight so failures retain item indices.
 BATCH_ENVELOPE = Draft202012Validator(object_schema({

@@ -86,7 +86,16 @@ async def run(service, context, name, arguments):
                     if permit.expires is not None:
                         expires = min(expires, permit.expires)
                     permit.expires = expires
-                    await confirm(service, context, 'Execute this exact Things request once?\n' +
+                    summary = ''
+                    if name in ('things_delete_task', 'things_delete_project'):
+                        # Name what is deleted; an ID alone is not informed approval.
+                        from .assistant import describe
+                        preview, failed = await anyio.to_thread.run_sync(
+                            partial(dispatch, service, name, {**arguments, 'execution': 'preview'}))
+                        if failed:
+                            return preview, True
+                        summary = describe(service, name, arguments, preview) + '\n'
+                    await confirm(service, context, 'Execute this exact Things request once?\n' + summary +
                                   json.dumps({'tool': name, 'arguments': arguments}, indent=2, ensure_ascii=True))
                 with policy.use(permit):
                     return await anyio.to_thread.run_sync(partial(dispatch, service, name, arguments),

@@ -176,6 +176,50 @@ class AppleScriptTransport:
                     raise BridgeError("DESTINATION_INELIGIBLE", "Use Things to move a scheduled task to Inbox.")
             return observer, row
 
+    def _validate_delete_target(self, payload):
+        """Native preconditions for moving one task or project to Trash, from one snapshot."""
+        from .native_observer import NativeObserver
+
+        kind = payload["kind"]
+        observer = NativeObserver.local(self.app_path)
+        with observer.snapshot() as db:
+            target = payload["id"]
+            row = db.task(target)
+            if row is None:
+                raise BridgeError("NOT_FOUND", "No task or project exists with that stable ID.")
+            if row["trashed"] != 0:
+                raise BridgeError("ALREADY_IN_TRASH", "This item is already in Things' Trash.")
+            assessment = db.recurrence(target, kind)
+            if assessment.own_role != "non_repeating" or assessment.project_role not in {"non_repeating", "no_project"}:
+                raise BridgeError("RECURRENCE_UNSAFE", "Could not establish an ordinary, non-repeating item on this build.")
+            expected_status = {"open": 0, "canceled": 2, "completed": 3}[payload["status"]]
+            if kind == "task":
+                project_id = assessment.project.native_id if assessment.project is not None else None
+                parent = {"project_id": project_id, "area_id": row["area"]}
+                contents = None
+            else:
+                parent = {"area_id": row["area"]}
+                contents = db.project_contents(target)
+                if contents["repeating"]:
+                    raise BridgeError("RECURRENCE_UNSAFE", "This project contains repeating tasks. Delete it in Things instead.")
+            if row["status"] != expected_status or parent != payload["parent_context"]:
+                raise BridgeError("TASK_STATE_CHANGED", "Native status or placement differs from the current Things read. Read the exact target again.")
+            return observer, row, contents
+
+    @staticmethod
+    def _verify_deleted(payload, observer, before):
+        target = payload["id"]
+        try:
+            with observer.snapshot() as db:
+                after = db.task(target)
+            if after is None or after["trashed"] != 1 or any(
+                    after[key] != before[key] for key in ("type", "status", "area", "project", "heading")):
+                raise ValueError()
+        except (BridgeError, ValueError):
+            raise BridgeError("WRITE_UNVERIFIED", "Things acknowledged the deletion, but the item could not be confirmed in Trash. Inspect Things before retrying.",
+                              outcome="accepted_unverified", affected_id=target,
+                              verification_stage="native_trash", verification_code="POSTCONDITION_MISMATCH") from None
+
     @staticmethod
     def _verify_existing_structure(payload, observer, before):
         target = payload["id"]
@@ -195,14 +239,15 @@ class AppleScriptTransport:
                               verification_stage="native_structure", verification_code="POSTCONDITION_MISMATCH") from None
 
     def call(self, operation, payload):
-        if operation not in {"today", "inbox", "search", "get", "get_tasks", "selected_tasks", "prepare_show", "show_item", "create", "inspect_task", "show_task", "verify_task", "workspace_collections", "workspace_tasks", "workspace_notes", "prepare_creation", "inspect_creation", "get_collection", "get_task_parent", "prepare_project", "inspect_project", "inspect_move", "prepare_area", "create_area", "inspect_area", "prepare_tag", "create_tag", "inspect_tag", "inspect_tag_usage", "mutate_existing"}:
+        if operation not in {"today", "inbox", "search", "get", "get_tasks", "selected_tasks", "prepare_show", "show_item", "create", "inspect_task", "show_task", "verify_task", "workspace_collections", "workspace_tasks", "workspace_notes", "prepare_creation", "inspect_creation", "get_collection", "get_task_parent", "prepare_project", "inspect_project", "inspect_move", "prepare_area", "create_area", "inspect_area", "prepare_tag", "create_tag", "inspect_tag", "inspect_tag_usage", "mutate_existing", "delete_existing"}:
             raise BridgeError("UNSUPPORTED_OPERATION", "This transport operation is not available.")
         activation_requested = v.boolean(payload.get('include_activation_date', False), 'include_activation_date')
         if 'include_activation_date' in payload and operation not in {'get', 'get_task_parent', 'get_tasks', 'workspace_tasks'}:
             v.invalid('This internal operation does not support activation-date projection.')
         workspace = operation.startswith("workspace_")
         existing = operation == "mutate_existing"
-        writing = existing or operation in {"create", "create_area", "create_tag"}
+        deleting = operation == "delete_existing"
+        writing = existing or deleting or operation in {"create", "create_area", "create_tag"}
         area_operation = operation in {'prepare_area', 'create_area', 'inspect_area'}
         tag_operation = operation in {'prepare_tag', 'create_tag', 'inspect_tag', 'inspect_tag_usage'} or (workspace and payload.get('kind') == 'tag')
         navigating = operation == 'show_item'
@@ -222,6 +267,22 @@ class AppleScriptTransport:
             parent = parent_record(payload["parent_context"])
             payload = {"id": v.task_id(payload["id"]), "fields": fields, "status": status,
                        "parent_context": parent, "execution": "execute"}
+        elif deleting:
+            from .details import parent_record
+            if type(payload) is not dict or set(payload) != {"id", "kind", "status", "parent_context", "execution"}:
+                v.invalid("Unknown native deletion arguments.")
+            self.policy.require(payload["execution"])
+            kind = payload["kind"]
+            if kind not in ("task", "project") or payload["status"] not in ("open", "completed", "canceled"):
+                v.invalid("Deletion needs kind task or project and a native status.")
+            context = payload["parent_context"]
+            if kind == "task":
+                context = parent_record(context)
+            elif type(context) is not dict or set(context) != {"area_id"} or (
+                    context["area_id"] is not None and v.task_id(context["area_id"]) != context["area_id"]):
+                v.invalid("Project deletion needs its exact area context.")
+            payload = {"id": v.task_id(payload["id"]), "kind": kind, "status": payload["status"],
+                       "parent_context": context, "execution": "execute"}
         elif area_operation:
             from .area_creation import request_value
             if operation == 'inspect_area':
@@ -376,6 +437,9 @@ class AppleScriptTransport:
                     self.existing_scope(payload)
                 from .permissions import existing_capability
                 permission = self.policy.dispatch(existing_capability(payload['fields']))
+            elif deleting:
+                observer, before, _ = self._validate_delete_target(payload)
+                permission = self.policy.dispatch('delete_tasks' if payload['kind'] == 'task' else 'delete_projects')
             elif operation == 'create':
                 permission = self.policy.creation_dispatch(payload['fields'], payload['destination'])
             elif writing:
@@ -515,5 +579,10 @@ class AppleScriptTransport:
             raise BridgeError(code, message, outcome="unknown" if uncertain else "not_attempted")
         if existing and response == {"ok": True, "id": payload["id"]}:
             self._verify_existing_structure(payload, observer, before)
+        if deleting:
+            if response != {"ok": True, "id": payload["id"]}:
+                raise BridgeError("WRITE_UNVERIFIED", "The deletion acknowledgment did not match the exact item. Inspect Things before retrying.",
+                                  outcome="accepted_unverified", affected_id=payload["id"])
+            self._verify_deleted(payload, observer, before)
         return response
 

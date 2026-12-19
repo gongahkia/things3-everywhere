@@ -51,6 +51,32 @@ def summarize(result):
     return {key: value for key, value in result.items() if key not in {"id", "title", "current", "fields", "proposed", "session_id", "destination", "normalized_request", "default_properties"}}
 
 
+def read_json():
+    raw = "" if sys.stdin.isatty() else sys.stdin.read(100_001)
+    if len(raw) > 100_000:
+        raise BridgeError("INVALID_INPUT", "CLI JSON input exceeds 100000 characters.")
+    try:
+        return json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        raise BridgeError("INVALID_INPUT", "Provide one valid JSON object on stdin.") from None
+
+
+def assistant_command(args):
+    from . import assistant, local_approval
+    if args.command == "approval":
+        return local_approval.setup() if args.approval_action == "setup" else local_approval.status()
+    if args.command == "session":
+        approvals = local_approval.Approvals()
+        if args.session_action == "start":
+            capabilities = [c.strip() for c in args.capabilities.split(",") if c.strip()]
+            with approvals.exclusive():
+                return approvals.start_session(capabilities, args.minutes)
+        return approvals.end_session() if args.session_action == "end" else approvals.session_status()
+    if args.command == "plan":
+        return assistant.plan(live_service(mcp=True), read_json())
+    return assistant.apply(live_service(mcp=True), args.plan_id)
+
+
 def main():
     parser = PrivateArgumentParser(description="Local Things bridge; call arguments are JSON on stdin.")
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -59,12 +85,29 @@ def main():
     call = subcommands.add_parser("call", help="Call one tool with a JSON object on stdin (default {}).")
     call.add_argument("tool", choices=METHODS)
     call.add_argument("--summary", action="store_true", help="Print counts/outcomes without task content or IDs.")
+    subcommands.add_parser("plan", help="Preview a batch of changes from JSON on stdin; writes nothing.")
+    apply = subcommands.add_parser("apply", help="Apply a plan after Touch ID (or inside an active session).")
+    apply.add_argument("plan_id")
+    session = subcommands.add_parser("session", help="Touch ID session that approves changes for a while.")
+    session_commands = session.add_subparsers(dest="session_action", required=True)
+    start = session_commands.add_parser("start")
+    start.add_argument("--capabilities", required=True, help="Comma-separated, e.g. create_tasks,complete_tasks.")
+    start.add_argument("--minutes", type=int, default=30)
+    session_commands.add_parser("status")
+    session_commands.add_parser("end")
+    approval = subcommands.add_parser("approval", help="Set up or inspect Touch ID approval.")
+    approval.add_argument("approval_action", choices=("setup", "status"))
+    subcommands.add_parser("guide", help="Print instructions for command-line assistants.")
     digest = subcommands.add_parser("digest", help="Preview Today locally.")
     digest_commands = digest.add_subparsers(dest="digest_action", required=True)
     preview = digest_commands.add_parser("preview")
     preview.add_argument("--fake", action="store_true", help="Use synthetic demo data, without reading Things.")
     preview.add_argument("--timezone", help="IANA briefing timezone; default Asia/Singapore.")
     args = parser.parse_args()
+    if args.command == "guide":
+        from importlib.resources import files
+        print(files("things3_everywhere").joinpath("assistant_guide.md").read_text(encoding="utf-8"), end="")
+        raise SystemExit(0)
     try:
         if args.command == "health":
             result = live_service(read_only=True).server_info()
@@ -75,15 +118,17 @@ def main():
             result, failed = doctor()
         elif args.command == "digest":
             result, failed = briefing(fake=args.fake, zone=args.timezone), False
+        elif args.command in ("plan", "apply", "session", "approval"):
+            result = assistant_command(args)
+            failed = result.get("outcome") == "stopped"
         else:
-            raw = "" if sys.stdin.isatty() else sys.stdin.read(100_001)
-            if len(raw) > 100_000:
-                raise BridgeError("INVALID_INPUT", "CLI JSON input exceeds 100000 characters.")
-            try:
-                arguments = json.loads(raw) if raw.strip() else {}
-            except ValueError:
-                raise BridgeError("INVALID_INPUT", "Provide one valid JSON object on stdin.") from None
-            result, failed = dispatch(live_service(), args.tool, arguments)
+            arguments = read_json()
+            from .assistant import WRITE_TOOLS, execute_call
+            if args.tool in WRITE_TOOLS and isinstance(arguments, dict) and arguments.get("execution") == "execute":
+                # command-line writes always need Touch ID: a plan, or an active session.
+                result, failed = execute_call(live_service(mcp=True), args.tool, arguments)
+            else:
+                result, failed = dispatch(live_service(read_only=True), args.tool, arguments)
             if args.summary:
                 result = summarize(result)
     except BridgeError as error:

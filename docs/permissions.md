@@ -59,7 +59,8 @@ requires no form for included operations. A revoked grant still requires a
 trusted confirmation or a deliberate fresh startup to restore. Use
 `THINGS_PERMISSION_PROFILE=read-only` to lock other connections. Explicit legacy
 `THINGS_ALLOW_WRITES=false` takes precedence. Legacy explicit true alone
-continues to opt into the full previous write scope. Prefer an enumerated scope.
+continues to opt into the full previous write scope, which excludes
+`delete_tasks` and `delete_projects`; name those explicitly. Prefer an enumerated scope.
 
 ## Boundaries
 
@@ -75,5 +76,8 @@ drops dynamic grants. Conversations sharing one stdio connection share its
 grant. This permission system is not a security sandbox against a local agent
 with unrestricted shell or filesystem access. User-owned startup configuration
 and the MCP client's form implementation are trusted.
+
+Assistants that run commands instead of MCP use the command line, where every
+write needs Touch ID for a batch or a session: [command-line assistants](command-line-assistants.md).
 
 [Local setup](mac-setup.md) · [Operations](operations.md)

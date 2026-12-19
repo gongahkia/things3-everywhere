@@ -232,7 +232,7 @@ class SortingTests(unittest.TestCase):
         desc = capabilities['operations']['query.sort']
         self.assertEqual(desc['constraints']['modes'], list(SORT_MODES))
         self.assertEqual(desc['authorization'], 'read_only')
-        self.assertEqual(len(capabilities['tools']), 24)
+        self.assertEqual(len(capabilities['tools']), 26)
 
     def test_project_and_area_sorting_preserve_direct_membership(self):
         for row in self.adapter.rows[:2]:
@@ -403,6 +403,6 @@ class LifecycleSortingTests(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertEqual(report['status'], 'PASS')
         self.assertEqual(report['schema_version'], 'tranche37d.0')
-        self.assertEqual(report['tools'], 24)
+        self.assertEqual(report['tools'], 26)
         for private in ('history-0000', 'task-0000', 'PRIVATE', 'needle', 'Synthetic work', 'p1.'):
             self.assertNotIn(private, result.stdout + result.stderr)

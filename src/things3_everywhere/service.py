@@ -236,6 +236,56 @@ class ThingsService:
             return self._write_and_verify(
                 lambda: self.adapter.complete_task(id, execution=execution), expected, id)
 
+    def delete_task(self, id, execution="preview"):
+        return self._delete("task", id, execution)
+
+    def delete_project(self, id, execution="preview"):
+        return self._delete("project", id, execution)
+
+    def _delete(self, kind, id, execution):
+        """Move one exact task or project to Things' Trash; never empties the Trash."""
+        id = v.task_id(id)
+        v.execution(execution)
+        capability = "delete_tasks" if kind == "task" else "delete_projects"
+        if execution == "execute":
+            self.policy.require(execution)
+        with self._writes:
+            if kind == "task":
+                task, parent = self.adapter.get_task_with_parent(id, include_notes=False)
+                target = task.public(include_notes=False)
+                status = task.status
+            else:
+                target = self.adapter.get_collection("project", id)
+                parent = {"area_id": target["area_id"]}
+                status = target["status"]
+            payload = {"id": id, "kind": kind, "status": status, "parent_context": parent}
+            result = {"operation": "delete_" + kind, "id": id, kind: target,
+                      "semantics": "Moves this exact " + kind + " to Things' Trash. Restore it in Things with "
+                                   "Put Back until the Trash is emptied. The bridge never empties the Trash.",
+                      "retry_safe": False}
+            transport = getattr(self.adapter, "transport", None)
+            validate = getattr(transport, "_validate_delete_target", None)
+            if execution == "preview":
+                blocker = self.policy.preview_blocker(capability)
+                blockers = [blocker] if blocker else []
+                try:
+                    if validate is None:
+                        raise BridgeError("NATIVE_EVIDENCE_UNAVAILABLE", "Deletion needs the native Things store on a reviewed build.")
+                    _, _, contents = validate(payload)
+                    if contents is not None:
+                        result["contents"] = contents
+                except BridgeError as error:
+                    blockers.append(error.code)
+                return {**result, "outcome": "preview", "execution_blockers": blockers, "mutated": False}
+            try:
+                self.adapter.delete_item(id, kind, status, parent, execution)
+            except BridgeError:
+                raise
+            except Exception:
+                raise BridgeError("WRITE_UNCERTAIN", "The deletion outcome is unknown. Inspect Things before any manual retry.",
+                                  outcome="unknown") from None
+            return {**result, "outcome": "verified", "location": "trash", "mutated": True}
+
     def _native_existing_change(self, operation, id, fields, execution):
         with self._writes:
             if execution == "execute":

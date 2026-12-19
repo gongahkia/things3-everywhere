@@ -38,7 +38,7 @@ class CapabilityTests(unittest.TestCase):
         for names in self.model['tools'].values():
             self.assertTrue(names)
             self.assertTrue(set(names) <= self.ops.keys())
-        self.assertEqual(len(self.model['tools']), 24)
+        self.assertEqual(len(self.model['tools']), 26)
 
     def test_public_definitions_are_preserved_exactly(self):
         # exclude the authorized sort/batch additions and normalize tranche20 projections;
@@ -195,7 +195,7 @@ class CapabilityTests(unittest.TestCase):
         self.assertFalse(self.ops['existing.replace_tags']['constraints']['manual_fallback'])
 
     def test_manual_and_automatic_cancel_have_separate_authorization(self):
-        self.assertEqual(len(self.ops), 64)
+        self.assertEqual(len(self.ops), 66)
         for step in ('prepare', 'reveal', 'verify'):
             descriptor = self.ops['manual.' + step]
             self.assertEqual(descriptor['constraints']['operations'],
@@ -217,7 +217,7 @@ class CapabilityTests(unittest.TestCase):
             self.assertEqual(constraints['manual_tags'], 'deferred')
 
     def test_unsupported_operations_do_not_suppress_supported_reads(self):
-        for operation in ('delete', 'checklists', 'headings', 'recurrence_rules', 'manual_tags'):
+        for operation in ('delete_areas_tags', 'checklists', 'headings', 'recurrence_rules', 'manual_tags'):
             self.assertEqual(self.ops['unsupported.' + operation]['implementation'], 'unsupported')
             self.assertEqual(self.ops['unsupported.' + operation]['acceptance'], 'not_implemented')
         self.assertEqual(self.ops['read.today']['implementation'], 'supported')

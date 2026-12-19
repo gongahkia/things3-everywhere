@@ -311,6 +311,13 @@ on taskParent(t)
     return parentContext
 end taskParent
 
+on projectParent(p)
+    set parentContext to current application's NSMutableDictionary's dictionary()
+    tell application id "com.culturedcode.ThingsMac" to set areaID to my nullableID(area of p)
+    parentContext's setObject:areaID forKey:"area_id"
+    return parentContext
+end projectParent
+
 on batchTaskMatches(targetID)
     tell application id "com.culturedcode.ThingsMac"
         -- classify only absence and verified wrong kinds as item-local failures.
@@ -961,6 +968,42 @@ on run
                             if (count of (to dos of inboxList whose id is targetID)) is not 1 then error number 7121
                         end if
                     end if
+                end tell
+                response's setObject:targetID forKey:"id"
+            else if operation is "delete_existing" then
+                -- moves exactly one task or project to Things' Trash (recoverable with Put Back).
+                -- never empties the Trash.
+                set permission to current application's NSProcessInfo's processInfo()'s environment()'s objectForKey:"THINGS_ALLOW_WRITES"
+                if permission is missing value or (permission as text) is not "true" then error number 7101
+                if (request's objectForKey:"execution") as text is not "execute" then error number 7101
+                set targetID to (request's objectForKey:"id") as text
+                set targetKind to (request's objectForKey:"kind") as text
+                set expectedStatus to (request's objectForKey:"status") as text
+                set expectedParent to request's objectForKey:"parent_context"
+                if targetKind is "task" then
+                    set matches to my batchTaskMatches(targetID)
+                    if (count of matches) is not 1 then error number 7121
+                    set targetItem to item 1 of matches
+                    set actualParent to my taskParent(targetItem)
+                else if targetKind is "project" then
+                    tell application id "com.culturedcode.ThingsMac"
+                        set found to projects whose id is targetID
+                        if (count of found) is 0 then error number 7118
+                        if (count of found) is not 1 then error number 7121
+                        set targetItem to item 1 of found
+                        if class of targetItem is not project then error number 7104
+                    end tell
+                    set actualParent to my projectParent(targetItem)
+                else
+                    error number 7103
+                end if
+                if not ((actualParent's isEqualToDictionary:expectedParent) as boolean) then error number 7121
+                tell application id "com.culturedcode.ThingsMac"
+                    considering case
+                        if (id of targetItem) is not targetID or (status of targetItem as text) is not expectedStatus then error number 7121
+                    end considering
+                    set writeStarted to true
+                    delete targetItem
                 end tell
                 response's setObject:targetID forKey:"id"
             else if operation is "inspect_move" then

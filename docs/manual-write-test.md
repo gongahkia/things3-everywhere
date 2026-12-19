@@ -23,15 +23,17 @@ dates or follow-on edits. This checks fewer unverified behaviors at once.
    ```
 
    Expect `outcome: preview` and `mutated: false`. Verify no new task exists.
-4. Only after reviewing that exact request, run **once** with the same title:
+4. Only after reviewing that exact request, plan it and apply it **once** with
+   Touch ID ([setup](command-line-assistants.md)):
 
    ```sh
-   THINGS_ALLOW_WRITES=true .venv/bin/things3-everywhere call things_create_task <<'JSON'
-   {"fields":{"title":"<YOUR EXPLICITLY CHOSEN DISPOSABLE TITLE>"},"execution":"execute"}
+   .venv/bin/things3-everywhere plan <<'JSON'
+   {"steps":[{"tool":"things_create_task","arguments":{"fields":{"title":"<YOUR EXPLICITLY CHOSEN DISPOSABLE TITLE>"}}}]}
    JSON
+   .venv/bin/things3-everywhere apply PLAN_ID_FROM_THE_PLAN_OUTPUT
    ```
 
-   The environment assignment applies to this process only. Expect either a
+   `THINGS_ALLOW_WRITES=true` no longer enables command-line writes. Expect either a
    verified result with the created stable ID, or an explicit error. Never repeat
    the command automatically if it fails, times out, or cannot verify its result.
    Inspect Inbox first; a task may already have been created.

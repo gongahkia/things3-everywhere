@@ -264,7 +264,13 @@ class CreationTests(unittest.TestCase):
                                  'row': ['synthetic-created', 'Synthetic', '', 'open', [], None],
                                  'placement': {'inbox': True, 'project_id': None, 'area_id': None, 'inbox_matches': 1, 'project_matches': 0}})
             self.fail('Unexpected transport operation')
-        policy = WritePolicy(True)
+        # command-line writes need an approved session; a software key stands in for Touch ID.
+        from test_assistant_approval import SoftwareApprover
+        from things3_everywhere.local_approval import Approvals
+        from things3_everywhere.permissions import SessionPolicy
+        approvals = Approvals(SoftwareApprover(), folder=Path(tempfile.mkdtemp()))
+        approvals.start_session(['create_tasks'], 5)
+        policy = SessionPolicy({})
         transport = AppleScriptTransport(policy, run=capture, preflight=lambda: None)
         adapter = ThingsAppleScriptAdapter(policy, transport=transport)
         adapter.url_transport = URL(policy, validate_destination=adapter.prepare_creation)
@@ -272,6 +278,7 @@ class CreationTests(unittest.TestCase):
         request = {'fields': {'title': 'Synthetic'}, 'destination': PROJECT, 'execution': 'execute'}
         output = io.StringIO()
         with patch.object(cli, 'live_service', return_value=service), \
+                patch('things3_everywhere.assistant.Approvals', return_value=approvals), \
                 patch('sys.argv', ['things3-everywhere', 'call', 'things_create_task']), \
                 patch('sys.stdin', io.StringIO(json.dumps(request))), contextlib.redirect_stdout(output):
             with self.assertRaises(SystemExit) as exited:

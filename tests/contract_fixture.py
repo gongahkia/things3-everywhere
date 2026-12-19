@@ -8,8 +8,39 @@ def resolved_constraints(operations, name):
     return {**resolved_constraints(operations, parent), **value} if parent else value
 
 
-def before_ux(definitions):
+DELETE_TOOLS = ('things_delete_task', 'things_delete_project')
+
+
+def before_delete(definitions):
+    """Remove the delete tools (moving items to Things' Trash), added after tranche37d.0."""
     definitions = deepcopy(definitions)
+    for name in DELETE_TOOLS:
+        tools = [d for d in definitions if d['name'] == name]
+        if tools:
+            assert len(tools) == 1
+            assert set(tools[0]['inputSchema']['properties']) == {'id', 'execution'}
+            assert tools[0]['annotations']['readOnlyHint'] is False
+            definitions.remove(tools[0])
+    return definitions
+
+
+def before_delete_capabilities(capabilities):
+    capabilities = deepcopy(capabilities)
+    operations = capabilities['operations']
+    for kind in ('task', 'project'):
+        if 'things_delete_' + kind in capabilities['tools']:
+            assert capabilities['tools'].pop('things_delete_' + kind) == ['delete.' + kind]
+            assert operations.pop('delete.' + kind)['constraints']['empty_trash'] is False
+    if 'unsupported.delete_areas_tags' in operations:
+        renamed = {}
+        for name, value in operations.items():
+            renamed['unsupported.delete' if name == 'unsupported.delete_areas_tags' else name] = value
+        capabilities['operations'] = renamed
+    return capabilities
+
+
+def before_ux(definitions):
+    definitions = before_delete(definitions)
     controls = [d for d in definitions if d['name'] == 'things_permissions']
     if controls:
         assert len(controls) == 1
@@ -79,7 +110,7 @@ def before_tag_creation(definitions):
 
 
 def before_tag_capabilities(capabilities):
-    capabilities = deepcopy(capabilities)
+    capabilities = before_delete_capabilities(capabilities)
     operations = capabilities['operations']
     if 'things_permissions' in capabilities['tools']:
         assert capabilities['tools'].pop('things_permissions') == ['permissions.session']

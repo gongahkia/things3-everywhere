@@ -1,0 +1,85 @@
+# Command-line assistants and Touch ID approval
+
+Some assistants cannot load a local MCP server but can run commands on this Mac
+(for example Muse with Script access, or any agent with a shell). They use the
+`things3-everywhere` command line instead. Reading needs no approval. Every
+write needs your Touch ID (or Mac password), either for one batch of changes
+or for a time-limited session.
+
+## One-time setup
+
+```sh
+.venv/bin/things3-everywhere approval setup
+```
+
+This builds a small helper with the Xcode command line tools into
+`~/Library/Application Support/Things3Everywhere/bin` and creates a signing key
+inside the Mac's Secure Enclave. The key can only sign after Touch ID or your
+password, and it never leaves the Secure Enclave. Check with
+`things3-everywhere approval status`.
+
+Then give the assistant its instructions:
+
+```sh
+.venv/bin/things3-everywhere guide
+```
+
+Paste the output into the assistant's instructions, replacing
+`things3-everywhere` with the full path to `.venv/bin/things3-everywhere`.
+
+## How approval works
+
+| You want | The assistant runs | You see |
+| --- | --- | --- |
+| A batch of changes | `plan` (writes nothing), then `apply PLAN_ID` | One window listing every change, then one Touch ID |
+| A stretch of work | `session start --capabilities … --minutes N` | One window naming the capabilities and duration, then one Touch ID |
+
+- **Plans** are the default. The assistant collects related changes (up to 25)
+  into one plan, so you approve them together. The window shows each change in
+  plain words. Approval covers that exact list once; it is never stored.
+- **Sessions** suit a longer task, such as triaging your Inbox. For the chosen
+  capabilities and minutes (1–480), plans apply and single writes run without
+  further prompts. End one any time with `things3-everywhere session end`.
+- Cancel, Esc, a failed Touch ID or a timeout writes nothing.
+- Before writing, apply re-reads Things and re-checks every step, so the window
+  always shows what will actually run, even if the stored plan was altered.
+- Steps run in order and stop at the first failure. An uncertain write is never
+  retried automatically.
+- `THINGS_PERMISSION_PROFILE=read-only` or `THINGS_ALLOW_WRITES=false` in the
+  assistant's environment locks writes; approval cannot lift that.
+- `THINGS_ALLOW_WRITES=true` no longer enables command-line writes without
+  approval. Use a plan instead.
+
+## Deleting
+
+`things_delete_task` and `things_delete_project` move one exact item to Things'
+Trash. A project goes with everything inside it, and the approval window says
+how many tasks and headings that is. Restore anything in Things with Put Back
+until you empty the Trash; the bridge never empties it. Repeating tasks, and
+projects that contain them, are refused. Deleting needs its own capability
+(`delete_tasks`, `delete_projects`), so a session covers it only when you name
+it. Areas and tags cannot be deleted through the bridge.
+
+## What this protects against, and what it does not
+
+Approvals are signed by the Secure Enclave key and checked before any write.
+An assistant using these commands, including one misled by text inside a task,
+cannot write without your Touch ID, and cannot create, extend or widen a
+session by editing files.
+
+It is not a sandbox. An assistant that can run arbitrary commands could, if it
+deliberately tried, edit this code or script Things directly, bypassing the
+bridge entirely. The same is true for MCP clients with shell access. Reduce that
+risk in the assistant itself: in Muse, have it ask before running commands, and
+grant shell access only when you need writes.
+
+## For Muse specifically
+
+1. In Muse, enable **Settings → Script access** so it can run commands.
+2. Run `approval setup` once, and paste the `guide` output into Muse.
+3. Ask, for example, “Add these three tasks to my Work project”. Muse plans, then
+   applies; approve on your Mac with Touch ID.
+
+Muse's agent runs in Meta's cloud: anything it reads from Things leaves this Mac.
+
+[Permissions](permissions.md) · [Operations](operations.md)

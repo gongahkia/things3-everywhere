@@ -341,7 +341,14 @@ def operation_capabilities(policy):
         notes=False, items='opt_in_id_status_pages', matching='observed_names_no_inheritance_expansion',
         provenance='direct_inherited_unestablished', consistency='bounded_rescan_non_atomic',
         cursor='shared_workspace_tag_hierarchy_and_scope_digest', global_complete=False)
-    for operation in ('delete', 'checklists', 'headings', 'recurrence_rules', 'append_notes', 'manual_tags'):
+    for kind in ('task', 'project'):
+        add('things_delete_' + kind, 'delete.' + kind, authorization='process_local_write_opt_in',
+            acceptance='synthetically_tested_only', evidence_scope='offline_and_native_trash_marker',
+            preview=True, blockers=write_blockers + ['RECURRENCE_UNSAFE'], build='32401504',
+            effect='move_to_things_trash_recoverable_with_put_back', empty_trash=False,
+            target='exact_ordinary_' + kind, contents='trashed_with_project' if kind == 'project' else None,
+            verification='native_trashed_marker_same_identity_and_placement', retry=False)
+    for operation in ('delete_areas_tags', 'checklists', 'headings', 'recurrence_rules', 'append_notes', 'manual_tags'):
         add(None, 'unsupported.' + operation, implementation='unsupported',
             authorization='blocked_regardless_of_write_policy', acceptance='not_implemented',
             evidence_scope='not_implemented_in_production_mcp', blockers=['UNSUPPORTED_OPERATION'])

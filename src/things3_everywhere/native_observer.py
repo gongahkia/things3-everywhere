@@ -187,6 +187,24 @@ class NativeSnapshot:
             raise _unavailable()
         return {task_id(row["uuid"]) for row in rows}
 
+    def project_contents(self, project):
+        """Counts of untrashed children, including headings and logged items, and repeating markers."""
+        project = task_id(project)
+        row = self.db.execute(
+            """SELECT COUNT(*) AS total,
+                      COALESCE(SUM(type = 0), 0) AS tasks,
+                      COALESCE(SUM(type = 0 AND status = 0), 0) AS open_tasks,
+                      COALESCE(SUM(type = 2), 0) AS headings,
+                      COALESCE(SUM(rt1_recurrenceRule IS NOT NULL OR rt1_repeatingTemplate IS NOT NULL
+                                   OR repeater IS NOT NULL OR leavesTombstone != 0), 0) AS repeating
+               FROM main.TMTask
+               WHERE (project COLLATE BINARY = ? OR heading COLLATE BINARY IN (
+                   SELECT uuid FROM main.TMTask WHERE project COLLATE BINARY = ? AND type = 2
+               )) AND trashed IS NOT 1""",
+            (project, project),
+        ).fetchone()
+        return {key: int(row[key]) for key in ("total", "tasks", "open_tasks", "headings", "repeating")}
+
     def checklist(self, target):
         target = task_id(target)
         rows = self.db.execute(
