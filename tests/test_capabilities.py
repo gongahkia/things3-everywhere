@@ -38,7 +38,7 @@ class CapabilityTests(unittest.TestCase):
         for names in self.model['tools'].values():
             self.assertTrue(names)
             self.assertTrue(set(names) <= self.ops.keys())
-        self.assertEqual(len(self.model['tools']), 30)
+        self.assertEqual(len(self.model['tools']), 33)
 
     def test_public_definitions_are_preserved_exactly(self):
         # exclude the authorized sort/batch additions and normalize tranche20 projections;
@@ -195,7 +195,7 @@ class CapabilityTests(unittest.TestCase):
         self.assertFalse(self.ops['existing.replace_tags']['constraints']['manual_fallback'])
 
     def test_manual_and_automatic_cancel_have_separate_authorization(self):
-        self.assertEqual(len(self.ops), 70)
+        self.assertEqual(len(self.ops), 73)
         for step in ('prepare', 'reveal', 'verify'):
             descriptor = self.ops['manual.' + step]
             self.assertEqual(descriptor['constraints']['operations'],
@@ -325,8 +325,9 @@ class CapabilityTests(unittest.TestCase):
         for secret in ('PRIVATE', 'synthetic-a', 'Original notes', proposal['session_id'], str(Path.home())):
             self.assertNotIn(secret, encoded)
         # bloat guard, not a protocol limit: ~90% is the operation descriptors (64 in tranche37d.0,
-        # ~36 KB). Raised from 40000 when things_permissions and existing.cancel were added.
-        self.assertLess(len(encoded), 45000)
+        # ~36 KB). Raised from 40000 when things_permissions and existing.cancel were added, and
+        # to 50000 with project, area and heading descriptors (73 descriptors).
+        self.assertLess(len(encoded), 50000)
 
     def test_diagnostics_cannot_dispatch_transport_ui_url_or_mutation(self):
         transport = Mock()

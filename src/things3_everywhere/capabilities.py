@@ -362,6 +362,17 @@ def operation_capabilities(policy):
         fields=['title', 'notes', 'tags', 'deadline', 'when', 'status'], one_field_per_execution=True,
         status_effect='complete_or_cancel_closes_open_tasks_reopen_does_not_reopen_them',
         verification='applescript_readback_and_native_status_dates_and_open_task_count', retry=False)
+    add('things_update_area', 'update.area', authorization='process_local_write_opt_in',
+        acceptance='synthetically_tested_only', evidence_scope='native_store_and_applescript_readback',
+        preview=True, blockers=write_blockers, build='32401504', fields=['title', 'tags'],
+        one_field_per_execution=True, unique_names='checked_casefold_against_local_areas', retry=False)
+    add('things_create_task_under_heading', 'create.task_under_heading', authorization='process_local_write_opt_in',
+        acceptance='synthetically_tested_only', evidence_scope='things_url_heading_id_and_native_heading_link',
+        preview=True, blockers=write_blockers + ['RECURRENCE_UNSAFE'], build='32401504',
+        backend='things_url_add_list_id_heading_id', fields=['title', 'notes', 'tags', 'deadline'],
+        verification='applescript_readback_and_native_heading_link', retry=False)
+    add('things_get_headings', 'read.headings', acceptance='synthetically_tested_only',
+        evidence_scope='native_store_read_only', build='32401504', items_cap=100, writable=False)
     add('things_get_checklist', 'read.checklist', acceptance='synthetically_tested_only',
         evidence_scope='native_store_read_only', build='32401504', items_cap=100, writable=False)
     for operation in ('delete_areas_tags', 'checklist_writes', 'headings', 'recurrence_rules', 'append_notes', 'manual_tags'):

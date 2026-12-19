@@ -60,11 +60,11 @@ class RuntimeInfo:
             app = find_app(os.environ.get("THINGS_APP_PATH"))
             detection = {'detected': True, 'error_code': None}
             try:
-                from .native_observer import BUILD
+                from . import native_observer
                 with (app / "Contents/Info.plist").open('rb') as stream:
                     build = plistlib.load(stream).get('CFBundleVersion')
                 if isinstance(build, str) and build.isascii() and build.isdigit():
-                    detection.update(build=build, existing_task_build_reviewed=build == BUILD)
+                    detection.update(build=build, existing_task_build_reviewed=build in native_observer.REVIEWED_BUILDS)
             except (TypeError, OSError, plistlib.InvalidFileException):
                 pass
         except BridgeError as error:

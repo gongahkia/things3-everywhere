@@ -127,7 +127,7 @@ async def run(fake):
                     again = await call(session, 'things_server_info', {})
                     require(info['schema_version'] == SCHEMA_VERSION and info['writes_enabled'] is False)
                     require(info['instance_id'] == again['instance_id'])
-                    require(len((await session.list_tools()).tools) == 30)
+                    require(len((await session.list_tools()).tools) == 33)
                     report['schema_version'] = info['schema_version']
                     report['checks']['completion'] = await window_check(session, control[0], 'completed')
                     report['checks']['cancellation'] = (await window_check(session, control[1], 'canceled') if control[1] else

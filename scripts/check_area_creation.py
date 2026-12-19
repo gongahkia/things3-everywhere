@@ -22,10 +22,10 @@ async def check(enabled=False, failure=''):
         async with stdio_client(params, errlog=private_stderr) as streams:
             async with ClientSession(*streams) as session:
                 await session.initialize()
-                require(len((await session.list_tools()).tools) == 30)
+                require(len((await session.list_tools()).tools) == 33)
                 info = await call(session, 'things_server_info', {})
                 require(info['schema_version'] == 'tranche37d.0')
-                require(len(info['capabilities']['operation_capabilities']['operations']) == 70)
+                require(len(info['capabilities']['operation_capabilities']['operations']) == 73)
                 arguments = {'fields': {'title': 'Synthetic empty area'}}
                 preview = await call(session, 'things_create_area', arguments)
                 require(preview['outcome'] == 'preview' and preview['mutated'] is False)
@@ -55,7 +55,7 @@ async def check(enabled=False, failure=''):
 
 async def run():
     report = {'source': 'synthetic', 'status': 'FAIL', 'schema_version': 'tranche37d.0',
-              'tools': 30, 'operations': 70, 'real_creation_attempts': 0, 'real_callbacks': 0}
+              'tools': 33, 'operations': 73, 'real_creation_attempts': 0, 'real_callbacks': 0}
     try:
         await check()
         await check(True)

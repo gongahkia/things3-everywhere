@@ -1,0 +1,283 @@
+"""Area edits, moving tasks and projects between areas, and headings, against a synthetic store.
+
+No Things access: a temporary SQLite file stands in for the local store and an injected
+runner stands in for osascript, changing the store the way Things was observed to.
+"""
+
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from things3_everywhere import assistant
+from things3_everywhere.errors import BridgeError
+from things3_everywhere.native_observer import NativeObserver
+from things3_everywhere.permissions import CAPABILITIES, SessionPolicy, mutation_capability
+from things3_everywhere.tools import TOOL_DEFINITIONS, dispatch, validate_call
+from things3_everywhere.transport import SCRIPT, AppleScriptTransport
+from things3_everywhere.url_creation import CallbackAddress, prepare_add
+
+from test_delete import FakePolicy, make_store, write
+
+
+def run_sql(path, sql, *args):
+    with closing(sqlite3.connect(path)) as db:
+        db.execute(sql, args)
+        db.commit()
+
+
+class Store(unittest.TestCase):
+    def setUp(self):
+        self.store = Path(tempfile.mkdtemp()) / "main.sqlite"
+        make_store(self.store)
+        with closing(sqlite3.connect(self.store)) as db:
+            db.execute('ALTER TABLE TMTask ADD COLUMN title TEXT')
+            db.execute('ALTER TABLE TMTask ADD COLUMN "index" INTEGER')
+            db.execute("CREATE TABLE TMArea (uuid TEXT PRIMARY KEY, title TEXT)")
+            db.executemany("INSERT INTO TMArea VALUES (?, ?)", [("Area-a", "Home"), ("Area-b", "Work")])
+            db.commit()
+        write(self.store, "Project-a", type=1, start=1, title="Launch")
+        write(self.store, "Filed-project", type=1, start=1, area="Area-a")
+        write(self.store, "Inbox-task", start=0)
+        write(self.store, "Filed-task", start=1, area="Area-a")
+        write(self.store, "Project-task", start=1, project="Project-a")
+        write(self.store, "Heading-b", type=2, project="Project-a", title="Later", index=2)
+        write(self.store, "Heading-a", type=2, project="Project-a", title="First", index=1)
+        write(self.store, "Under-a", start=1, heading="Heading-a")
+        write(self.store, "Under-a-done", start=1, heading="Heading-a", status=3)
+        write(self.store, "Closed-project", type=1, start=1, status=3)
+        write(self.store, "Heading-closed", type=2, project="Closed-project", title="Old")
+        write(self.store, "Repeating-project", type=1, start=1)
+        write(self.store, "Repeater", start=1, project="Repeating-project", rt1_recurrenceRule=b"rule")
+        write(self.store, "Heading-repeating", type=2, project="Repeating-project", title="R")
+        self.scripts = []
+        self.effect = self.things_effect
+        self.policy = FakePolicy()
+        patcher = patch.object(NativeObserver, "local", classmethod(lambda cls, app=None: NativeObserver(self.store)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def things_effect(self, request):
+        fields = request.get("fields", {})
+        if request["operation"] == "mutate_area" and "title" in fields:
+            run_sql(self.store, "UPDATE TMArea SET title=? WHERE uuid=?", fields["title"], request["id"])
+        elif "area_id" in fields:
+            run_sql(self.store, "UPDATE TMTask SET area=?, start=1 WHERE uuid=?", fields["area_id"], request["id"])
+
+    def run_script(self, args, *, input, env, **_):
+        request = json.loads(input)
+        self.scripts.append((request, env["THINGS_ALLOW_WRITES"]))
+        if self.effect:
+            self.effect(request)
+        return subprocess.CompletedProcess(args, 0, json.dumps({"ok": True, "id": request["id"]}).encode(), b"")
+
+    def transport(self):
+        return AppleScriptTransport(self.policy, run=self.run_script, preflight=lambda: {})
+
+    def error(self, code, action):
+        with self.assertRaises(BridgeError) as caught:
+            action()
+        self.assertEqual(caught.exception.code, code)
+        return caught.exception
+
+
+class AreaEditTests(Store):
+    def rename(self, id, title):
+        return self.transport().call("mutate_area", {"id": id, "fields": {"title": title}, "execution": "execute"})
+
+    def test_rename_sends_once_and_is_confirmed(self):
+        self.assertEqual(self.rename("Area-a", "House"), {"ok": True, "id": "Area-a"})
+        self.assertEqual(self.policy.dispatched, ["edit_areas"])
+        with NativeObserver(self.store).snapshot() as db:
+            self.assertEqual(db.area("Area-a")["title"], "House")
+
+    def test_names_must_stay_unique_and_area_must_exist(self):
+        self.error("AREA_NAME_EXISTS", lambda: self.rename("Area-a", "work"))
+        self.error("NOT_FOUND", lambda: self.rename("Area-z", "Elsewhere"))
+        self.assertEqual(self.scripts, [])
+
+    def test_unconfirmed_rename_is_unverified(self):
+        self.effect = None
+        error = self.error("WRITE_UNVERIFIED", lambda: self.rename("Area-a", "House"))
+        self.assertEqual(error.public()["outcome"], "accepted_unverified")
+
+    def test_one_field_and_known_fields_only(self):
+        transport = self.transport()
+        for fields in ({"title": "a", "tags": []}, {"notes": "n"}, {}):
+            with self.assertRaises(BridgeError):
+                transport.call("mutate_area", {"id": "Area-a", "fields": fields, "execution": "execute"})
+        self.assertEqual(self.scripts, [])
+
+
+class AreaMoveTests(Store):
+    def move_project(self, id, area, current=None):
+        return self.transport().call("mutate_project", {"id": id, "fields": {"area_id": area}, "status": "open",
+                                                        "parent_context": {"area_id": current}, "execution": "execute"})
+
+    def move_task(self, id, area, parent=None):
+        return self.transport().call("mutate_existing", {
+            "id": id, "fields": {"area_id": area}, "status": "open",
+            "parent_context": parent or {"project_id": None, "area_id": None}, "execution": "execute"})
+
+    def test_project_into_and_out_of_an_area(self):
+        self.move_project("Project-a", "Area-b")
+        self.assertEqual(self.policy.dispatched, ["move_projects"])
+        self.move_project("Filed-project", None, current="Area-a")
+        with NativeObserver(self.store).snapshot() as db:
+            self.assertEqual((db.task("Project-a")["area"], db.task("Filed-project")["area"]), ("Area-b", None))
+
+    def test_task_into_and_out_of_an_area(self):
+        self.move_task("Inbox-task", "Area-a")
+        self.assertEqual(self.policy.dispatched, ["move_tasks"])
+        self.move_task("Filed-task", None, {"project_id": None, "area_id": "Area-a"})
+        with NativeObserver(self.store).snapshot() as db:
+            self.assertEqual((db.task("Inbox-task")["area"], db.task("Filed-task")["area"]), ("Area-a", None))
+
+    def test_refusals_send_nothing(self):
+        self.error("DESTINATION_INELIGIBLE", lambda: self.move_project("Filed-project", "Area-a", current="Area-a"))
+        self.error("DESTINATION_INELIGIBLE", lambda: self.move_project("Project-a", None))
+        self.error("NOT_FOUND", lambda: self.move_project("Project-a", "Area-z"))
+        self.error("DESTINATION_INELIGIBLE", lambda: self.move_task("Project-task", "Area-a", {"project_id": "Project-a", "area_id": None}))
+        self.error("DESTINATION_INELIGIBLE", lambda: self.move_task("Inbox-task", None))
+        self.assertEqual(self.scripts, [])
+
+    def test_wrong_area_after_the_move_is_unverified(self):
+        self.effect = lambda request: run_sql(self.store, "UPDATE TMTask SET area='Area-a' WHERE uuid=?", request["id"])
+        self.error("WRITE_UNVERIFIED", lambda: self.move_project("Project-a", "Area-b"))
+        self.error("WRITE_UNVERIFIED", lambda: self.move_task("Inbox-task", "Area-b"))
+
+
+class HeadingTests(Store):
+    def service(self):
+        from things3_everywhere.service import ThingsService
+
+        class Adapter:
+            transport = self.transport()
+        return ThingsService(Adapter(), SessionPolicy({}))
+
+    def test_headings_in_order_with_counts(self):
+        result = self.service().get_headings("Project-a")
+        self.assertEqual([(h["id"], h["title"], h["tasks"], h["open_tasks"]) for h in result["headings"]],
+                         [("Heading-a", "First", 2, 1), ("Heading-b", "Later", 0, 0)])
+        for id, code in (("Inbox-task", "ITEM_KIND_UNSUPPORTED"), ("Missing", "NOT_FOUND")):
+            self.error(code, lambda: self.service().get_headings(id))
+
+    def test_heading_destination_rules(self):
+        transport = self.transport()
+        self.assertEqual(transport._validate_heading_destination("Heading-a")[2], "Project-a")
+        for id, code in (("Heading-closed", "DESTINATION_INELIGIBLE"), ("Heading-repeating", "RECURRENCE_UNSAFE"),
+                         ("Project-a", "ITEM_KIND_UNSUPPORTED"), ("Missing", "NOT_FOUND")):
+            with self.subTest(id=id):
+                self.error(code, lambda: transport._validate_heading_destination(id))
+        run_sql(self.store, "UPDATE TMTask SET trashed=1 WHERE uuid='Heading-b'")
+        self.error("IN_TRASH", lambda: transport._validate_heading_destination("Heading-b"))
+
+    def test_link_carries_the_exact_heading(self):
+        address = CallbackAddress(34567, "a" * 64)
+        url = prepare_add({"title": "Book"}, {"kind": "project", "id": "Project-a"}, address, "Heading-a").url
+        self.assertIn("list-id=Project-a", url)
+        self.assertIn("heading-id=Heading-a", url)
+        with self.assertRaises(BridgeError):
+            prepare_add({"title": "Book"}, {"kind": "area", "id": "Area-a"}, address, "Heading-a")
+
+    def test_attempt_accepts_its_own_heading_link(self):
+        from things3_everywhere.url_creation import AddAttempt
+        address = CallbackAddress(34567, "a" * 64)
+        prepared = prepare_add({"title": "Book"}, {"kind": "project", "id": "Project-a"}, address, "Heading-a")
+        AddAttempt(prepared, SessionPolicy({"THINGS_ALLOW_WRITES": "true"}), ttl=60)
+        tampered = prepare_add({"title": "Book"}, {"kind": "project", "id": "Project-a"}, address, "Heading-b")
+        with self.assertRaises(BridgeError):
+            AddAttempt(type(prepared)(**{**prepared.__dict__, "heading_id": "Heading-a", "url": tampered.url}),
+                       SessionPolicy({"THINGS_ALLOW_WRITES": "true"}), ttl=60)
+
+
+class HeadingCreationServiceTests(Store):
+    def make(self, heading_after="Heading-a", title_after="Book"):
+        from things3_everywhere.model import Task
+        from things3_everywhere.service import ThingsService
+        store, sent = self.store, []
+
+        class Adapter:
+            transport = self.transport()
+
+            def create_task_under_heading(self, fields, project_id, heading_id):
+                sent.append((fields, project_id, heading_id))
+                write(store, "New-task", start=1, heading=heading_after)
+                return "New-task"
+
+            def get_task(self, id, include_notes=True):
+                return Task(id=id, title=title_after, notes="", tags=[], deadline=None, status="open")
+
+        class Policy:
+            def preview_blocker(self, capability):
+                return None
+
+            def require(self, execution):
+                pass
+        return ThingsService(Adapter(), Policy()), sent
+
+    def test_preview_names_the_heading_and_sends_nothing(self):
+        service, sent = self.make()
+        result = service.create_task_under_heading({"title": "Book"}, "Heading-a")
+        self.assertEqual((result["outcome"], result["destination"]["title"], sent), ("preview", "First", []))
+
+    def test_execute_verifies_the_heading_link(self):
+        service, sent = self.make()
+        result = service.create_task_under_heading({"title": "Book"}, "Heading-a", "execute")
+        self.assertEqual((result["outcome"], result["id"]), ("verified", "New-task"))
+        self.assertEqual(sent, [({"title": "Book"}, "Project-a", "Heading-a")])
+
+    def test_wrong_heading_or_content_is_unverified(self):
+        for kwargs in ({"heading_after": "Heading-b"}, {"title_after": "Other"}):
+            with self.subTest(**kwargs):
+                run_sql(self.store, "DELETE FROM TMTask WHERE uuid='New-task'")
+                service, _ = self.make(**kwargs)
+                self.error("WRITE_UNVERIFIED", lambda: service.create_task_under_heading({"title": "Book"}, "Heading-a", "execute"))
+
+
+class ContractTests(unittest.TestCase):
+    def test_scripts_use_exact_references_and_never_delete_areas(self):
+        script = SCRIPT.read_text()
+        area = script.split('operation is "mutate_area"')[1].split('operation is "mutate_project"')[0]
+        self.assertIn("areas whose id is targetID", area)
+        self.assertNotRegex(area, r"(?m)^\s*delete ")
+        self.assertIn("delete area of targetItem", script)
+        self.assertIn("delete area of targetTask", script)
+
+    def test_capabilities(self):
+        self.assertTrue({"edit_areas", "move_projects"} <= set(CAPABILITIES))
+        self.assertEqual(mutation_capability("things_update_project", {"fields": {"area_id": None}}), "move_projects")
+        self.assertEqual(mutation_capability("things_update_task", {"fields": {"area_id": "Area-a"}}), "move_tasks")
+        self.assertEqual(mutation_capability("things_update_area", {"fields": {"title": "x"}}), "edit_areas")
+        self.assertEqual(mutation_capability("things_create_task_under_heading", {"fields": {"title": "x"}}), "create_tasks")
+        legacy = SessionPolicy({"THINGS_ALLOW_WRITES": "true"})
+        self.assertFalse({"edit_areas", "move_projects"} & legacy.capabilities)
+
+    def test_tools_and_validation(self):
+        names = {d["name"] for d in TOOL_DEFINITIONS}
+        self.assertTrue({"things_update_area", "things_get_headings", "things_create_task_under_heading"} <= names)
+        validate_call("things_update_task", {"id": "T", "fields": {"area_id": None}})
+        validate_call("things_update_project", {"id": "P", "fields": {"area_id": "Area-a"}})
+        for name, args in (("things_update_area", {"id": "A", "fields": {"notes": "x"}}),
+                           ("things_create_task_under_heading", {"heading_id": "H", "fields": {"notes": "x"}})):
+            with self.assertRaises(BridgeError):
+                validate_call(name, args)
+
+    def test_plan_summaries(self):
+        self.assertEqual(assistant.describe(None, "things_update_area", {"id": "A", "fields": {"title": "House"}},
+                                            {"area": {"name": "Home"}}), 'Rename area "Home" to "House"')
+        self.assertEqual(assistant.describe(None, "things_create_task_under_heading",
+                                            {"heading_id": "H", "fields": {"title": "Book"}},
+                                            {"destination": {"title": "First"}}), 'Create task "Book" under heading "First"')
+        self.assertEqual(assistant.describe(None, "things_update_project", {"id": "P", "fields": {"area_id": None}},
+                                            {"project": {"name": "Launch"}}), 'Update project "Launch": take out of its area')
+        for name in ("things_update_area", "things_create_task_under_heading"):
+            self.assertIn(name, assistant.WRITE_TOOLS)
+
+
+if __name__ == "__main__":
+    unittest.main()

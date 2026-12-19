@@ -294,6 +294,118 @@ class ThingsService:
                                   outcome="accepted_unverified", affected_id=id) from None
             return {**result, "project": actual, "outcome": "verified", "mutated": True}
 
+    def update_area(self, id, fields, execution="preview"):
+        """Rename one exact area or replace its tags."""
+        id, fields = v.task_id(id), v.area_update_fields(fields)
+        v.execution(execution)
+        if execution == "execute":
+            self.policy.require(execution)
+        validate = getattr(getattr(self.adapter, "transport", None), "_validate_area_target", None)
+        with self._writes:
+            area = self.adapter.get_collection("area", id)
+            public = {key: area[key] for key in ("id", "name", "tags")}
+            result = {"operation": "update_area", "id": id, "area": public, "changes": fields, "retry_safe": False}
+            if execution == "preview":
+                blocker = self.policy.preview_blocker("edit_areas")
+                blockers = [blocker] if blocker else []
+                try:
+                    v.require_native_update(fields)
+                    if validate is None:
+                        raise BridgeError("NATIVE_EVIDENCE_UNAVAILABLE", "Area edits need the native Things store on a reviewed build.")
+                    validate({"id": id, "fields": fields})
+                except BridgeError as error:
+                    blockers.append(error.code)
+                return {**result, "outcome": "preview", "execution_blockers": blockers, "mutated": False}
+            v.require_native_update(fields)
+            if validate is None:
+                raise BridgeError("NATIVE_EVIDENCE_UNAVAILABLE", "Area edits need the native Things store on a reviewed build.")
+            try:
+                self.adapter.update_area(id, fields, execution)
+            except BridgeError:
+                raise
+            except Exception:
+                raise BridgeError("WRITE_UNCERTAIN", "The area change outcome is unknown. Inspect Things before any manual retry.",
+                                  outcome="unknown") from None
+            expected = {**public, **({"name": fields["title"]} if "title" in fields else {}),
+                        **({"tags": fields["tags"]} if "tags" in fields else {})}
+            try:
+                after = self.adapter.get_collection("area", id)
+                actual = {key: after[key] for key in public}
+                if actual["name"] != expected["name"] or set(actual["tags"]) != set(expected["tags"]):
+                    raise ValueError()
+            except (BridgeError, ValueError):
+                raise BridgeError("WRITE_UNVERIFIED", "Things acknowledged the area change, but reading it back did not match. Inspect the area before retrying.",
+                                  outcome="accepted_unverified", affected_id=id) from None
+            return {**result, "area": actual, "outcome": "verified", "mutated": True}
+
+    def get_headings(self, id):
+        """Read one project's headings from the native store (read-only)."""
+        from .native_observer import NativeObserver, trash_error
+        id = v.task_id(id)
+        app_path = getattr(getattr(self.adapter, "transport", None), "app_path", None)
+        with NativeObserver.local(app_path).snapshot() as db:
+            row = db.task(id)
+            if row is None:
+                raise BridgeError("NOT_FOUND", "No project exists with that stable ID.")
+            if row["type"] != 1:
+                raise BridgeError("ITEM_KIND_UNSUPPORTED", "Only projects have headings.")
+            headings = db.headings(id) if row["trashed"] == 0 else None
+        if headings is None:
+            raise trash_error(id, app_path) or BridgeError("IN_TRASH", "This project is in Things' Trash.")
+        status = {0: "open", 2: "canceled", 3: "completed"}
+        return {"project_id": id, "count": len(headings),
+                "headings": [{"id": h["uuid"], "title": h["title"], "status": status.get(h["status"], "unknown"),
+                              "tasks": h["tasks"], "open_tasks": h["open_tasks"]} for h in headings],
+                "source": "native_store_read_only",
+                "note": "Create a task under a heading with things_create_task and destination kind heading."}
+
+    def create_task_under_heading(self, fields, heading_id, execution="preview"):
+        """Create one task under an exact heading of an open project (Things link with heading-id)."""
+        heading_id = v.task_id(heading_id)
+        v.execution(execution)
+        if execution == "execute":
+            self.policy.require(execution)
+        validate = getattr(getattr(self.adapter, "transport", None), "_validate_heading_destination", None)
+        if validate is None:
+            raise BridgeError("NATIVE_EVIDENCE_UNAVAILABLE", "Headings need the native Things store on a reviewed build.")
+        with self._writes:
+            observer, heading, project_id = validate(heading_id)
+            destination = {"kind": "project", "id": project_id}
+            fields = v.creation_fields(fields, destination)
+            backend, support_blockers = v.creation_support(fields, destination)
+            result = {"operation": "create_task_under_heading", "fields": fields,
+                      "destination": {"kind": "heading", "id": heading_id, "title": heading["title"], "project_id": project_id},
+                      "creation_backend": "things_url_heading_id", "retry_safe": False}
+            if execution == "preview":
+                blocker = self.policy.preview_blocker("create_tasks")
+                return {**result, "outcome": "preview", "mutated": False,
+                        "execution_blockers": ([blocker] if blocker else []) + support_blockers}
+            v.require_creation_support(fields, destination)
+            try:
+                affected = self.adapter.create_task_under_heading(fields, project_id, heading_id)
+            except BridgeError:
+                raise
+            except Exception:
+                raise BridgeError("WRITE_UNCERTAIN", "The creation outcome is unknown. Inspect Things before any manual retry.",
+                                  outcome="unknown") from None
+            expected = _expected_task_creation_properties(fields)
+            try:
+                task = self._get(affected)
+                actual = task.public()
+                if task.id != affected or any(
+                        (set(actual[key]) != set(value)) if key == "tags" else actual[key] != value
+                        for key, value in expected.items()):
+                    raise ValueError()
+                with observer.snapshot() as db:
+                    row = db.task(affected)
+                if row is None or row["type"] != 0 or row["heading"] != heading_id or row["trashed"] != 0:
+                    raise ValueError()
+            except (BridgeError, ValueError, KeyError):
+                raise BridgeError("WRITE_UNVERIFIED", "Things created a task, but it could not be confirmed under the heading. "
+                                  "Inspect it before any retry.", outcome="accepted_unverified", affected_id=affected,
+                                  creation_acknowledged=True) from None
+            return {**result, "id": affected, "task": actual, "outcome": "verified", "mutated": True}
+
     def get_checklist(self, id):
         """Read one task's checklist from the native store (read-only)."""
         from .native_observer import CHECKLIST_STATUS, NativeObserver, trash_error
@@ -427,7 +539,9 @@ class ThingsService:
             when = fields.get("when")
             project_id = fields.get("project_id")
             moving = project_id is not None or "destination" in fields
-            expected_parent = {"project_id": project_id, "area_id": None} if moving else parent
+            area_move = "area_id" in fields
+            expected_parent = ({"project_id": project_id, "area_id": None} if moving else
+                               {"project_id": None, "area_id": fields["area_id"]} if area_move else parent)
             if when is not None:
                 del expected["activation_date"]
                 del expected["activation_date_state"]
@@ -435,10 +549,10 @@ class ThingsService:
                 v.require_task_transition(fields, task.status)
                 self.adapter.transport._validate_existing_target(payload)
                 return {"outcome": "verified", "id": id, "task": task.public(), "retry_safe": False}
-            elif not moving and all(set(expected[key]) == set(value) if key == "tags" else expected[key] == value
+            elif not moving and not area_move and all(set(expected[key]) == set(value) if key == "tags" else expected[key] == value
                                     for key, value in fields.items()):
                 return {"outcome": "verified", "id": id, "task": task.public(), "retry_safe": False}
-            expected.update({key: value for key, value in fields.items() if key not in {"when", "project_id", "destination"}})
+            expected.update({key: value for key, value in fields.items() if key not in {"when", "project_id", "destination", "area_id"}})
             return self._write_and_verify(
                 lambda: self.adapter.dispatch_existing_task(id, fields, task.status, parent, execution),
                 expected, id, existing_projection=(expected_parent, when),

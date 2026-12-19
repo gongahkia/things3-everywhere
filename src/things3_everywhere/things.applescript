@@ -903,7 +903,7 @@ on run
                 set fieldKeys to changeFields's allKeys() as list
                 if (count of fieldKeys) is not 1 then error number 7103
                 set changeName to item 1 of fieldKeys as text
-                if changeName is not in {"title", "notes", "tags", "deadline", "when", "status", "project_id", "destination"} then error number 7103
+                if changeName is not in {"title", "notes", "tags", "deadline", "when", "status", "project_id", "destination", "area_id"} then error number 7103
                 set newValue to changeFields's objectForKey:changeName
                 if changeName is "tags" then set replacementTags to my validatedTagNames((changeFields's objectForKey:"tags") as list)
                 if changeName is "destination" then
@@ -984,7 +984,53 @@ on run
                                 move targetTask to inboxList
                             end if
                             if (count of (to dos of inboxList whose id is targetID)) is not 1 then error number 7121
+                        else if changeName is "area_id" then
+                            if project of targetTask is not missing value then error number 7121
+                            if newValue is current application's NSNull's |null|() then
+                                if area of targetTask is missing value then error number 7121
+                                set writeStarted to true
+                                delete area of targetTask
+                            else
+                                set destinationAreas to areas whose id is (newValue as text)
+                                if (count of destinationAreas) is not 1 then error number 7121
+                                set destinationArea to item 1 of destinationAreas
+                                considering case
+                                    if id of destinationArea is not (newValue as text) then error number 7121
+                                end considering
+                                set writeStarted to true
+                                set area of targetTask to destinationArea
+                            end if
                         end if
+                    end if
+                end tell
+                response's setObject:targetID forKey:"id"
+            else if operation is "mutate_area" then
+                -- renames or retags exactly one area; never moves or deletes anything.
+                set permission to current application's NSProcessInfo's processInfo()'s environment()'s objectForKey:"THINGS_ALLOW_WRITES"
+                if permission is missing value or (permission as text) is not "true" then error number 7101
+                if (request's objectForKey:"execution") as text is not "execute" then error number 7101
+                set targetID to (request's objectForKey:"id") as text
+                set changeFields to request's objectForKey:"fields"
+                set fieldKeys to changeFields's allKeys() as list
+                if (count of fieldKeys) is not 1 then error number 7103
+                set changeName to item 1 of fieldKeys as text
+                if changeName is not in {"title", "tags"} then error number 7103
+                if changeName is "tags" then set replacementTags to my validatedTagNames((changeFields's objectForKey:"tags") as list)
+                tell application id "com.culturedcode.ThingsMac"
+                    set found to areas whose id is targetID
+                    if (count of found) is 0 then error number 7118
+                    if (count of found) is not 1 then error number 7121
+                    set targetArea to item 1 of found
+                    if class of targetArea is not area then error number 7104
+                    considering case
+                        if id of targetArea is not targetID then error number 7121
+                    end considering
+                    if changeName is "title" then
+                        set writeStarted to true
+                        set name of targetArea to (changeFields's objectForKey:"title") as text
+                    else
+                        set writeStarted to true
+                        set tag names of targetArea to replacementTags
                     end if
                 end tell
                 response's setObject:targetID forKey:"id"
@@ -1000,7 +1046,7 @@ on run
                 set fieldKeys to changeFields's allKeys() as list
                 if (count of fieldKeys) is not 1 then error number 7103
                 set changeName to item 1 of fieldKeys as text
-                if changeName is not in {"title", "notes", "tags", "deadline", "when", "status"} then error number 7103
+                if changeName is not in {"title", "notes", "tags", "deadline", "when", "status", "area_id"} then error number 7103
                 set newValue to changeFields's objectForKey:changeName
                 if changeName is "tags" then set replacementTags to my validatedTagNames((changeFields's objectForKey:"tags") as list)
                 tell application id "com.culturedcode.ThingsMac"
@@ -1061,6 +1107,19 @@ on run
                             set time of d to 0
                             set writeStarted to true
                             schedule targetItem for d
+                        else if changeName is "area_id" and newValue is current application's NSNull's |null|() then
+                            if area of targetItem is missing value then error number 7121
+                            set writeStarted to true
+                            delete area of targetItem
+                        else if changeName is "area_id" then
+                            set destinationAreas to areas whose id is (newValue as text)
+                            if (count of destinationAreas) is not 1 then error number 7121
+                            set destinationArea to item 1 of destinationAreas
+                            considering case
+                                if id of destinationArea is not (newValue as text) then error number 7121
+                            end considering
+                            set writeStarted to true
+                            set area of targetItem to destinationArea
                         else
                             error number 7103
                         end if

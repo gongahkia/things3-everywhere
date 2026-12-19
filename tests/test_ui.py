@@ -568,7 +568,7 @@ class UIProtocolTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         body = json.loads(result.stdout)
         self.assertEqual(body['status'], 'PASS')
-        self.assertEqual(body['checks']['tools'], 30)
+        self.assertEqual(body['checks']['tools'], 33)
         self.assertEqual(body['checks']['live_ui_actions'], 0)
         for private in ('synthetic-a', 'Original notes', 'PRIVATE_LOG_SENTINEL', 'project-a'):
             self.assertNotIn(private, result.stdout + result.stderr)

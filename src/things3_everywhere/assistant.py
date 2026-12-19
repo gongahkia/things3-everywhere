@@ -9,7 +9,7 @@ from .tools import dispatch, validate_call
 WRITE_TOOLS = ('things_create_task', 'things_create_tasks', 'things_update_task', 'things_complete_task',
                'things_create_project', 'things_create_area', 'things_create_tag',
                'things_delete_task', 'things_delete_project', 'things_restore_task', 'things_restore_project',
-               'things_update_project')
+               'things_update_project', 'things_update_area', 'things_create_task_under_heading')
 # blockers that only say "not approved yet"; approval is what apply adds.
 PERMISSION_BLOCKERS = frozenset({'READ_ONLY', 'APPROVAL_REQUIRED', 'APPROVAL_UNAVAILABLE', 'PERMISSION_SCOPE',
                                  'PERMISSION_EXPIRED', 'PERMISSION_REVOKED'})
@@ -48,6 +48,14 @@ def _task_title(service, task_id):
     return _quote(body['task']['title']) if not failed else task_id
 
 
+def _area_name(service, area_id):
+    try:
+        body, failed = dispatch(service, 'things_get_collection', {'kind': 'area', 'id': area_id})
+        return _quote(body['collection']['name']) if not failed else area_id
+    except Exception:
+        return area_id
+
+
 def describe(service, name, args, preview):
     """A one-line, human-readable statement of what the step will change."""
     fields = args.get('fields', {})
@@ -74,6 +82,14 @@ def describe(service, name, args, preview):
             parts.append(count(contents['headings'], 'heading'))
         inside = (", with " + " and ".join(parts) + " inside") if contents.get('total') else ', empty'
         return f"Delete project {_quote(preview['project']['name'])}{inside} (moves to Things' Trash)"
+    if name == 'things_create_task_under_heading':
+        return (f"Create task {_quote(fields['title'])} under heading {_quote(preview['destination']['title'])}"
+                f"{_extras(fields)}")
+    if name == 'things_update_area':
+        title = _quote(preview['area']['name'])
+        if 'title' in fields:
+            return f"Rename area {title} to {_quote(fields['title'])}"
+        return f"Set tags of area {title} to " + (', '.join(fields['tags']) if fields['tags'] else 'none')
     if name == 'things_update_project':
         title = _quote(preview['project']['name'])
         open_tasks = (preview.get('contents') or {}).get('open_tasks', 0)
@@ -95,6 +111,8 @@ def describe(service, name, args, preview):
                 changes.append('set deadline ' + value if value else 'clear deadline')
             elif key == 'when':
                 changes.append('schedule ' + value)
+            elif key == 'area_id':
+                changes.append('move into area ' + _area_name(service, value) if value else 'take out of its area')
         return f"Update project {title}: " + ', '.join(changes)
     if name == 'things_update_task':
         title = _task_title(service, args['id'])
@@ -114,6 +132,8 @@ def describe(service, name, args, preview):
                 changes.append('schedule ' + value if value else 'clear schedule')
             elif key in ('project_id', 'destination'):
                 changes.append('move to ' + str(value if key == 'project_id' else value.get('id')))
+            elif key == 'area_id':
+                changes.append('move into area ' + _area_name(service, value) if value else 'take out of its area')
         return f"Update task {title}: " + ', '.join(changes)
     if name == 'things_create_project':
         place = f" in area {args['area_id']}" if args.get('area_id') else ''

@@ -443,6 +443,23 @@ class ThingsAppleScriptAdapter:
         request = {"kind": "project", "id": id, "include_notes": include_notes}
         return collection_record(self.transport.call("get_closed_project", {"id": id, "include_notes": include_notes}), request)
 
+    def create_task_under_heading(self, fields, project_id, heading_id):
+        """One Things-link creation into an exact project, under an exact heading."""
+        if self.url_transport is None:
+            from .url_creation import ProjectURLTransport
+            self.url_transport = ProjectURLTransport(
+                self.policy, validate_destination=self.prepare_creation,
+                receiver_factory=self.callback_config.receiver if self.callback_config else None)
+        return self.url_transport.create_task(fields, {"kind": "project", "id": project_id},
+                                              execution="execute", heading_id=heading_id)
+
+    def update_area(self, id, fields, execution):
+        response = self.transport.call("mutate_area", {"id": id, "fields": fields, "execution": execution})
+        if response != {"ok": True, "id": id}:
+            raise BridgeError("WRITE_UNVERIFIED", "The native acknowledgment did not match the exact area. Inspect Things before retrying.",
+                              outcome="accepted_unverified", affected_id=id)
+        return id
+
     def update_project(self, id, fields, status, parent, execution):
         response = self.transport.call("mutate_project", {
             "id": id, "fields": fields, "status": status, "parent_context": parent, "execution": execution,

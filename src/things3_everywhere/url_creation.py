@@ -59,13 +59,14 @@ class PreparedAdd:
     callbacks: CallbackAddress = field(repr=False)
     url: str = field(repr=False)
     destination_supplied: bool = True
+    heading_id: str | None = field(default=None, repr=False)
 
     @property
     def fields(self):
         return json.loads(self.fields_json)
 
 
-def prepare_add(fields, destination, callbacks):
+def prepare_add(fields, destination, callbacks, heading_id=None):
     """Pure builder. Destination existence and tag eligibility need separate reads."""
     destination_supplied = destination is not None
     destination = v.destination(destination)
@@ -84,10 +85,14 @@ def prepare_add(fields, destination, callbacks):
         parameters['tags'] = ','.join(fields['tags'])
     if destination['kind'] != 'builtin':
         parameters['list-id'] = destination['id']
+    if heading_id is not None:
+        if destination['kind'] != 'project':
+            v.invalid('A heading belongs to a project destination.')
+        parameters['heading-id'] = v.task_id(heading_id)
     for event in ('success', 'error', 'cancel'):
         parameters['x-' + event] = callbacks.url(event)
     url = 'things:///add?' + urlencode(parameters, quote_via=quote, safe='')
-    return PreparedAdd(destination['kind'], destination['id'], json.dumps(fields), callbacks, url, destination_supplied)
+    return PreparedAdd(destination['kind'], destination['id'], json.dumps(fields), callbacks, url, destination_supplied, heading_id)
 
 
 @dataclass(frozen=True)
@@ -157,7 +162,7 @@ class AddAttempt:
         if not isinstance(prepared, PreparedAdd):
             v.invalid('A prepared add request is required.')
         canonical = prepare_add(prepared.fields, {'kind': prepared.destination_kind, 'id': prepared.destination_id}
-                                if prepared.destination_supplied else None, prepared.callbacks)
+                                if prepared.destination_supplied else None, prepared.callbacks, prepared.heading_id)
         if canonical.url != prepared.url:
             v.invalid('Prepared URL differs from the validated add request.')
 
@@ -381,7 +386,7 @@ class ProjectURLTransport:
         self.policy.require(execution, creation=(prepared.fields, destination))
         if v.require_creation_support(prepared.fields, destination) != 'things_url':
             raise BridgeError('UNSUPPORTED_CREATION_COMBINATION', 'This transport only creates project or direct-area tasks.')
-        canonical = prepare_add(prepared.fields, destination, prepared.callbacks)
+        canonical = prepare_add(prepared.fields, destination, prepared.callbacks, prepared.heading_id)
         if canonical.url != prepared.url:
             v.invalid('Prepared URL differs from the validated request.')
         remaining = deadline - self.clock()
@@ -395,7 +400,7 @@ class ProjectURLTransport:
         if process.returncode or process.stdout.strip() != b'dispatched':
             raise BridgeError('WRITE_UNCERTAIN', 'URL dispatch was not confirmed.', outcome='unknown')
 
-    def create_task(self, fields, destination, *, execution='preview'):
+    def create_task(self, fields, destination, *, execution='preview', heading_id=None):
         destination = v.destination(destination)
         fields = v.creation_fields(fields, destination)
         self.policy.require(execution, creation=(fields, destination))
@@ -406,7 +411,7 @@ class ProjectURLTransport:
             self._validate(destination, fields)
             with self._receiver() as receiver:
                 address = receiver.address(self.nonce_factory())
-                prepared = prepare_add(fields, destination, address)
+                prepared = prepare_add(fields, destination, address, heading_id)
                 attempt = AddAttempt(prepared, self.policy, ttl=60, clock=self.clock)
                 receiver.attach(attempt)
                 self._validate(destination, fields)

@@ -406,7 +406,7 @@ class ExpandedProjectTests(unittest.TestCase):
             self.assertEqual('PROJECT_AREA_UNVERIFIED', ops['create.project_container_area']['constraints']['optional_fields_blocker'])
             self.assertIn('RECURRENCE_UNSAFE', ops['existing.complete']['execution_blockers'])
             self.assertIn('SCHEDULING_UNVERIFIED', ops['create.scheduled']['execution_blockers'])
-            self.assertEqual(len(ops), 70)
+            self.assertEqual(len(ops), 73)
 
     def test_other_eighteen_tranche30_tool_contracts_are_byte_exact(self):
         from contract_fixture import before_tag_creation

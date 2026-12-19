@@ -1,0 +1,350 @@
+{
+ "builds": {
+  "32401504": {
+   "dictionary": {
+    "classes": {
+     "application": {
+      "code": "capp",
+      "elements": [
+       "area",
+       "contact",
+       "list",
+       "project",
+       "selected to do",
+       "tag",
+       "to do",
+       "window"
+      ],
+      "inherits": null,
+      "properties": {
+       "_private_experimental_ current list json": [
+        "tcli",
+        "text",
+        "r"
+       ],
+       "current list name": [
+        "ssnm",
+        "text",
+        "r"
+       ],
+       "current list url": [
+        "ssul",
+        "text",
+        "r"
+       ],
+       "frontmost": [
+        "pisf",
+        "boolean",
+        "r"
+       ],
+       "name": [
+        "pnam",
+        "text",
+        "r"
+       ],
+       "version": [
+        "vers",
+        "text",
+        "r"
+       ]
+      },
+      "responds_to": [
+       "open",
+       "print",
+       "quit"
+      ]
+     },
+     "area": {
+      "code": "tsaa",
+      "elements": [
+       "tag",
+       "to do"
+      ],
+      "inherits": "list",
+      "properties": {
+       "collapsed": [
+        "colp",
+        "boolean",
+        "rw"
+       ],
+       "tag names": [
+        "tnam",
+        "text",
+        "rw"
+       ]
+      },
+      "responds_to": []
+     },
+     "list": {
+      "code": "tsls",
+      "elements": [
+       "to do"
+      ],
+      "inherits": null,
+      "properties": {
+       "id": [
+        "ID  ",
+        "text",
+        "r"
+       ],
+       "name": [
+        "pnam",
+        "text",
+        "rw"
+       ]
+      },
+      "responds_to": [
+       "_private_experimental_ reorder to dos in",
+       "show"
+      ]
+     },
+     "project": {
+      "code": "tspt",
+      "elements": [
+       "to do"
+      ],
+      "inherits": "to do",
+      "properties": {},
+      "responds_to": [
+       "_private_experimental_ reorder to dos in"
+      ]
+     },
+     "tag": {
+      "code": "tstg",
+      "elements": [
+       "tag",
+       "to do"
+      ],
+      "inherits": null,
+      "properties": {
+       "id": [
+        "ID  ",
+        "text",
+        "r"
+       ],
+       "keyboard shortcut": [
+        "ksht",
+        "text",
+        "rw"
+       ],
+       "name": [
+        "pnam",
+        "text",
+        "rw"
+       ],
+       "parent tag": [
+        "ptag",
+        "tag",
+        "rw"
+       ]
+      },
+      "responds_to": []
+     },
+     "to do": {
+      "code": "tstk",
+      "elements": [
+       "tag"
+      ],
+      "inherits": null,
+      "properties": {
+       "_private_experimental_ json": [
+        "tdjs",
+        "text",
+        "r"
+       ],
+       "activation date": [
+        "actd",
+        "date",
+        "r"
+       ],
+       "area": [
+        "tsaa",
+        "area",
+        "rw"
+       ],
+       "cancellation date": [
+        "cncd",
+        "date",
+        "rw"
+       ],
+       "completion date": [
+        "cmpd",
+        "date",
+        "rw"
+       ],
+       "contact": [
+        "cntt",
+        "contact",
+        "rw"
+       ],
+       "creation date": [
+        "cred",
+        "date",
+        "rw"
+       ],
+       "due date": [
+        "dued",
+        "date",
+        "rw"
+       ],
+       "id": [
+        "ID  ",
+        "text",
+        "r"
+       ],
+       "modification date": [
+        "modd",
+        "date",
+        "rw"
+       ],
+       "name": [
+        "pnam",
+        "text",
+        "rw"
+       ],
+       "notes": [
+        "note",
+        "text",
+        "rw"
+       ],
+       "project": [
+        "tspt",
+        "project",
+        "rw"
+       ],
+       "status": [
+        "tdst",
+        "status",
+        "rw"
+       ],
+       "tag names": [
+        "tnam",
+        "text",
+        "rw"
+       ]
+      },
+      "responds_to": [
+       "edit",
+       "move",
+       "schedule",
+       "show"
+      ]
+     }
+    },
+    "commands": {
+     "delete": {
+      "code": "coredelo",
+      "parameters": []
+     },
+     "make": {
+      "code": "corecrel",
+      "parameters": [
+       "at",
+       "new",
+       "with properties"
+      ]
+     },
+     "move": {
+      "code": "THGSmvtl",
+      "parameters": [
+       "to"
+      ]
+     },
+     "schedule": {
+      "code": "THGSschd",
+      "parameters": [
+       "for"
+      ]
+     },
+     "show": {
+      "code": "THGSshow",
+      "parameters": []
+     }
+    }
+   },
+   "live_checks": [],
+   "method": "native acceptance before this file existed (docs/native-acceptance.md); fingerprint recorded 2026-12-19",
+   "reviewed_on": null,
+   "schema": {
+    "TMArea": {
+     "cachedTags": "BLOB",
+     "experimental": "BLOB",
+     "index": "INTEGER",
+     "title": "TEXT",
+     "uuid": "TEXT",
+     "visible": "INTEGER"
+    },
+    "TMChecklistItem": {
+     "creationDate": "REAL",
+     "experimental": "BLOB",
+     "index": "INTEGER",
+     "leavesTombstone": "INTEGER",
+     "status": "INTEGER",
+     "stopDate": "REAL",
+     "task": "TEXT",
+     "title": "TEXT",
+     "userModificationDate": "REAL",
+     "uuid": "TEXT"
+    },
+    "TMTag": {
+     "experimental": "BLOB",
+     "index": "INTEGER",
+     "parent": "TEXT",
+     "shortcut": "TEXT",
+     "title": "TEXT",
+     "usedDate": "REAL",
+     "uuid": "TEXT"
+    },
+    "TMTask": {
+     "area": "TEXT",
+     "cachedTags": "BLOB",
+     "checklistItemsCount": "INTEGER",
+     "contact": "TEXT",
+     "creationDate": "REAL",
+     "deadline": "INTEGER",
+     "deadlineSuppressionDate": "INTEGER",
+     "experimental": "BLOB",
+     "heading": "TEXT",
+     "index": "INTEGER",
+     "lastReminderInteractionDate": "REAL",
+     "leavesTombstone": "INTEGER",
+     "notes": "TEXT",
+     "notesSync": "INTEGER",
+     "openChecklistItemsCount": "INTEGER",
+     "openUntrashedLeafActionsCount": "INTEGER",
+     "project": "TEXT",
+     "reminderTime": "INTEGER",
+     "repeater": "BLOB",
+     "repeaterMigrationDate": "REAL",
+     "rt1_afterCompletionReferenceDate": "INTEGER",
+     "rt1_instanceCreationCount": "INTEGER",
+     "rt1_instanceCreationPaused": "INTEGER",
+     "rt1_instanceCreationStartDate": "INTEGER",
+     "rt1_nextInstanceStartDate": "INTEGER",
+     "rt1_recurrenceRule": "BLOB",
+     "rt1_repeatingTemplate": "TEXT",
+     "start": "INTEGER",
+     "startBucket": "INTEGER",
+     "startDate": "INTEGER",
+     "status": "INTEGER",
+     "stopDate": "REAL",
+     "t2_deadlineOffset": "INTEGER",
+     "title": "TEXT",
+     "todayIndex": "INTEGER",
+     "todayIndexReferenceDate": "INTEGER",
+     "trashed": "INTEGER",
+     "type": "INTEGER",
+     "untrashedLeafActionsCount": "INTEGER",
+     "userModificationDate": "REAL",
+     "uuid": "TEXT"
+    },
+    "TMTaskTag": {
+     "tags": "TEXT",
+     "tasks": "TEXT"
+    }
+   },
+   "version": "3.24.1"
+  }
+ },
+ "note": "Things builds whose local database schema and scripting dictionary were reviewed. Add builds only with `things3-everywhere review-build --live --accept`."
+}

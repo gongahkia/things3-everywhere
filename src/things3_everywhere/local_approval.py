@@ -41,7 +41,7 @@ CAPABILITY_TEXT = {
     'create_tasks': 'create tasks', 'create_projects': 'create projects', 'create_areas': 'create areas',
     'create_tags': 'create tags', 'edit_tasks': 'edit task titles, notes and tags',
     'schedule_tasks': 'change when tasks are scheduled', 'change_deadlines': 'change deadlines',
-    'move_tasks': 'move tasks between projects', 'complete_tasks': 'complete tasks',
+    'move_tasks': 'move tasks between projects and areas', 'complete_tasks': 'complete tasks',
     'cancel_tasks': 'cancel tasks', 'reopen_tasks': 'reopen tasks',
     'delete_tasks': "delete tasks (moved to Things' Trash)",
     'delete_projects': "delete projects and everything in them (moved to Things' Trash)",
@@ -51,6 +51,8 @@ CAPABILITY_TEXT = {
     'complete_projects': 'complete projects, with their open tasks',
     'cancel_projects': 'cancel projects, with their open tasks',
     'reopen_projects': 'reopen projects',
+    'move_projects': 'move projects into or out of areas',
+    'edit_areas': 'rename areas and change their tags',
 }
 
 

@@ -38,7 +38,9 @@ UPDATE_FIELDS = {**FIELDS, "properties": {**FIELDS["properties"],
     "when": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Schedule an open task for a local date."},
     "project_id": ID | {"description": "Move an open task from Inbox or an ordinary unfiled project into an exact open ordinary unfiled project."},
     "destination": object_schema({"kind": {"const": "builtin"}, "id": {"const": "Inbox"}}, ["kind", "id"]) |
-                   {"description": "Move an open unscheduled task from an ordinary unfiled project to Inbox."}}}
+                   {"description": "Move an open unscheduled task from an ordinary unfiled project to Inbox."},
+    "area_id": {"anyOf": [ID | {"description": "Move an open task that is not in a project into this exact area (an Inbox task moves to Anytime)."},
+                          {"type": "null", "description": "Take an open task out of its area; it stays in Anytime."}]}}}
 
 
 def definition(name, description, schema, *, writing=False):
@@ -264,15 +266,18 @@ PROJECT_UPDATE_FIELDS = {**UPDATE_FIELDS, "properties": {
 PROJECT_UPDATE_FIELDS["properties"]["status"] = {
     "enum": ["open", "completed", "canceled"],
     "description": "Complete or cancel an open project (Things also closes its open tasks), or reopen it (its tasks stay closed)."}
+PROJECT_UPDATE_FIELDS["properties"]["area_id"] = {"anyOf": [
+    ID | {"description": "Move an open project into this exact area."},
+    {"type": "null", "description": "Take an open project out of its area."}]}
 PROJECT_UPDATE_FIELDS["properties"]["when"] = {
     "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Schedule an open project for a local date."}
 TOOL_DEFINITIONS.extend([
     definition('things_update_project',
                'Preview or change one exact project: rename it, replace notes or tags, set or clear its deadline, '
-               'schedule it, or complete, cancel or reopen it. Execute one field per call (preview may show several). '
+               'schedule it, move it into or out of an area, or complete, cancel or reopen it. Execute one field per call (preview may show several). '
                'Completing or canceling also closes every open task inside, as in Things; preview reports how many. '
                'Projects that repeat or contain repeating tasks are refused. Execution requires approval for '
-               'edit_projects, complete_projects, cancel_projects or reopen_projects. Never retry an uncertain write.',
+               'edit_projects, move_projects, complete_projects, cancel_projects or reopen_projects. Never retry an uncertain write.',
                object_schema({'id': ID, 'fields': PROJECT_UPDATE_FIELDS, 'execution': EXECUTION}, ['id', 'fields']),
                writing=True),
     definition('things_get_checklist',
@@ -281,6 +286,31 @@ TOOL_DEFINITIONS.extend([
                object_schema({'id': ID}, ['id'])),
 ])
 METHODS.update({'things_update_project': 'update_project', 'things_get_checklist': 'get_checklist'})
+TOOL_DEFINITIONS.extend([
+    definition('things_update_area',
+               'Preview or change one exact area: rename it or replace its tags (existing exact tag names; [] clears). '
+               'One field per execution. A name already used by another area is refused. Execution requires approval '
+               'for edit_areas. Never retry an uncertain write.',
+               object_schema({'id': ID, 'fields': object_schema({
+                   'title': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+                   'tags': FIELDS['properties']['tags']}) | {'minProperties': 1},
+                   'execution': EXECUTION}, ['id', 'fields']), writing=True),
+    definition('things_get_headings',
+               "Read one project's headings (id, title, status, task counts) in Things' order from the local store. "
+               'Read-only. Use a heading id as a creation destination to add a task under it.',
+               object_schema({'id': ID}, ['id'])),
+])
+METHODS.update({'things_update_area': 'update_area', 'things_get_headings': 'get_headings'})
+TOOL_DEFINITIONS.append(definition(
+    'things_create_task_under_heading',
+    'Preview or create ONE task under an exact heading (from things_get_headings) of an open project. Fields: '
+    'title, optional notes, existing tags and date-only deadline. The heading and its project must be open and not '
+    'repeating. Created through a Things link; the result is verified under that heading. Execution requires approval '
+    'for create_tasks. Never retry an uncertain write.',
+    object_schema({'heading_id': ID, 'fields': FIELDS | {'required': ['title']}, 'execution': EXECUTION},
+                  ['heading_id', 'fields']), writing=True))
+METHODS['things_create_task_under_heading'] = 'create_task_under_heading'
+
 VALIDATORS = {d["name"]: Draft202012Validator(d["inputSchema"]) for d in TOOL_DEFINITIONS}
 # item validation belongs to all-item preflight so failures retain item indices.
 BATCH_ENVELOPE = Draft202012Validator(object_schema({
@@ -307,13 +337,17 @@ def validate_call(name, arguments):
         v.update_fields(arguments["fields"])
     elif name == "things_update_project" and "fields" in arguments:
         v.project_update_fields(arguments["fields"])
+    elif name == "things_create_task_under_heading" and "fields" in arguments:
+        v.creation_fields(arguments["fields"], {"kind": "project", "id": "Heading-project"})
+    elif name == "things_update_area" and "fields" in arguments:
+        v.area_update_fields(arguments["fields"])
     validator = BATCH_ENVELOPE if name == 'things_create_tasks' else VALIDATORS[name]
     if not validator.is_valid(arguments):
         raise BridgeError("INVALID_INPUT", "Arguments do not match the tool schema; unknown arguments are rejected.")
 
 
 TRASH_AWARE = {'things_get_task', 'things_update_task', 'things_complete_task', 'things_delete_task',
-               'things_delete_project', 'things_update_project', 'things_get_checklist', 'things_get_collection', 'things_prepare_manual_change', 'things_show_item'}
+               'things_delete_project', 'things_update_project', 'things_get_checklist', 'things_get_headings', 'things_get_collection', 'things_prepare_manual_change', 'things_show_item'}
 
 
 def _in_trash(service, name, arguments, error):

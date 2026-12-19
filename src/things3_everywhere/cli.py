@@ -77,6 +77,45 @@ def assistant_command(args):
     return assistant.apply(live_service(mcp=True), args.plan_id)
 
 
+def review_build(live, accept):
+    from . import build_review as br
+    if accept and not live:
+        raise BridgeError("INVALID_INPUT", "--accept needs --live: a build is accepted only after the live checks pass.")
+    report = br.static_review(os.environ.get("THINGS_APP_PATH"))
+    result = {key: report[key] for key in ("version", "build", "already_reviewed", "compared_with", "result")}
+    result["differences"] = report["differences"]
+    if report["result"] == "breaking_changes":
+        result["next_step"] = ("Things changed something the bridge relies on. Writes stay off for this build; "
+                               "the bridge needs a code update before it can be reviewed.")
+        return result, True
+    if not live:
+        result["next_step"] = ("Already reviewed; writes are on." if report["already_reviewed"] else
+                               "Looks compatible. Run with --live --accept to test writes on throwaway items and turn them on.")
+        return result, False
+    from .assistant import execute_call
+    from .local_approval import Approvals
+    approvals = Approvals()
+    with br.candidate(report["build"]):
+        approvals.start_session(list(br.LIVE_CAPABILITIES), 10)
+        try:
+            steps = br.live_review(live_service(mcp=True), execute_call, approvals)
+        finally:
+            approvals.end_session()
+    result["live_checks"] = steps
+    passed = all(step["ok"] for step in steps)
+    if accept and passed:
+        result["reviewed_builds"] = br.accept(report, steps)
+        result["next_step"] = "Accepted: writes are on for this build. Commit reviewed_builds.json."
+    elif accept:
+        result["next_step"] = "Not accepted: a live check failed. Writes stay off for this build."
+    elif passed:
+        result["next_step"] = ("Every live check passed." if report["already_reviewed"] else
+                               "Every live check passed. Run again with --accept to turn writes on for this build.")
+    else:
+        result["next_step"] = "A live check failed. Delete the review project in Things; writes stay off for this build."
+    return result, not passed
+
+
 def main():
     parser = PrivateArgumentParser(description="Local Things bridge; call arguments are JSON on stdin.")
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -98,6 +137,9 @@ def main():
     approval = subcommands.add_parser("approval", help="Set up or inspect Touch ID approval.")
     approval.add_argument("approval_action", choices=("setup", "status"))
     subcommands.add_parser("guide", help="Print instructions for command-line assistants.")
+    review = subcommands.add_parser("review-build", help="Check whether the installed Things build is safe for writes.")
+    review.add_argument("--live", action="store_true", help="Also test every write on throwaway items (one Touch ID).")
+    review.add_argument("--accept", action="store_true", help="Record the build as reviewed if every check passed.")
     digest = subcommands.add_parser("digest", help="Preview Today locally.")
     digest_commands = digest.add_subparsers(dest="digest_action", required=True)
     preview = digest_commands.add_parser("preview")
@@ -116,6 +158,8 @@ def main():
             result["health_error"] = checked.get("error", {}).get("code")
         elif args.command == "doctor":
             result, failed = doctor()
+        elif args.command == "review-build":
+            result, failed = review_build(args.live, args.accept)
         elif args.command == "digest":
             result, failed = briefing(fake=args.fake, zone=args.timezone), False
         elif args.command in ("plan", "apply", "session", "approval"):

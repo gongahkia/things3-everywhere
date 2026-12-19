@@ -94,9 +94,9 @@ def fields(value, *, create=False) -> dict:
 def update_fields(value) -> dict:
     if type(value) is not dict:
         return fields(value)
-    special = {"deadline", "status", "when", "project_id", "destination"}
+    special = {"deadline", "status", "when", "project_id", "destination", "area_id"}
     if set(value) - (WRITABLE_FIELDS | special):
-        raise BridgeError("UNSUPPORTED_FIELD", "Update accepts title, notes, tags, deadline, when, status, project_id and destination.")
+        raise BridgeError("UNSUPPORTED_FIELD", "Update accepts title, notes, tags, deadline, when, status, project_id, area_id and destination.")
     normal = {key: val for key, val in value.items() if key not in special}
     if not value:
         return fields(value)
@@ -115,12 +115,20 @@ def update_fields(value) -> dict:
         if type(value["destination"]) is not dict or value["destination"] != {"kind": "builtin", "id": "Inbox"}:
             invalid("The update destination is exactly kind=builtin, id=Inbox. Use project_id for a project.")
         result["destination"] = {"kind": "builtin", "id": "Inbox"}
+    if "area_id" in value:
+        result["area_id"] = None if value["area_id"] is None else task_id(value["area_id"])
     return result
+
+
+def area_update_fields(value) -> dict:
+    if type(value) is not dict or not value or set(value) - {"title", "tags"}:
+        raise BridgeError("UNSUPPORTED_FIELD", "Area update accepts title or tags.")
+    return fields(value)
 
 
 def project_update_fields(value) -> dict:
     if type(value) is dict and set(value) & {"project_id", "destination"}:
-        raise BridgeError("UNSUPPORTED_FIELD", "Project update accepts title, notes, tags, deadline, when and status.")
+        raise BridgeError("UNSUPPORTED_FIELD", "Project update accepts title, notes, tags, deadline, when, area_id and status.")
     return update_fields(value)
 
 

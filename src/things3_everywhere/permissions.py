@@ -17,19 +17,21 @@ CREATE = {
     'things_create_task': 'create_tasks', 'things_create_tasks': 'create_tasks',
     'things_create_task_approved': 'create_tasks', 'things_create_project': 'create_projects',
     'things_create_area': 'create_areas', 'things_create_tag': 'create_tags',
+    'things_create_task_under_heading': 'create_tasks',
 }
 TASK_FIELDS = {
     'title': 'edit_tasks', 'notes': 'edit_tasks', 'tags': 'edit_tasks',
     'when': 'schedule_tasks', 'deadline': 'change_deadlines',
-    'project_id': 'move_tasks', 'destination': 'move_tasks',
+    'project_id': 'move_tasks', 'destination': 'move_tasks', 'area_id': 'move_tasks',
 }
 LIFECYCLE = {'open': 'reopen_tasks', 'completed': 'complete_tasks', 'canceled': 'cancel_tasks'}
 PROJECT_FIELDS = {'title': 'edit_projects', 'notes': 'edit_projects', 'tags': 'edit_projects',
-                  'deadline': 'edit_projects', 'when': 'edit_projects'}
+                  'deadline': 'edit_projects', 'when': 'edit_projects', 'area_id': 'move_projects'}
+AREA = {'things_update_area': 'edit_areas'}
 PROJECT_LIFECYCLE = {'open': 'reopen_projects', 'completed': 'complete_projects', 'canceled': 'cancel_projects'}
 # Added after the legacy write flag's scope was fixed; they must be named or approved.
 NAMED_ONLY = (set(DELETE.values()) | set(RESTORE.values()) | set(PROJECT_FIELDS.values())
-              | set(PROJECT_LIFECYCLE.values()))
+              | set(PROJECT_LIFECYCLE.values()) | set(AREA.values()))
 CAPABILITIES = tuple(sorted(set(CREATE.values()) | set(TASK_FIELDS.values()) | set(LIFECYCLE.values())
                             | NAMED_ONLY))
 _active = ContextVar('things_native_permission', default=None)
@@ -64,6 +66,8 @@ def mutation_capability(name, args):
         return existing_capability(args['fields'])
     if name == 'things_update_project':
         return project_capability(args['fields'])
+    if name in AREA:
+        return AREA[name]
     return None
 
 

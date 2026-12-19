@@ -23,13 +23,21 @@ def before_delete(definitions):
             definitions.remove(tools[0])
     # Project edits and checklist reads, added after Put Back.
     for name, properties, read_only in (('things_update_project', {'id', 'fields', 'execution'}, False),
-                                        ('things_get_checklist', {'id'}, True)):
+                                        ('things_get_checklist', {'id'}, True),
+                                        ('things_update_area', {'id', 'fields', 'execution'}, False),
+                                        ('things_get_headings', {'id'}, True),
+                                        ('things_create_task_under_heading', {'heading_id', 'fields', 'execution'}, False)):
         tools = [d for d in definitions if d['name'] == name]
         if tools:
             assert len(tools) == 1
             assert set(tools[0]['inputSchema']['properties']) == properties
             assert tools[0]['annotations']['readOnlyHint'] is read_only
             definitions.remove(tools[0])
+    # Area moves for tasks, added with area edits.
+    for tool in definitions:
+        if tool['name'] == 'things_update_task':
+            area = tool['inputSchema']['properties']['fields']['properties'].pop('area_id', None)
+            assert area is None or [option.get('type') for option in area['anyOf']] == ['string', 'null']
     return definitions
 
 
@@ -43,7 +51,9 @@ def before_delete_capabilities(capabilities):
         if 'things_restore_' + kind in capabilities['tools']:
             assert capabilities['tools'].pop('things_restore_' + kind) == ['restore.' + kind]
             assert operations.pop('restore.' + kind)['constraints']['retry'] is False
-    for tool, operation in (('things_update_project', 'update.project'), ('things_get_checklist', 'read.checklist')):
+    for tool, operation in (('things_update_project', 'update.project'), ('things_get_checklist', 'read.checklist'),
+                            ('things_update_area', 'update.area'), ('things_get_headings', 'read.headings'),
+                            ('things_create_task_under_heading', 'create.task_under_heading')):
         if tool in capabilities['tools']:
             assert capabilities['tools'].pop(tool) == [operation]
             operations.pop(operation)

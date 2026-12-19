@@ -79,6 +79,20 @@ closes every open task inside it; the approval window says how many, and
 reopening the project later does not reopen them. Projects that repeat or
 contain repeating tasks are refused.
 
+Areas: `things_update_area` renames an area or replaces its tags (`edit_areas`);
+a name another area already uses is refused. Setting `area_id` with
+`things_update_project` moves a project into an area, and `area_id: null`
+takes it out (`move_projects`). The same field on `things_update_task` moves a
+task that is not in a project into or out of an area (`move_tasks`); a task
+moved out of the Inbox into an area lands in Anytime. Areas are never deleted.
+
+Headings: `things_get_headings` lists a project's headings, in order, with task
+counts. `things_create_task_under_heading` creates one task under an exact
+heading of an open project (`create_tasks`), through a Things link, and checks
+afterwards that the task is linked to that heading. Creating new headings in an
+existing project, or moving a task to a heading, would need Things' separate
+link token, so the bridge does not do it.
+
 `things_get_checklist` reads a task's checklist items in order. Checklists are
 read-only through the bridge: Things offers no scripting for them, and its
 link scheme can only replace a whole checklist using a separate Things token.
@@ -106,3 +120,8 @@ grant shell access only when you need writes.
 Muse's agent runs in Meta's cloud: anything it reads from Things leaves this Mac.
 
 [Permissions](permissions.md) · [Operations](operations.md)
+
+## After a Things update
+
+Changing existing items switches off until the new Things build is reviewed.
+See [Reviewing a new Things build](build-review.md).

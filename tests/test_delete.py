@@ -38,7 +38,8 @@ def write(path, uuid, **fields):
     del base["has_rule"]
     record = dict(base, uuid=uuid, **fields)
     with closing(sqlite3.connect(path)) as db:
-        db.execute(f"INSERT INTO TMTask ({', '.join(record)}) VALUES ({', '.join('?' for _ in record)})",
+        db.execute("INSERT INTO TMTask (" + ", ".join('"%s"' % key for key in record) + ") VALUES ("
+                   + ", ".join("?" for _ in record) + ")",
                    tuple(record.values()))
         db.commit()
 

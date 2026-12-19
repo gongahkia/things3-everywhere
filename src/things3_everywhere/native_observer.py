@@ -13,7 +13,14 @@ from .transport import find_app
 from .validation import task_id
 
 
-BUILD = "32401504"
+def _reviewed():
+    from .build_review import reviewed_builds
+    return frozenset(reviewed_builds())
+
+
+# Builds whose database and scripting dictionary passed a review (reviewed_builds.json).
+REVIEWED_BUILDS = _reviewed()
+BUILD = "32401504"  # the first reviewed build; kept for diagnostics and older references
 GROUP = "JLMPQHK86H.com.culturedcode.ThingsMac"
 TASK_COLUMNS = (
     "uuid", "type", "leavesTombstone", "status", "trashed", "area", "project", "heading",
@@ -62,7 +69,7 @@ class NativeObserver:
                 build = plistlib.load(stream).get("CFBundleVersion")
             group = Path.home() / "Library/Group Containers" / GROUP
             files = list(group.glob("ThingsData-*/Things Database.thingsdatabase/main.sqlite"))
-            if build != BUILD or len(files) != 1 or not files[0].is_file():
+            if build not in REVIEWED_BUILDS or len(files) != 1 or not files[0].is_file():
                 raise _unavailable()
             return cls(files[0])
         except (OSError, ValueError):
@@ -255,6 +262,41 @@ class NativeSnapshot:
             (project, project),
         ).fetchone()
         return {key: int(row[key]) for key in ("total", "tasks", "open_tasks", "headings", "repeating")}
+
+    def _area_table(self):
+        columns = {row["name"]: row["type"] for row in self.db.execute("PRAGMA main.table_info('TMArea')")}
+        if columns.get("uuid") != "TEXT" or columns.get("title") != "TEXT":
+            raise _unavailable()
+
+    def area(self, target):
+        """One area row (uuid, title), or None."""
+        self._area_table()
+        return self.db.execute("SELECT uuid, title FROM main.TMArea WHERE uuid COLLATE BINARY = ?",
+                               (task_id(target),)).fetchone()
+
+    def area_titles(self):
+        self._area_table()
+        rows = self.db.execute("SELECT uuid, title FROM main.TMArea LIMIT 501").fetchall()
+        if len(rows) > 500:
+            raise _unavailable()
+        return {row["uuid"]: row["title"] for row in rows}
+
+    def headings(self, project):
+        """Headings of one project, in Things' order, with untrashed task counts."""
+        project = task_id(project)
+        columns = {row["name"]: row["type"] for row in self.db.execute("PRAGMA main.table_info('TMTask')")}
+        if columns.get("title") != "TEXT" or columns.get("index") != "INTEGER":
+            raise _unavailable()
+        rows = self.db.execute(
+            """SELECT h.uuid, h.title, h.status,
+                      (SELECT COUNT(*) FROM main.TMTask t WHERE t.heading = h.uuid AND t.type = 0 AND t.trashed IS NOT 1) AS tasks,
+                      (SELECT COUNT(*) FROM main.TMTask t WHERE t.heading = h.uuid AND t.type = 0 AND t.trashed IS NOT 1 AND t.status = 0) AS open_tasks
+               FROM main.TMTask h
+               WHERE h.type = 2 AND h.project COLLATE BINARY = ? AND h.trashed IS NOT 1
+               ORDER BY h."index", h.uuid LIMIT 101""", (project,)).fetchall()
+        if len(rows) > 100 or any(not isinstance(row["title"], str) or len(row["title"]) > 500 for row in rows):
+            raise _unavailable()
+        return [dict(row) for row in rows]
 
     def checklist(self, target):
         target = task_id(target)
