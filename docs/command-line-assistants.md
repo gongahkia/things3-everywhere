@@ -71,6 +71,18 @@ put anything else back in Things yourself. Reading an item that is in the Trash
 fails with `IN_TRASH` and says which restore to use. A task inside a deleted
 project stays hidden until its project is put back.
 
+`things_update_project` renames a project, replaces its notes or tags, sets or
+clears its deadline, schedules it, or completes, cancels or reopens it, one
+field per step (`edit_projects`, `complete_projects`, `cancel_projects`,
+`reopen_projects`). As in Things, completing or canceling a project also
+closes every open task inside it; the approval window says how many, and
+reopening the project later does not reopen them. Projects that repeat or
+contain repeating tasks are refused.
+
+`things_get_checklist` reads a task's checklist items in order. Checklists are
+read-only through the bridge: Things offers no scripting for them, and its
+link scheme can only replace a whole checklist using a separate Things token.
+
 ## What this protects against, and what it does not
 
 Approvals are signed by the Secure Enclave key and checked before any write.

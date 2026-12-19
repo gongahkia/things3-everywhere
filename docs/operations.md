@@ -1,7 +1,7 @@
 # Installation and operations
 
 Things3Everywhere runs locally over stdio with Things 3 as the task store.
-The current source has 24 tools and 64 operation descriptors. New connections
+The current source has 30 tools and 70 operation descriptors. New connections
 start Interactive. A deliberate read-only startup configuration stays locked.
 Reconnect when changing the checkout or startup configuration. [Mac setup](mac-setup.md) · [Architecture](architecture.md) · [Permissions](permissions.md)
 
@@ -79,7 +79,7 @@ platform, non-secret instance ID, UTC service start time, monotonic uptime, writ
 policy, app detection, capability categories and bounded session counts/limits.
 The ID is a diagnostic namespace, not an authentication token or session secret.
 `capabilities.operation_capabilities`, introduced in `tranche19.0`, describes
-implementation, authorization and scoped acceptance states for the current 24 tools.
+implementation, authorization and scoped acceptance states for the current 30 tools.
 Select the applicable operation/creation combination; the metadata grants no
 permission and does not probe backend operation health. See the
 [capability contract](capabilities.md) and [Tranche 19 report](tranche-19-report.md).
@@ -95,7 +95,7 @@ Repeated calls on one retained service have the same instance ID. A fresh servic
 has a new ID. Compare IDs on the actual Codex connection; a standalone health
 command or checker creates a different process and cannot diagnose routing of a
 historical conversational call. Missing current tools or an older schema can
-indicate older code or cached discovery. Require 24 tools, 64 descriptors
+indicate older code or cached discovery. Require 30 tools, 70 descriptors
 and schema `tranche37d.0`, then inspect the operation descriptors. Do not infer the old session-loss
 cause from this observation. No automatic reconnection or snapshot restoration
 is performed.
@@ -149,7 +149,7 @@ The opt-in production check is:
 THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_mcp.py --live
 ```
 
-It discovers 24 tools, checks repeated diagnostic identity and read-only
+It discovers 30 tools, checks repeated diagnostic identity and read-only
 policy, then reads at most three Today/Inbox/search records and one stable ID.
 Only counts and statuses are printed; task content remains in memory. A lookup
 may be explicitly skipped when bounded pages are empty. Health never reads tasks;

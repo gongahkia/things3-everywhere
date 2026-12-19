@@ -419,7 +419,7 @@ class ProjectContainerTests(unittest.TestCase):
         self.assertEqual(ops['create.project_container_area']['constraints']['optional_fields_blocker'], 'PROJECT_AREA_UNVERIFIED')
         self.assertEqual(ops['existing.complete']['execution_blockers'], ['RECURRENCE_UNSAFE'])
         self.assertNotIn('unsupported.create_project', ops)
-        self.assertEqual(len(ops), 68)
+        self.assertEqual(len(ops), 70)
 
     def test_existing_eighteen_tool_definitions_preserved_exactly(self):
         definitions=[t for t in TOOL_DEFINITIONS if t['name']!='things_create_project']
@@ -513,4 +513,4 @@ return codes
         report=json.loads(result.stdout)
         self.assertEqual(report['status'],'PASS')
         self.assertEqual(report['real_creation_attempts'],0)
-        self.assertEqual(report['tools'],28)
+        self.assertEqual(report['tools'],30)

@@ -191,7 +191,7 @@ class ScheduledRequestTests(unittest.TestCase):
         for enabled in (False, True):
             ops = operation_capabilities(WritePolicy(enabled))['operations']
             descriptor = ops['create.scheduled']
-            self.assertEqual(len(ops), 68)
+            self.assertEqual(len(ops), 70)
             self.assertEqual(descriptor['implementation'], 'preview_only')
             self.assertIn('SCHEDULING_UNVERIFIED', descriptor['execution_blockers'])
             self.assertFalse(descriptor['constraints']['live_execution'])

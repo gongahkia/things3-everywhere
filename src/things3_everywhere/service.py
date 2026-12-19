@@ -236,6 +236,85 @@ class ThingsService:
             return self._write_and_verify(
                 lambda: self.adapter.complete_task(id, execution=execution), expected, id)
 
+    def update_project(self, id, fields, execution="preview"):
+        """Change one field of one exact project: title, notes, tags, deadline, when or status."""
+        from .permissions import project_capability
+        id, fields = v.task_id(id), v.project_update_fields(fields)
+        v.execution(execution)
+        if execution == "execute":
+            self.policy.require(execution)
+        validate = getattr(getattr(self.adapter, "transport", None), "_validate_project_target", None)
+        with self._writes:
+            read = getattr(self.adapter, "get_project_any", None) or (
+                lambda id, include_notes: self.adapter.get_collection("project", id, include_notes))
+            project = read(id, include_notes=True)
+            parent = {"area_id": project["area_id"]}
+            payload = {"id": id, "fields": fields, "status": project["status"], "parent_context": parent}
+            public = {key: project[key] for key in ("id", "name", "status", "area_id", "deadline", "tags", "notes")}
+            result = {"operation": "update_project", "id": id, "project": public, "changes": fields, "retry_safe": False}
+            if fields.get("status") in ("completed", "canceled"):
+                result["semantics"] = ("Things also marks every open task in this project " + fields["status"] +
+                                       ". Reopening the project later does not reopen those tasks.")
+            elif fields.get("status") == "open":
+                result["semantics"] = "Reopens the project only; its completed and canceled tasks stay as they are."
+            if execution == "preview":
+                blocker = self.policy.preview_blocker(project_capability(fields))
+                blockers = [blocker] if blocker else []
+                try:
+                    v.require_native_update(fields)
+                    v.require_project_transition(fields, project["status"])
+                    if validate is None:
+                        raise BridgeError("NATIVE_EVIDENCE_UNAVAILABLE", "Project edits need the native Things store on a reviewed build.")
+                    result["contents"] = validate(payload)[2]
+                except BridgeError as error:
+                    blockers.append(error.code)
+                return {**result, "outcome": "preview", "execution_blockers": blockers, "mutated": False}
+            v.require_native_update(fields)
+            v.require_project_transition(fields, project["status"])
+            if validate is None:
+                raise BridgeError("NATIVE_EVIDENCE_UNAVAILABLE", "Project edits need the native Things store on a reviewed build.")
+            try:
+                self.adapter.update_project(id, fields, project["status"], parent, execution)
+            except BridgeError:
+                raise
+            except Exception:
+                raise BridgeError("WRITE_UNCERTAIN", "The project change outcome is unknown. Inspect Things before any manual retry.",
+                                  outcome="unknown") from None
+            expected = dict(public)
+            for key, value in fields.items():
+                if key != "when":
+                    expected["name" if key == "title" else key] = value
+            try:
+                after = read(id, include_notes=True)
+                actual = {key: after[key] for key in public}
+                if any((set(actual[k]) != set(expected[k])) if k == "tags" else actual[k] != expected[k] for k in public):
+                    raise ValueError()
+            except (BridgeError, ValueError):
+                raise BridgeError("WRITE_UNVERIFIED", "Things acknowledged the project change, but reading it back did not match. Inspect the project before retrying.",
+                                  outcome="accepted_unverified", affected_id=id) from None
+            return {**result, "project": actual, "outcome": "verified", "mutated": True}
+
+    def get_checklist(self, id):
+        """Read one task's checklist from the native store (read-only)."""
+        from .native_observer import CHECKLIST_STATUS, NativeObserver, trash_error
+        id = v.task_id(id)
+        app_path = getattr(getattr(self.adapter, "transport", None), "app_path", None)
+        observer = NativeObserver.local(app_path)
+        with observer.snapshot() as db:
+            row = db.task(id)
+            if row is None:
+                raise BridgeError("NOT_FOUND", "No task exists with that stable ID.")
+            if row["type"] != 0:
+                raise BridgeError("ITEM_KIND_UNSUPPORTED", "Only tasks have checklists.")
+            state, _ = db.trash_state(id)
+            items = db.checklist(id)
+        if state != "not_trashed":
+            raise trash_error(id, app_path) or BridgeError("IN_TRASH", "This task is in Things' Trash.")
+        return {"id": id, "count": len(items),
+                "items": [{"id": item["uuid"], "title": item["title"],
+                           "status": CHECKLIST_STATUS.get(item["status"], "unknown")} for item in items],
+                "source": "native_store_read_only", "writable": False}
+
     def delete_task(self, id, execution="preview"):
         return self._delete("task", id, execution)
 

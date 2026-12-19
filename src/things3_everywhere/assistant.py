@@ -8,7 +8,8 @@ from .tools import dispatch, validate_call
 
 WRITE_TOOLS = ('things_create_task', 'things_create_tasks', 'things_update_task', 'things_complete_task',
                'things_create_project', 'things_create_area', 'things_create_tag',
-               'things_delete_task', 'things_delete_project', 'things_restore_task', 'things_restore_project')
+               'things_delete_task', 'things_delete_project', 'things_restore_task', 'things_restore_project',
+               'things_update_project')
 # blockers that only say "not approved yet"; approval is what apply adds.
 PERMISSION_BLOCKERS = frozenset({'READ_ONLY', 'APPROVAL_REQUIRED', 'APPROVAL_UNAVAILABLE', 'PERMISSION_SCOPE',
                                  'PERMISSION_EXPIRED', 'PERMISSION_REVOKED'})
@@ -73,6 +74,28 @@ def describe(service, name, args, preview):
             parts.append(count(contents['headings'], 'heading'))
         inside = (", with " + " and ".join(parts) + " inside") if contents.get('total') else ', empty'
         return f"Delete project {_quote(preview['project']['name'])}{inside} (moves to Things' Trash)"
+    if name == 'things_update_project':
+        title = _quote(preview['project']['name'])
+        open_tasks = (preview.get('contents') or {}).get('open_tasks', 0)
+        if 'status' in fields:
+            verb = {'completed': 'Complete', 'canceled': 'Cancel', 'open': 'Reopen'}[fields['status']]
+            tail = ''
+            if fields['status'] != 'open' and open_tasks:
+                tail = f" and its {open_tasks} open task" + ('' if open_tasks == 1 else 's')
+            return f"{verb} project {title}{tail}"
+        changes = []
+        for key, value in fields.items():
+            if key == 'title':
+                changes.append('rename to ' + _quote(value))
+            elif key == 'notes':
+                changes.append('replace notes' if value else 'clear notes')
+            elif key == 'tags':
+                changes.append('set tags to ' + (', '.join(value) if value else 'none'))
+            elif key == 'deadline':
+                changes.append('set deadline ' + value if value else 'clear deadline')
+            elif key == 'when':
+                changes.append('schedule ' + value)
+        return f"Update project {title}: " + ', '.join(changes)
     if name == 'things_update_task':
         title = _task_title(service, args['id'])
         if 'status' in fields:

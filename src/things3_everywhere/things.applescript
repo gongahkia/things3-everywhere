@@ -268,6 +268,24 @@ on collectionDetails(request)
     scope's setObject:collectionKind forKey:"kind"
     scope's setObject:(request's objectForKey:"id") forKey:"id"
     set targetCollection to my scopedContainer(scope)
+    return my containerDetails(targetCollection, collectionKind, request)
+end collectionDetails
+
+-- one exact logged project, which Things leaves out of its projects collection.
+on closedProjectDetails(request)
+    set targetID to (request's objectForKey:"id") as text
+    tell application id "com.culturedcode.ThingsMac"
+        set targetCollection to project id targetID
+        if class of targetCollection is not project then error number 7104
+        considering case
+            if (id of targetCollection) is not targetID then error number 7105
+        end considering
+        if status of targetCollection is open then error number 7121
+    end tell
+    return my containerDetails(targetCollection, "project", request)
+end closedProjectDetails
+
+on containerDetails(targetCollection, collectionKind, request)
     set detail to current application's NSMutableDictionary's dictionary()
     detail's setObject:collectionKind forKey:"kind"
     tell application id "com.culturedcode.ThingsMac"
@@ -295,7 +313,7 @@ on collectionDetails(request)
     set encoded to current application's NSJSONSerialization's dataWithJSONObject:detail options:0 |error|:(missing value)
     if (encoded's |length|() as integer) > 200000 then error number 7113
     return detail
-end collectionDetails
+end containerDetails
 
 on taskParent(t)
     set parentContext to current application's NSMutableDictionary's dictionary()
@@ -970,6 +988,85 @@ on run
                     end if
                 end tell
                 response's setObject:targetID forKey:"id"
+            else if operation is "mutate_project" then
+                -- changes exactly one field of one exact project; never touches its tasks directly.
+                set permission to current application's NSProcessInfo's processInfo()'s environment()'s objectForKey:"THINGS_ALLOW_WRITES"
+                if permission is missing value or (permission as text) is not "true" then error number 7101
+                if (request's objectForKey:"execution") as text is not "execute" then error number 7101
+                set targetID to (request's objectForKey:"id") as text
+                set expectedStatus to (request's objectForKey:"status") as text
+                set expectedParent to request's objectForKey:"parent_context"
+                set changeFields to request's objectForKey:"fields"
+                set fieldKeys to changeFields's allKeys() as list
+                if (count of fieldKeys) is not 1 then error number 7103
+                set changeName to item 1 of fieldKeys as text
+                if changeName is not in {"title", "notes", "tags", "deadline", "when", "status"} then error number 7103
+                set newValue to changeFields's objectForKey:changeName
+                if changeName is "tags" then set replacementTags to my validatedTagNames((changeFields's objectForKey:"tags") as list)
+                tell application id "com.culturedcode.ThingsMac"
+                    set found to projects whose id is targetID
+                    if (count of found) is 0 and expectedStatus is not "open" then
+                        -- logged projects are left out of the collection; use the exact reference.
+                        try
+                            set found to {project id targetID}
+                        on error
+                            error number 7118
+                        end try
+                    end if
+                    if (count of found) is 0 then error number 7118
+                    if (count of found) is not 1 then error number 7121
+                    set targetItem to item 1 of found
+                    if class of targetItem is not project then error number 7104
+                end tell
+                set actualParent to my projectParent(targetItem)
+                if not ((actualParent's isEqualToDictionary:expectedParent) as boolean) then error number 7121
+                tell application id "com.culturedcode.ThingsMac"
+                    considering case
+                        if (id of targetItem) is not targetID or (status of targetItem as text) is not expectedStatus then error number 7121
+                    end considering
+                    if changeName is "status" then
+                        set requestedStatus to newValue as text
+                        if expectedStatus is "open" and requestedStatus is "completed" then
+                            set writeStarted to true
+                            set status of targetItem to completed
+                        else if expectedStatus is "open" and requestedStatus is "canceled" then
+                            set writeStarted to true
+                            set status of targetItem to canceled
+                        else if expectedStatus is in {"completed", "canceled"} and requestedStatus is "open" then
+                            set writeStarted to true
+                            set status of targetItem to open
+                        else
+                            error number 7103
+                        end if
+                    else
+                        if expectedStatus is not "open" then error number 7121
+                        if changeName is "title" then
+                            set writeStarted to true
+                            set name of targetItem to newValue as text
+                        else if changeName is "notes" then
+                            set writeStarted to true
+                            set notes of targetItem to newValue as text
+                        else if changeName is "tags" then
+                            set writeStarted to true
+                            set tag names of targetItem to replacementTags
+                        else if changeName is "deadline" and newValue is current application's NSNull's |null|() then
+                            set writeStarted to true
+                            delete due date of targetItem
+                        else if changeName is "deadline" then
+                            set d to my calendarDate(newValue as text)
+                            set writeStarted to true
+                            set due date of targetItem to d
+                        else if changeName is "when" then
+                            set d to my calendarDate(newValue as text)
+                            set time of d to 0
+                            set writeStarted to true
+                            schedule targetItem for d
+                        else
+                            error number 7103
+                        end if
+                    end if
+                end tell
+                response's setObject:targetID forKey:"id"
             else if operation is "delete_existing" then
                 -- moves exactly one task or project to Things' Trash (recoverable with Put Back).
                 -- never empties the Trash.
@@ -1069,6 +1166,8 @@ on run
                 my inspectProject(request, response)
             else if operation is "get_collection" then
                 response's setObject:(my collectionDetails(request)) forKey:"collection"
+            else if operation is "get_closed_project" then
+                response's setObject:(my closedProjectDetails(request)) forKey:"collection"
             else if operation is "get" or operation is "get_task_parent" then
                 set targetID to (request's objectForKey:"id") as text
                 tell application id "com.culturedcode.ThingsMac"

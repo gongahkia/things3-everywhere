@@ -318,7 +318,7 @@ class ProjectionTests(unittest.TestCase):
     def test_capabilities_describe_projection_without_permission_change(self):
         for enabled in (False, True):
             model = operation_capabilities(WritePolicy(enabled))
-            self.assertEqual(len(model['operations']), 68)
+            self.assertEqual(len(model['operations']), 70)
             for name in ('today', 'inbox', 'search', 'task'):
                 operation = model['operations']['read.' + name]
                 self.assertEqual(operation['authorization'], 'read_only')
@@ -344,7 +344,7 @@ class NativeProjectionTests(unittest.TestCase):
             projected = projected.replace(original, replacements[original])
         parent = handler(source, 'taskParent').replace('tell application id "com.culturedcode.ThingsMac"', '').replace('    end tell', '')
         parent = parent.replace('my nullableID(project of t)', 'item 7 of t').replace('my nullableID(area of t)', 'item 8 of t')
-        collection = handler(source, 'collectionDetails')
+        collection = handler(source, 'collectionDetails') + '\n' + handler(source, 'containerDetails')
         collection = collection.replace('tell application id "com.culturedcode.ThingsMac"', '').replace('    end tell', '')
         properties = {
             'id of targetCollection': 'item 1 of targetCollection',

@@ -99,7 +99,16 @@ capabilities and shortest time that fit the job.
 Capabilities: create_tasks, create_projects, create_areas, create_tags,
 edit_tasks (title, notes, tags), schedule_tasks, change_deadlines, move_tasks,
 complete_tasks, cancel_tasks, reopen_tasks, delete_tasks, delete_projects, restore_tasks,
-restore_projects.
+restore_projects, edit_projects (name, notes, tags, deadline, schedule), complete_projects,
+cancel_projects, reopen_projects.
+
+Projects: `things_update_project` changes one field per step. Completing or
+canceling a project also closes every open task inside it, and reopening the
+project does not reopen them, so say how many open tasks are affected (the
+preview's `contents.open_tasks`) before asking for approval.
+
+Checklists: `things_get_checklist` reads a task's checklist. Checklists cannot
+be changed through the bridge; tell the person to edit them in Things.
 
 ## First-time setup (the person runs this once)
 

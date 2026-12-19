@@ -24,7 +24,7 @@ async def check(enabled=False, failure=None):
         async with stdio_client(params, errlog=stderr) as streams:
             async with ClientSession(*streams) as session:
                 await session.initialize()
-                require(len((await session.list_tools()).tools) == 28)
+                require(len((await session.list_tools()).tools) == 30)
                 info = await call(session, 'things_server_info', {})
                 require(info['schema_version'] == SCHEMA_VERSION)
                 require(info['writes_enabled'] is enabled)
@@ -61,7 +61,7 @@ async def check(enabled=False, failure=None):
 
 async def run():
     report = {'source': 'synthetic', 'status': 'FAIL', 'schema_version': SCHEMA_VERSION,
-              'tools': 28, 'operations': 68, 'real_creation_attempts': 0}
+              'tools': 30, 'operations': 70, 'real_creation_attempts': 0}
     try:
         await check()
         await check(True)

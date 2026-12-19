@@ -432,6 +432,26 @@ class ThingsAppleScriptAdapter:
                               outcome="accepted_unverified", affected_id=id)
         return id
 
+    def get_project_any(self, id, include_notes=False):
+        """One exact project, open or logged (Things leaves logged projects out of its projects list)."""
+        from .details import collection_record
+        try:
+            return self.get_collection("project", id, include_notes)
+        except BridgeError as error:
+            if error.code not in ("ITEM_KIND_UNSUPPORTED", "NOT_FOUND"):
+                raise
+        request = {"kind": "project", "id": id, "include_notes": include_notes}
+        return collection_record(self.transport.call("get_closed_project", {"id": id, "include_notes": include_notes}), request)
+
+    def update_project(self, id, fields, status, parent, execution):
+        response = self.transport.call("mutate_project", {
+            "id": id, "fields": fields, "status": status, "parent_context": parent, "execution": execution,
+        })
+        if response != {"ok": True, "id": id}:
+            raise BridgeError("WRITE_UNVERIFIED", "The native acknowledgment did not match the exact project. Inspect Things before retrying.",
+                              outcome="accepted_unverified", affected_id=id)
+        return id
+
     def delete_item(self, id, kind, status, parent, execution):
         response = self.transport.call("delete_existing", {
             "id": id, "kind": kind, "status": status, "parent_context": parent, "execution": execution,

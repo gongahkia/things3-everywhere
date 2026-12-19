@@ -129,7 +129,7 @@ configuration action; this tranche does not change global MCP registration.
 
 ## Diagnostics, activation and fallback
 
-Source schema is `tranche37d.0`: **23 tools / 63 descriptors**. The three
+Source schema is `tranche37d.0`: **30 tools / 70 descriptors**. The three
 `approved_create.*` descriptors describe supported destinations.
 `approved_creation.enabled` reports the process's integration gate separately
 from `writes_enabled`. Capability metadata grants no permission. Creation

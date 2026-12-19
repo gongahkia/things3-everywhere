@@ -129,6 +129,13 @@ def main():
                 result, failed = execute_call(live_service(mcp=True), args.tool, arguments)
             else:
                 result, failed = dispatch(live_service(read_only=True), args.tool, arguments)
+                if (args.tool in WRITE_TOOLS and isinstance(result, dict)
+                        and isinstance(result.get("execution_blockers"), list)
+                        and os.environ.get("THINGS_PERMISSION_PROFILE") != "read-only"
+                        and os.environ.get("THINGS_ALLOW_WRITES") in (None, "true")):
+                    # previews run read-only here; executing needs Touch ID (a plan or a session), not a config change.
+                    result["execution_blockers"] = ["APPROVAL_REQUIRED" if code == "READ_ONLY" else code
+                                                    for code in result["execution_blockers"]]
             if args.summary:
                 result = summarize(result)
     except BridgeError as error:

@@ -24,8 +24,14 @@ TASK_FIELDS = {
     'project_id': 'move_tasks', 'destination': 'move_tasks',
 }
 LIFECYCLE = {'open': 'reopen_tasks', 'completed': 'complete_tasks', 'canceled': 'cancel_tasks'}
+PROJECT_FIELDS = {'title': 'edit_projects', 'notes': 'edit_projects', 'tags': 'edit_projects',
+                  'deadline': 'edit_projects', 'when': 'edit_projects'}
+PROJECT_LIFECYCLE = {'open': 'reopen_projects', 'completed': 'complete_projects', 'canceled': 'cancel_projects'}
+# Added after the legacy write flag's scope was fixed; they must be named or approved.
+NAMED_ONLY = (set(DELETE.values()) | set(RESTORE.values()) | set(PROJECT_FIELDS.values())
+              | set(PROJECT_LIFECYCLE.values()))
 CAPABILITIES = tuple(sorted(set(CREATE.values()) | set(TASK_FIELDS.values()) | set(LIFECYCLE.values())
-                            | set(DELETE.values()) | set(RESTORE.values())))
+                            | NAMED_ONLY))
 _active = ContextVar('things_native_permission', default=None)
 
 
@@ -39,6 +45,12 @@ def existing_capability(fields):
     return TASK_FIELDS.get(next(iter(fields), ''))
 
 
+def project_capability(fields):
+    if 'status' in fields:
+        return PROJECT_LIFECYCLE.get(fields['status'])
+    return PROJECT_FIELDS.get(next(iter(fields), ''))
+
+
 def mutation_capability(name, args):
     if name in CREATE:
         return CREATE[name]
@@ -50,6 +62,8 @@ def mutation_capability(name, args):
         return 'complete_tasks'
     if name == 'things_update_task':
         return existing_capability(args['fields'])
+    if name == 'things_update_project':
+        return project_capability(args['fields'])
     return None
 
 
@@ -89,8 +103,8 @@ class SessionPolicy:
         elif profile is None:
             profile = 'trusted-session' if legacy == 'true' else 'interactive'
             if legacy == 'true':
-                # The legacy flag keeps its pre-Trash scope; delete and restore must be named or approved.
-                self.capabilities = frozenset(CAPABILITIES) - set(DELETE.values()) - set(RESTORE.values())
+                # The legacy flag keeps its original scope; later capabilities must be named or approved.
+                self.capabilities = frozenset(CAPABILITIES) - NAMED_ONLY
         if profile == 'trusted-session' and 'THINGS_WRITE_CAPABILITIES' in env:
             self.capabilities = frozenset(env['THINGS_WRITE_CAPABILITIES'].split(','))
         if profile not in ('read-only', 'interactive', 'trusted-session') or (

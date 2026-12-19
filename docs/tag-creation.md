@@ -1,6 +1,6 @@
 # Native tags — Tranche 33
 
-> Current source: `tranche36.0`, 22 tools / 60 descriptors. Project count discovery and Inbox guidance changed; fresh registered acceptance is pending. The accepted `tranche34.0` candidate and historical evidence below do not contain these changes. See [Tranche 36](tranche-36-report.md) and [fresh acceptance](tranche-36-acceptance.md).
+> Current source: `tranche37d.0`, 30 tools / 70 descriptors. Since the accepted `tranche34.0` candidate, the source added approved task creation, delete and Put Back through Things' Trash, project edits, checklist reads, and Touch ID approval; fresh registered acceptance is pending. Historical evidence below does not cover these. See [permissions](permissions.md) and [command-line assistants](command-line-assistants.md).
 
 Source `tranche33.0` adds `things_create_tag`: **21 public tools, 59 operation
 descriptors**. `create.tag` replaces `unsupported.create_tag`. Tag hierarchy stays

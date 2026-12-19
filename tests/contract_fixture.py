@@ -21,6 +21,15 @@ def before_delete(definitions):
             assert set(tools[0]['inputSchema']['properties']) == {'id', 'execution'}
             assert tools[0]['annotations']['readOnlyHint'] is False
             definitions.remove(tools[0])
+    # Project edits and checklist reads, added after Put Back.
+    for name, properties, read_only in (('things_update_project', {'id', 'fields', 'execution'}, False),
+                                        ('things_get_checklist', {'id'}, True)):
+        tools = [d for d in definitions if d['name'] == name]
+        if tools:
+            assert len(tools) == 1
+            assert set(tools[0]['inputSchema']['properties']) == properties
+            assert tools[0]['annotations']['readOnlyHint'] is read_only
+            definitions.remove(tools[0])
     return definitions
 
 
@@ -34,11 +43,13 @@ def before_delete_capabilities(capabilities):
         if 'things_restore_' + kind in capabilities['tools']:
             assert capabilities['tools'].pop('things_restore_' + kind) == ['restore.' + kind]
             assert operations.pop('restore.' + kind)['constraints']['retry'] is False
-    if 'unsupported.delete_areas_tags' in operations:
-        renamed = {}
-        for name, value in operations.items():
-            renamed['unsupported.delete' if name == 'unsupported.delete_areas_tags' else name] = value
-        capabilities['operations'] = renamed
+    for tool, operation in (('things_update_project', 'update.project'), ('things_get_checklist', 'read.checklist')):
+        if tool in capabilities['tools']:
+            assert capabilities['tools'].pop(tool) == [operation]
+            operations.pop(operation)
+    names = {'unsupported.delete_areas_tags': 'unsupported.delete', 'unsupported.checklist_writes': 'unsupported.checklists'}
+    if set(names) & set(operations):
+        capabilities['operations'] = {names.get(name, name): value for name, value in operations.items()}
     return capabilities
 
 

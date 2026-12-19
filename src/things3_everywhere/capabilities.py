@@ -356,7 +356,15 @@ def operation_capabilities(policy):
             destinations=['Inbox', 'Anytime', 'original_open_project'] if kind == 'task' else ['Anytime'],
             unsupported=['someday', 'scheduled', 'reminder', 'area', 'heading', 'completed', 'canceled', 'repeating'],
             verification='native_untrashed_same_identity_and_placement', retry=False)
-    for operation in ('delete_areas_tags', 'checklists', 'headings', 'recurrence_rules', 'append_notes', 'manual_tags'):
+    add('things_update_project', 'update.project', authorization='process_local_write_opt_in',
+        acceptance='synthetically_tested_only', evidence_scope='native_store_and_applescript_readback',
+        preview=True, blockers=write_blockers + ['RECURRENCE_UNSAFE'], build='32401504',
+        fields=['title', 'notes', 'tags', 'deadline', 'when', 'status'], one_field_per_execution=True,
+        status_effect='complete_or_cancel_closes_open_tasks_reopen_does_not_reopen_them',
+        verification='applescript_readback_and_native_status_dates_and_open_task_count', retry=False)
+    add('things_get_checklist', 'read.checklist', acceptance='synthetically_tested_only',
+        evidence_scope='native_store_read_only', build='32401504', items_cap=100, writable=False)
+    for operation in ('delete_areas_tags', 'checklist_writes', 'headings', 'recurrence_rules', 'append_notes', 'manual_tags'):
         add(None, 'unsupported.' + operation, implementation='unsupported',
             authorization='blocked_regardless_of_write_policy', acceptance='not_implemented',
             evidence_scope='not_implemented_in_production_mcp', blockers=['UNSUPPORTED_OPERATION'])

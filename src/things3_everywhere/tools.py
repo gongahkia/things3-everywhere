@@ -259,6 +259,28 @@ TOOL_DEFINITIONS.extend([
     for kind in ('task', 'project')])
 METHODS.update({'things_delete_task': 'delete_task', 'things_delete_project': 'delete_project',
                 'things_restore_task': 'restore_task', 'things_restore_project': 'restore_project'})
+PROJECT_UPDATE_FIELDS = {**UPDATE_FIELDS, "properties": {
+    key: value for key, value in UPDATE_FIELDS["properties"].items() if key not in ("project_id", "destination")}}
+PROJECT_UPDATE_FIELDS["properties"]["status"] = {
+    "enum": ["open", "completed", "canceled"],
+    "description": "Complete or cancel an open project (Things also closes its open tasks), or reopen it (its tasks stay closed)."}
+PROJECT_UPDATE_FIELDS["properties"]["when"] = {
+    "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Schedule an open project for a local date."}
+TOOL_DEFINITIONS.extend([
+    definition('things_update_project',
+               'Preview or change one exact project: rename it, replace notes or tags, set or clear its deadline, '
+               'schedule it, or complete, cancel or reopen it. Execute one field per call (preview may show several). '
+               'Completing or canceling also closes every open task inside, as in Things; preview reports how many. '
+               'Projects that repeat or contain repeating tasks are refused. Execution requires approval for '
+               'edit_projects, complete_projects, cancel_projects or reopen_projects. Never retry an uncertain write.',
+               object_schema({'id': ID, 'fields': PROJECT_UPDATE_FIELDS, 'execution': EXECUTION}, ['id', 'fields']),
+               writing=True),
+    definition('things_get_checklist',
+               "Read one task's checklist items (id, title, status) in order from the local Things store. Read-only: "
+               'checklists cannot be changed through this bridge. Needs a reviewed Things build.',
+               object_schema({'id': ID}, ['id'])),
+])
+METHODS.update({'things_update_project': 'update_project', 'things_get_checklist': 'get_checklist'})
 VALIDATORS = {d["name"]: Draft202012Validator(d["inputSchema"]) for d in TOOL_DEFINITIONS}
 # item validation belongs to all-item preflight so failures retain item indices.
 BATCH_ENVELOPE = Draft202012Validator(object_schema({
@@ -283,13 +305,15 @@ def validate_call(name, arguments):
         request_value(arguments['fields'])
     elif name == "things_update_task" and "fields" in arguments:
         v.update_fields(arguments["fields"])
+    elif name == "things_update_project" and "fields" in arguments:
+        v.project_update_fields(arguments["fields"])
     validator = BATCH_ENVELOPE if name == 'things_create_tasks' else VALIDATORS[name]
     if not validator.is_valid(arguments):
         raise BridgeError("INVALID_INPUT", "Arguments do not match the tool schema; unknown arguments are rejected.")
 
 
 TRASH_AWARE = {'things_get_task', 'things_update_task', 'things_complete_task', 'things_delete_task',
-               'things_delete_project', 'things_get_collection', 'things_prepare_manual_change', 'things_show_item'}
+               'things_delete_project', 'things_update_project', 'things_get_checklist', 'things_get_collection', 'things_prepare_manual_change', 'things_show_item'}
 
 
 def _in_trash(service, name, arguments, error):

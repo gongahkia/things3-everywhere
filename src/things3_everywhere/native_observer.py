@@ -103,6 +103,17 @@ def trash_error(target, app_path=None):
     return None
 
 
+def things_date(value):
+    """Decode Things' packed native date (year << 16 | month << 12 | day << 7) to ISO, or None."""
+    if value is None:
+        return None
+    value = int(value)
+    return f"{value >> 16:04d}-{(value >> 12) & 0xF:02d}-{(value >> 7) & 0x1F:02d}"
+
+
+CHECKLIST_STATUS = {0: "open", 2: "canceled", 3: "completed"}
+
+
 class NativeSnapshot:
     def __init__(self, db):
         self.db = db

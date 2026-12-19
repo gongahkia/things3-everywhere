@@ -118,6 +118,21 @@ def update_fields(value) -> dict:
     return result
 
 
+def project_update_fields(value) -> dict:
+    if type(value) is dict and set(value) & {"project_id", "destination"}:
+        raise BridgeError("UNSUPPORTED_FIELD", "Project update accepts title, notes, tags, deadline, when and status.")
+    return update_fields(value)
+
+
+def require_project_transition(fields, status):
+    if status not in ("open", "completed", "canceled"):
+        invalid("Invalid native project status.")
+    if fields.get("status") == status:
+        raise BridgeError("PROJECT_STATE_INELIGIBLE", f"The project is already {status}.")
+    if fields != {"status": status} and (status == "open") == (fields == {"status": "open"}):
+        raise BridgeError("PROJECT_STATE_INELIGIBLE", "Only open projects can be edited, completed or canceled. Reopen completed or canceled projects first.")
+
+
 def require_native_update(fields):
     if len(fields) != 1:
         raise BridgeError("SINGLE_FIELD_REQUIRED", "Supply one field per executed update. Preview may include several fields.")

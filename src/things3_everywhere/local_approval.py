@@ -47,6 +47,10 @@ CAPABILITY_TEXT = {
     'delete_projects': "delete projects and everything in them (moved to Things' Trash)",
     'restore_tasks': "put tasks back from Things' Trash",
     'restore_projects': "put projects back from Things' Trash",
+    'edit_projects': 'edit project names, notes, tags, deadlines and schedules',
+    'complete_projects': 'complete projects, with their open tasks',
+    'cancel_projects': 'cancel projects, with their open tasks',
+    'reopen_projects': 'reopen projects',
 }
 
 
