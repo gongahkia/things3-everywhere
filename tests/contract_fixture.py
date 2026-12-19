@@ -8,7 +8,7 @@ def resolved_constraints(operations, name):
     return {**resolved_constraints(operations, parent), **value} if parent else value
 
 
-DELETE_TOOLS = ('things_delete_task', 'things_delete_project')
+DELETE_TOOLS = ('things_delete_task', 'things_delete_project', 'things_restore_task', 'things_restore_project')
 
 
 def before_delete(definitions):
@@ -31,6 +31,9 @@ def before_delete_capabilities(capabilities):
         if 'things_delete_' + kind in capabilities['tools']:
             assert capabilities['tools'].pop('things_delete_' + kind) == ['delete.' + kind]
             assert operations.pop('delete.' + kind)['constraints']['empty_trash'] is False
+        if 'things_restore_' + kind in capabilities['tools']:
+            assert capabilities['tools'].pop('things_restore_' + kind) == ['restore.' + kind]
+            assert operations.pop('restore.' + kind)['constraints']['retry'] is False
     if 'unsupported.delete_areas_tags' in operations:
         renamed = {}
         for name, value in operations.items():

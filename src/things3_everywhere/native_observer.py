@@ -85,6 +85,24 @@ class NativeObserver:
             raise _unavailable() from None
 
 
+def trash_error(target, app_path=None):
+    """A clear IN_TRASH error when the exact item is in Things' Trash; None otherwise or when unknown."""
+    try:
+        with NativeObserver.local(app_path).snapshot() as db:
+            state, row = db.trash_state(target)
+            if state == "trashed":
+                kind = "project" if row["type"] == 1 else "task"
+                return BridgeError("IN_TRASH", f"This {kind} is in Things' Trash. Put it back with "
+                                   f"things_restore_{kind} before reading or changing it.", affected_id=target)
+            if state == "project_trashed":
+                parent = row["project"] or db.task(row["heading"])["project"]
+                return BridgeError("IN_TRASH", "This task is hidden because its project is in Things' Trash. "
+                                   f"Put the project back with things_restore_project (id {parent}).", affected_id=target)
+    except Exception:
+        return None
+    return None
+
+
 class NativeSnapshot:
     def __init__(self, db):
         self.db = db
@@ -186,6 +204,28 @@ class NativeSnapshot:
         if len(rows) > 25:
             raise _unavailable()
         return {task_id(row["uuid"]) for row in rows}
+
+    @staticmethod
+    def ordinary_markers(row):
+        """Non-repeating markers, read directly; recurrence() only assesses untrashed rows."""
+        return (row["has_rule"] == 0 and row["has_repeater"] == 0 and row["has_migration"] == 0
+                and all(row[col] == value for col, value in ORDINARY_MARKERS.items() if col != "has_rule"))
+
+    def trash_state(self, target):
+        """'missing', 'not_trashed', 'trashed', or 'project_trashed' (hidden because its project is)."""
+        row = self.task(target)
+        if row is None:
+            return "missing", None
+        if row["trashed"] == 1:
+            return "trashed", row
+        parent = row["project"]
+        if parent is None and row["heading"] is not None:
+            heading = self.task(row["heading"])
+            parent = heading["project"] if heading is not None else None
+        project = self.task(parent) if parent is not None else None
+        if project is not None and project["trashed"] == 1:
+            return "project_trashed", row
+        return "not_trashed", row
 
     def project_contents(self, project):
         """Counts of untrashed children, including headings and logged items, and repeating markers."""

@@ -60,7 +60,8 @@ trusted confirmation or a deliberate fresh startup to restore. Use
 `THINGS_PERMISSION_PROFILE=read-only` to lock other connections. Explicit legacy
 `THINGS_ALLOW_WRITES=false` takes precedence. Legacy explicit true alone
 continues to opt into the full previous write scope, which excludes
-`delete_tasks` and `delete_projects`; name those explicitly. Prefer an enumerated scope.
+`delete_tasks`, `delete_projects`, `restore_tasks` and `restore_projects`; name
+those explicitly. Prefer an enumerated scope.
 
 ## Boundaries
 

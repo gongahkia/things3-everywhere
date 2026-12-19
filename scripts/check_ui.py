@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 async def check_session(session):
     await session.initialize()
     listed = (await session.list_tools()).tools
-    require(len(listed) == 26)
+    require(len(listed) == 28)
     require({t.name: t.inputSchema for t in listed} == {t['name']: t['inputSchema'] for t in TOOL_DEFINITIONS})
     info = await call(session, 'things_server_info', {})
     require(info['schema_version'] == SCHEMA_VERSION and info['writes_enabled'] is False)

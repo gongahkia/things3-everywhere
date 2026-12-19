@@ -60,6 +60,14 @@ projects that contain them, are refused. Deleting needs its own capability
 (`delete_tasks`, `delete_projects`), so a session covers it only when you name
 it. Areas and tags cannot be deleted through the bridge.
 
+`things_restore_task` and `things_restore_project` do what Put Back does: the
+exact item returns to where it was (Inbox, Anytime, or its project; a project
+brings its tasks back with it). They need `restore_tasks` / `restore_projects`.
+Only open, unscheduled items without an area, heading or reminder are supported;
+put anything else back in Things yourself. Reading an item that is in the Trash
+fails with `IN_TRASH` and says which restore to use. A task inside a deleted
+project stays hidden until its project is put back.
+
 ## What this protects against, and what it does not
 
 Approvals are signed by the Secure Enclave key and checked before any write.

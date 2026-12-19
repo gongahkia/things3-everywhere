@@ -45,8 +45,9 @@ class SoftwareApprover:
     def public_key(self):
         return raw_public(self.key)
 
-    def approve(self, title, detail, reason, payload):
-        self.prompts.append({'title': title, 'detail': detail, 'reason': reason, 'payload': json.loads(payload)})
+    def approve(self, title, detail, reason, payload, view=None):
+        self.prompts.append({'title': title, 'detail': detail, 'reason': reason, 'view': view,
+                             'payload': json.loads(payload)})
         if self.answer == 'deny':
             raise BridgeError('APPROVAL_DENIED', 'declined')
         if self.answer == 'cancel':
@@ -105,7 +106,10 @@ class AssistantApprovalTests(unittest.TestCase):
         self.assertEqual(len(self.writes()), 3)
         self.assertEqual(len(self.approver.prompts), 1)
         prompt = self.approver.prompts[0]
-        self.assertEqual(prompt['title'], 'Approve 3 Things changes?')
+        self.assertEqual(prompt['title'], 'Make 3 changes in Things?')
+        self.assertEqual(prompt['view']['rows'], [{'kind': 'create_tasks', 'text': f'Create task "{t}" in Inbox'}
+                                                  for t in ('One', 'Two', 'Three')])
+        self.assertEqual(prompt['view']['action'], 'Approve')
         self.assertEqual(prompt['detail'].splitlines(), ['1. Create task "One" in Inbox',
                                                          '2. Create task "Two" in Inbox',
                                                          '3. Create task "Three" in Inbox'])
@@ -184,6 +188,8 @@ class AssistantApprovalTests(unittest.TestCase):
         self.approvals.start_session(['create_tasks'], 30)
         self.assertEqual(len(self.approver.prompts), 1)
         self.assertIn('30 minutes', self.approver.prompts[0]['title'])
+        view = self.approver.prompts[0]['view']
+        self.assertEqual((view['kind'], view['rows']), ('session', [{'kind': 'create_tasks', 'text': 'Create tasks'}]))
         planned = self.plan('A', 'B')
         self.assertEqual(planned['approval'], 'covered_by_session')
         applied = assistant.apply(self.service, planned['plan_id'], self.approvals)
@@ -286,9 +292,10 @@ class HelperApproverTests(unittest.TestCase):
 
     def test_request_carries_payload_and_display(self):
         approver, run = self.approver(0, {'outcome': 'approved', 'signature': base64.b64encode(b'sig').decode()})
-        self.assertEqual(approver.approve('Title', 'Detail', 'reason', b'\x00payload'), b'sig')
+        view = {'kind': 'plan', 'rows': [{'kind': 'create_tasks', 'text': 'Create task "A" in Inbox'}]}
+        self.assertEqual(approver.approve('Title', 'Detail', 'reason', b'\x00payload', view=view), b'sig')
         sent = json.loads(run.call_args.kwargs['input'])
-        self.assertEqual(sent, {'title': 'Title', 'detail': 'Detail', 'reason': 'reason',
+        self.assertEqual(sent, {'title': 'Title', 'detail': 'Detail', 'reason': 'reason', 'view': view,
                                 'payload': base64.b64encode(b'\x00payload').decode()})
         self.assertEqual(run.call_args.args[0], [str(self.helper), 'approve'])
 

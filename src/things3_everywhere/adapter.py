@@ -420,6 +420,18 @@ class ThingsAppleScriptAdapter:
         self.policy.require(execution)
         self._reject_existing_mutation()
 
+    def inspect_trash(self, id, kind):
+        return self.transport.call("inspect_trash", {"id": id, "kind": kind})["name"]
+
+    def restore_item(self, id, kind, destination, execution):
+        response = self.transport.call("restore_existing", {
+            "id": id, "kind": kind, "list": destination, "execution": execution,
+        })
+        if response != {"ok": True, "id": id}:
+            raise BridgeError("WRITE_UNVERIFIED", "The native acknowledgment did not match the exact item. Inspect Things before retrying.",
+                              outcome="accepted_unverified", affected_id=id)
+        return id
+
     def delete_item(self, id, kind, status, parent, execution):
         response = self.transport.call("delete_existing", {
             "id": id, "kind": kind, "status": status, "parent_context": parent, "execution": execution,

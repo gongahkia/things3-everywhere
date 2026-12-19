@@ -318,7 +318,7 @@ class ProjectionTests(unittest.TestCase):
     def test_capabilities_describe_projection_without_permission_change(self):
         for enabled in (False, True):
             model = operation_capabilities(WritePolicy(enabled))
-            self.assertEqual(len(model['operations']), 66)
+            self.assertEqual(len(model['operations']), 68)
             for name in ('today', 'inbox', 'search', 'task'):
                 operation = model['operations']['read.' + name]
                 self.assertEqual(operation['authorization'], 'read_only')

@@ -45,7 +45,17 @@ CAPABILITY_TEXT = {
     'cancel_tasks': 'cancel tasks', 'reopen_tasks': 'reopen tasks',
     'delete_tasks': "delete tasks (moved to Things' Trash)",
     'delete_projects': "delete projects and everything in them (moved to Things' Trash)",
+    'restore_tasks': "put tasks back from Things' Trash",
+    'restore_projects': "put projects back from Things' Trash",
 }
+
+
+def _duration(minutes):
+    hours, rest = divmod(minutes, 60)
+    if not hours:
+        return f'{minutes} minute' + ('s' if minutes != 1 else '')
+    text = f'{hours} hour' + ('s' if hours != 1 else '')
+    return text + (f' {rest} min' if rest else '')
 
 
 def canonical(value):
@@ -85,10 +95,10 @@ class HelperApprover:
             raise BridgeError('APPROVAL_NOT_SET_UP', 'Touch ID approval is not set up. Run: things3-everywhere approval setup')
         return raw
 
-    def approve(self, title, detail, reason, payload):
+    def approve(self, title, detail, reason, payload, view=None):
         if not self.helper.is_file():
             raise BridgeError('APPROVAL_NOT_SET_UP', 'Touch ID approval is not set up. Run: things3-everywhere approval setup')
-        request = json.dumps({'title': title, 'detail': detail, 'reason': reason,
+        request = json.dumps({'title': title, 'detail': detail, 'reason': reason, 'view': view,
                               'payload': base64.b64encode(payload).decode('ascii')})
         try:
             process = self.run([str(self.helper), 'approve'], input=request.encode('utf-8'),
@@ -150,10 +160,10 @@ class Approvals:
 
     # signing ---------------------------------------------------------------
 
-    def _sign(self, payload, *, title, detail, reason):
+    def _sign(self, payload, *, title, detail, reason, view):
         public = self.approver.public_key()
         encoded = canonical(payload)
-        signature = self.approver.approve(title, detail, reason, encoded)
+        signature = self.approver.approve(title, detail, reason, encoded, view=view)
         if not verify_signature(public, encoded, signature):
             raise BridgeError('APPROVAL_INVALID', 'The approval signature did not verify. Nothing was written.')
         return {'payload': base64.b64encode(encoded).decode('ascii'),
@@ -191,8 +201,16 @@ class Approvals:
                   .format(minutes) + '\n'.join('  • ' + CAPABILITY_TEXT[c] for c in capabilities) +
                   '\n\nEvery change is still checked and read back. End it early with:\n'
                   '  things3-everywhere session end')
-        record = self._sign(payload, title=f'Allow Things changes for {minutes} minutes?', detail=detail,
-                            reason=f'allow an assistant to change Things for {minutes} minutes')
+        until = datetime.fromtimestamp(now + minutes * 60).strftime('%-H:%M')
+        view = {'kind': 'session',
+                'subtitle': f'Until {until}, an assistant using the Things command line can do these '
+                            'without asking again.',
+                'rows': [{'kind': c, 'text': CAPABILITY_TEXT[c][0].upper() + CAPABILITY_TEXT[c][1:]}
+                         for c in capabilities],
+                'footnote': 'Each change is still checked and read back. You can end this early.',
+                'action': 'Allow'}
+        record = self._sign(payload, title=f'Allow changes to Things for {_duration(minutes)}?', detail=detail,
+                            reason=f'allow an assistant to change Things for {_duration(minutes)}', view=view)
         self._write(self.folder / 'session.json', record)
         return self.session_status()
 
@@ -245,7 +263,7 @@ class Approvals:
             raise BridgeError('PLAN_EXPIRED', 'The plan expired. Make a new plan.')
         return plan
 
-    def approve_plan(self, plan_id, steps, summaries):
+    def approve_plan(self, plan_id, steps, summaries, kinds=None):
         """One Touch ID approval of this exact list of changes; never stored for reuse."""
         now = self.clock()
         payload = {'v': 1, 'kind': 'plan', 'plan_id': plan_id,
@@ -254,8 +272,14 @@ class Approvals:
         count = len(summaries)
         noun = 'change' if count == 1 else 'changes'
         detail = '\n'.join(f'{index}. {line}' for index, line in enumerate(summaries, 1))
-        self._sign(payload, title=f'Approve {count} Things {noun}?', detail=detail,
-                   reason=f'approve {count} Things {noun}')
+        kinds = kinds or [None] * count
+        view = {'kind': 'plan',
+                'subtitle': 'An assistant asked to make ' + ('this change' if count == 1 else f'these {count} changes, in order') + '.',
+                'rows': [{'kind': kind, 'text': line} for kind, line in zip(kinds, summaries)],
+                'footnote': 'Things is checked again just before writing. Cancel writes nothing.',
+                'action': 'Approve'}
+        self._sign(payload, title=f'Make {count} {noun} in Things?', detail=detail,
+                   reason=f'approve {count} Things {noun}', view=view)
 
     def consume(self, plan_id):
         """Mark single use before any dispatch, so a crash cannot lead to a replay."""

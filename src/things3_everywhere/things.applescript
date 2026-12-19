@@ -1006,6 +1006,37 @@ on run
                     delete targetItem
                 end tell
                 response's setObject:targetID forKey:"id"
+            else if operation is "inspect_trash" or operation is "restore_existing" then
+                -- finds exactly one item directly in Things' Trash; restore moves it to one fixed list.
+                set restoring to operation is "restore_existing"
+                if restoring then
+                    set permission to current application's NSProcessInfo's processInfo()'s environment()'s objectForKey:"THINGS_ALLOW_WRITES"
+                    if permission is missing value or (permission as text) is not "true" then error number 7101
+                    if (request's objectForKey:"execution") as text is not "execute" then error number 7101
+                end if
+                set targetID to (request's objectForKey:"id") as text
+                set targetKind to (request's objectForKey:"kind") as text
+                if targetKind is not "task" and targetKind is not "project" then error number 7103
+                tell application id "com.culturedcode.ThingsMac"
+                    set found to to dos of list "Trash" whose id is targetID
+                    if (count of found) is 0 then error number 7118
+                    if (count of found) is not 1 then error number 7106
+                    set targetItem to item 1 of found
+                    if (targetKind is "project") is not (class of targetItem is project) then error number 7104
+                    considering case
+                        if (id of targetItem) is not targetID then error number 7105
+                    end considering
+                    if restoring then
+                        set destination to (request's objectForKey:"list") as text
+                        if destination is not "Inbox" and destination is not "Anytime" then error number 7103
+                        if targetKind is "project" and destination is not "Anytime" then error number 7103
+                        set writeStarted to true
+                        move targetItem to list destination
+                    else
+                        response's setObject:(name of targetItem) forKey:"name"
+                    end if
+                end tell
+                response's setObject:targetID forKey:"id"
             else if operation is "inspect_move" then
                 my movementObservation(request, response)
             else if operation is "inspect_task" or operation is "show_task" or operation is "verify_task" then

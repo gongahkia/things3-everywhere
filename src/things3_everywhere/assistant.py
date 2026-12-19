@@ -8,7 +8,7 @@ from .tools import dispatch, validate_call
 
 WRITE_TOOLS = ('things_create_task', 'things_create_tasks', 'things_update_task', 'things_complete_task',
                'things_create_project', 'things_create_area', 'things_create_tag',
-               'things_delete_task', 'things_delete_project')
+               'things_delete_task', 'things_delete_project', 'things_restore_task', 'things_restore_project')
 # blockers that only say "not approved yet"; approval is what apply adds.
 PERMISSION_BLOCKERS = frozenset({'READ_ONLY', 'APPROVAL_REQUIRED', 'APPROVAL_UNAVAILABLE', 'PERMISSION_SCOPE',
                                  'PERMISSION_EXPIRED', 'PERMISSION_REVOKED'})
@@ -59,10 +59,19 @@ def describe(service, name, args, preview):
         return f"Complete task {_task_title(service, args['id'])}"
     if name == 'things_delete_task':
         return f"Delete task {_quote(preview['task']['title'])} (moves to Things' Trash)"
+    if name in ('things_restore_task', 'things_restore_project'):
+        kind = 'task' if name == 'things_restore_task' else 'project'
+        item = preview[kind]
+        return (f"Put back {kind} {_quote(item.get('title') or item.get('name'))} from Trash "
+                f"to {'its project' if preview['restored_to'] == 'its project' else preview['restored_to']}")
     if name == 'things_delete_project':
         contents = preview.get('contents') or {}
-        inside = (f", with {contents.get('tasks', 0)} task(s) and {contents.get('headings', 0)} heading(s) inside"
-                  if contents.get('total') else ', empty')
+        def count(n, noun):
+            return f"{n} {noun}" + ("" if n == 1 else "s")
+        parts = [count(contents.get('tasks', 0), 'task')]
+        if contents.get('headings'):
+            parts.append(count(contents['headings'], 'heading'))
+        inside = (", with " + " and ".join(parts) + " inside") if contents.get('total') else ', empty'
         return f"Delete project {_quote(preview['project']['name'])}{inside} (moves to Things' Trash)"
     if name == 'things_update_task':
         title = _task_title(service, args['id'])
@@ -175,7 +184,8 @@ def apply(service, plan_id, approvals=None):
         if approvals.session_covers(capabilities):
             approval = 'session'
         else:
-            approvals.approve_plan(plan_id, saved['steps'], [step['summary'] for step in reviewed])
+            approvals.approve_plan(plan_id, saved['steps'], [step['summary'] for step in reviewed],
+                                   [step['capability'] for step in reviewed])
             approval = 'touch_id'
         approvals.consume(plan_id)
         policy.grant(policy.generation, capabilities, None)

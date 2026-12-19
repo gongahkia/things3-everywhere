@@ -12,6 +12,7 @@ from .errors import BridgeError
 
 
 DELETE = {'things_delete_task': 'delete_tasks', 'things_delete_project': 'delete_projects'}
+RESTORE = {'things_restore_task': 'restore_tasks', 'things_restore_project': 'restore_projects'}
 CREATE = {
     'things_create_task': 'create_tasks', 'things_create_tasks': 'create_tasks',
     'things_create_task_approved': 'create_tasks', 'things_create_project': 'create_projects',
@@ -24,7 +25,7 @@ TASK_FIELDS = {
 }
 LIFECYCLE = {'open': 'reopen_tasks', 'completed': 'complete_tasks', 'canceled': 'cancel_tasks'}
 CAPABILITIES = tuple(sorted(set(CREATE.values()) | set(TASK_FIELDS.values()) | set(LIFECYCLE.values())
-                            | set(DELETE.values())))
+                            | set(DELETE.values()) | set(RESTORE.values())))
 _active = ContextVar('things_native_permission', default=None)
 
 
@@ -43,6 +44,8 @@ def mutation_capability(name, args):
         return CREATE[name]
     if name in DELETE:
         return DELETE[name]
+    if name in RESTORE:
+        return RESTORE[name]
     if name == 'things_complete_task':
         return 'complete_tasks'
     if name == 'things_update_task':
@@ -85,8 +88,8 @@ class SessionPolicy:
         elif profile is None:
             profile = 'trusted-session' if legacy == 'true' else 'interactive'
             if legacy == 'true':
-                # The legacy flag keeps its pre-delete scope; deleting must be named or approved.
-                self.capabilities = frozenset(CAPABILITIES) - set(DELETE.values())
+                # The legacy flag keeps its pre-Trash scope; delete and restore must be named or approved.
+                self.capabilities = frozenset(CAPABILITIES) - set(DELETE.values()) - set(RESTORE.values())
         if profile == 'trusted-session' and 'THINGS_WRITE_CAPABILITIES' in env:
             self.capabilities = frozenset(env['THINGS_WRITE_CAPABILITIES'].split(','))
         if profile not in ('read-only', 'interactive', 'trusted-session') or (

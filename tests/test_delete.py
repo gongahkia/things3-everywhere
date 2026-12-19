@@ -128,7 +128,7 @@ class DeleteTransportTests(unittest.TestCase):
     def test_nothing_is_sent_when_preconditions_fail(self):
         self.trash_on_run = False
         cases = [
-            ("ALREADY_IN_TRASH", lambda: self.delete("Old-trashed", parent={"project_id": "Project-a", "area_id": None})),
+            ("IN_TRASH", lambda: self.delete("Old-trashed", parent={"project_id": "Project-a", "area_id": None})),
             ("NOT_FOUND", lambda: self.delete("Missing")),
             ("RECURRENCE_UNSAFE", lambda: self.delete("Repeating")),
             ("TASK_STATE_CHANGED", lambda: self.delete("Task-a", status="completed")),
@@ -250,7 +250,7 @@ class DeleteServiceTests(unittest.TestCase):
         self.assertEqual(project["contents"]["tasks"], 1)
         self.assertEqual(sent, [])
         self.assertEqual(assistant.describe(service, "things_delete_project", {"id": "Project-a"}, project),
-                         "Delete project \"Old project\", with 1 task(s) and 1 heading(s) inside (moves to Things' Trash)")
+                         "Delete project \"Old project\", with 1 task and 1 heading inside (moves to Things' Trash)")
         self.assertEqual(assistant.describe(service, "things_delete_task", {"id": "Task-a"}, task),
                          "Delete task \"Old idea\" (moves to Things' Trash)")
 

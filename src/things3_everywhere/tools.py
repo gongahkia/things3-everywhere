@@ -247,7 +247,18 @@ TOOL_DEFINITIONS.extend([
                'Never retry an uncertain write.',
                object_schema({'id': ID, 'execution': EXECUTION}, ['id']), writing=True),
 ])
-METHODS.update({'things_delete_task': 'delete_task', 'things_delete_project': 'delete_project'})
+TOOL_DEFINITIONS.extend([
+    definition('things_restore_' + kind,
+               'Preview or put back one exact ' + kind + ' from Things\' Trash to where it was, like Put Back in Things. '
+               + ('A task inside a project goes back into that project. ' if kind == 'task' else
+                  'Its tasks come back with it. ') +
+               'Supports open, unscheduled items in Inbox, Anytime or an open project, with no area, heading or reminder; '
+               'others must be put back in Things. Execution requires approval for restore_' + kind + 's. '
+               'Never retry an uncertain write.',
+               object_schema({'id': ID, 'execution': EXECUTION}, ['id']), writing=True)
+    for kind in ('task', 'project')])
+METHODS.update({'things_delete_task': 'delete_task', 'things_delete_project': 'delete_project',
+                'things_restore_task': 'restore_task', 'things_restore_project': 'restore_project'})
 VALIDATORS = {d["name"]: Draft202012Validator(d["inputSchema"]) for d in TOOL_DEFINITIONS}
 # item validation belongs to all-item preflight so failures retain item indices.
 BATCH_ENVELOPE = Draft202012Validator(object_schema({
@@ -277,6 +288,22 @@ def validate_call(name, arguments):
         raise BridgeError("INVALID_INPUT", "Arguments do not match the tool schema; unknown arguments are rejected.")
 
 
+TRASH_AWARE = {'things_get_task', 'things_update_task', 'things_complete_task', 'things_delete_task',
+               'things_delete_project', 'things_get_collection', 'things_prepare_manual_change', 'things_show_item'}
+
+
+def _in_trash(service, name, arguments, error):
+    """Replace a generic refusal with IN_TRASH when the exact item is in Things' Trash."""
+    if error.code not in ('ITEM_KIND_UNSUPPORTED', 'NOT_FOUND', 'PROPERTY_UNAVAILABLE') or name not in TRASH_AWARE:
+        return error
+    target = arguments.get('id') if isinstance(arguments, dict) else None
+    if not isinstance(target, str):
+        return error
+    from .native_observer import trash_error
+    transport = getattr(getattr(service, 'adapter', None), 'transport', None)
+    return trash_error(target, getattr(transport, 'app_path', None)) or error
+
+
 def dispatch(service, name, arguments):
     """Return (structured body, is_error) for either MCP or CLI. Never echo exceptions."""
     try:
@@ -284,7 +311,7 @@ def dispatch(service, name, arguments):
         body = getattr(service, METHODS[name])(**arguments)
         return body, name == 'things_create_tasks' and body['outcome'] in ('stopped', 'rejected_before_dispatch')
     except BridgeError as error:
-        return {"error": error.public()}, True
+        return {"error": _in_trash(service, name, arguments, error).public()}, True
     except Exception:
         return {"error": unexpected_error().public()}, True
 

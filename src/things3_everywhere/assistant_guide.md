@@ -53,12 +53,19 @@ into **one plan** so the person approves them with **one** Touch ID.
 
 Write tools: `things_create_task`, `things_create_tasks`, `things_update_task`,
 `things_complete_task`, `things_create_project`, `things_create_area`,
-`things_create_tag`, `things_delete_task`, `things_delete_project`.
+`things_create_tag`, `things_delete_task`, `things_delete_project`,
+`things_restore_task`, `things_restore_project`.
 
 Deleting moves the exact task or project to Things' Trash (a project takes
 everything inside it). The person can restore it in Things with Put Back. Use
 `{"tool": "things_delete_task", "arguments": {"id": "TASK_ID"}}`. Prefer
-completing or canceling a task when the person means "done" or "won't do". Omit `execution` in plan steps. A plan holds up to 25
+completing or canceling a task when the person means "done" or "won't do".
+
+`things_restore_task` and `things_restore_project` put an exact item back from
+the Trash to where it was, like Put Back in Things. A read that fails with
+`IN_TRASH` says which one to use; a task hidden because its project is in the
+Trash comes back by restoring the project. Items that were scheduled, in Someday,
+in an area or under a heading must be put back in Things by the person. Omit `execution` in plan steps. A plan holds up to 25
 steps, expires after 15 minutes, and can be applied once.
 
 ### Rules
@@ -91,7 +98,8 @@ capabilities and shortest time that fit the job.
 
 Capabilities: create_tasks, create_projects, create_areas, create_tags,
 edit_tasks (title, notes, tags), schedule_tasks, change_deadlines, move_tasks,
-complete_tasks, cancel_tasks, reopen_tasks, delete_tasks, delete_projects.
+complete_tasks, cancel_tasks, reopen_tasks, delete_tasks, delete_projects, restore_tasks,
+restore_projects.
 
 ## First-time setup (the person runs this once)
 

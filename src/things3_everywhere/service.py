@@ -242,6 +242,45 @@ class ThingsService:
     def delete_project(self, id, execution="preview"):
         return self._delete("project", id, execution)
 
+    def restore_task(self, id, execution="preview"):
+        return self._restore("task", id, execution)
+
+    def restore_project(self, id, execution="preview"):
+        return self._restore("project", id, execution)
+
+    def _restore(self, kind, id, execution):
+        """Put one exact item back from Things' Trash to its original place (Things' Put Back)."""
+        id = v.task_id(id)
+        v.execution(execution)
+        if execution == "execute":
+            self.policy.require(execution)
+        validate = getattr(getattr(self.adapter, "transport", None), "_validate_restore_target", None)
+        if validate is None:
+            raise BridgeError("NATIVE_EVIDENCE_UNAVAILABLE", "Restoring needs the native Things store on a reviewed build.")
+        with self._writes:
+            _, row, contents, destination = validate(id, kind)
+            name = self.adapter.inspect_trash(id, kind)
+            place = ("its project" if row["project"] is not None else destination)
+            result = {"operation": "restore_" + kind, "id": id,
+                      kind: {"id": id, "title" if kind == "task" else "name": name},
+                      "restored_to": place, "parent_context": {"project_id": row["project"], "area_id": None}
+                      if kind == "task" else {"area_id": None},
+                      "semantics": "Puts this exact " + kind + " back where it was, like Put Back in Things.",
+                      "retry_safe": False}
+            if contents is not None:
+                result["contents"] = contents
+            if execution == "preview":
+                blocker = self.policy.preview_blocker("restore_tasks" if kind == "task" else "restore_projects")
+                return {**result, "outcome": "preview", "execution_blockers": [blocker] if blocker else [], "mutated": False}
+            try:
+                self.adapter.restore_item(id, kind, destination, execution)
+            except BridgeError:
+                raise
+            except Exception:
+                raise BridgeError("WRITE_UNCERTAIN", "The restore outcome is unknown. Inspect Things before any manual retry.",
+                                  outcome="unknown") from None
+            return {**result, "outcome": "verified", "mutated": True}
+
     def _delete(self, kind, id, execution):
         """Move one exact task or project to Things' Trash; never empties the Trash."""
         id = v.task_id(id)

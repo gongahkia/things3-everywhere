@@ -87,7 +87,7 @@ async def run(service, context, name, arguments):
                         expires = min(expires, permit.expires)
                     permit.expires = expires
                     summary = ''
-                    if name in ('things_delete_task', 'things_delete_project'):
+                    if name in ('things_delete_task', 'things_delete_project', 'things_restore_task', 'things_restore_project'):
                         # Name what is deleted; an ID alone is not informed approval.
                         from .assistant import describe
                         preview, failed = await anyio.to_thread.run_sync(

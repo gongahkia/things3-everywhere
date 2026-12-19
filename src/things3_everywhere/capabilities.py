@@ -348,6 +348,14 @@ def operation_capabilities(policy):
             effect='move_to_things_trash_recoverable_with_put_back', empty_trash=False,
             target='exact_ordinary_' + kind, contents='trashed_with_project' if kind == 'project' else None,
             verification='native_trashed_marker_same_identity_and_placement', retry=False)
+    for kind in ('task', 'project'):
+        add('things_restore_' + kind, 'restore.' + kind, authorization='process_local_write_opt_in',
+            acceptance='synthetically_tested_only', evidence_scope='native_trash_marker_and_applescript_move',
+            preview=True, blockers=write_blockers, build='32401504',
+            effect='put_back_from_trash_to_original_place', mechanism='move_to_original_list',
+            destinations=['Inbox', 'Anytime', 'original_open_project'] if kind == 'task' else ['Anytime'],
+            unsupported=['someday', 'scheduled', 'reminder', 'area', 'heading', 'completed', 'canceled', 'repeating'],
+            verification='native_untrashed_same_identity_and_placement', retry=False)
     for operation in ('delete_areas_tags', 'checklists', 'headings', 'recurrence_rules', 'append_notes', 'manual_tags'):
         add(None, 'unsupported.' + operation, implementation='unsupported',
             authorization='blocked_regardless_of_write_policy', acceptance='not_implemented',

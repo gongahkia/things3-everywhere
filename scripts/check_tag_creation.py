@@ -22,10 +22,10 @@ async def check(enabled=False, failure=''):
         async with stdio_client(params, errlog=stderr) as streams:
             async with ClientSession(*streams) as session:
                 await session.initialize()
-                require(len((await session.list_tools()).tools) == 26)
+                require(len((await session.list_tools()).tools) == 28)
                 info = await call(session, 'things_server_info', {})
                 require(info['schema_version'] == 'tranche37d.0')
-                require(len(info['capabilities']['operation_capabilities']['operations']) == 66)
+                require(len(info['capabilities']['operation_capabilities']['operations']) == 68)
                 request = {'fields':{'title':'Synthetic 雪 tag'}}
                 p = await call(session, 'things_create_tag', request)
                 require(p['mutated'] is False and p['creation_backend']=='applescript_make_tag')
@@ -55,7 +55,7 @@ async def check(enabled=False, failure=''):
 
 
 async def run():
-    report={'source':'synthetic','status':'FAIL','schema_version':'tranche37d.0','tools':26,'operations':66,
+    report={'source':'synthetic','status':'FAIL','schema_version':'tranche37d.0','tools':28,'operations':68,
             'real_creation_attempts':0,'real_callbacks':0,'real_ui_actions':0}
     try:
         await check()
