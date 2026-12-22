@@ -1,8 +1,9 @@
 # Command-line assistants and Touch ID approval
 
 Some assistants cannot load a local MCP server but can run commands on this Mac
-(for example Muse with Script access, or any agent with a shell). They use the
-`things3-everywhere` command line instead. Reading needs no approval. Every
+(any agent with a shell). They use the `things3-everywhere` command line
+instead. An assistant that can use files but not commands, such as the Muse Mac
+app, needs the [shared folder](shared-folder-assistants.md). Reading needs no approval. Every
 write needs your Touch ID (or Mac password), either for one batch of changes
 or for a time-limited session.
 
@@ -27,8 +28,8 @@ Then give the assistant its instructions:
 .venv/bin/things3-everywhere guide
 ```
 
-Paste the output into the assistant's instructions, replacing
-`things3-everywhere` with the full path to `.venv/bin/things3-everywhere`.
+Paste the output into the assistant's instructions. It includes the full path to
+the command on your Mac.
 
 ## How approval works
 
@@ -151,21 +152,12 @@ session by editing files.
 It is not a sandbox. An assistant that can run arbitrary commands could, if it
 deliberately tried, edit this code or script Things directly, bypassing the
 bridge entirely. The same is true for MCP clients with shell access. Reduce that
-risk in the assistant itself: in Muse, have it ask before running commands, and
-grant shell access only when you need writes.
-
-## For Muse specifically
-
-1. In Muse, enable **Settings → Script access** so it can run commands.
-2. Run `approval setup` once, and paste the `guide` output into Muse.
-3. Ask, for example, “Add these three tasks to my Work project”. Muse plans, then
-   applies; approve on your Mac with Touch ID.
-
-Muse's agent runs in Meta's cloud: anything it reads from Things leaves this Mac.
-
-[Permissions](permissions.md) · [Operations](operations.md)
+risk in the assistant itself: have it ask before running commands, and grant
+shell access only when you need it.
 
 ## After a Things update
 
 Changing existing items switches off until the new Things build is reviewed.
 See [Reviewing a new Things build](build-review.md).
+
+[Shared-folder assistants](shared-folder-assistants.md) · [Permissions](permissions.md) · [Operations](operations.md)

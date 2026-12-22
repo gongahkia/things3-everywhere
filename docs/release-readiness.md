@@ -2,7 +2,7 @@
 
 For the current checkout, see [operations](operations.md) and
 [permissions](permissions.md). Fresh acceptance in a registered client is
-pending. Since the accepted `tranche34.0` candidate, the source added Touch ID approval, guarded task and project edits, delete and Put Back through Things' Trash, checklist and heading reads, start lists, and projects with headings. Historical evidence does not cover these. See [permissions](permissions.md) and [command-line assistants](command-line-assistants.md).
+pending. Since the accepted `tranche34.0` candidate, the source added Touch ID approval, guarded task and project edits, delete and Put Back through Things' Trash, checklist and heading reads, start lists, projects with headings, and a shared-folder route for assistants that can only use files. Historical evidence does not cover these. See [permissions](permissions.md) and [command-line assistants](command-line-assistants.md).
 
 The historical Tranche 35 candidate used `tranche34.0`, 22 tools and
 60 operation descriptors. Both it and this checkout have package version

@@ -214,6 +214,8 @@ def main():
     approval = subcommands.add_parser("approval", help="Set up or inspect Touch ID approval.")
     approval.add_argument("approval_action", choices=("setup", "status"))
     subcommands.add_parser("guide", help="Print instructions for command-line assistants.")
+    watch = subcommands.add_parser("watch", help="Answer request files in one folder, for assistants that cannot run commands.")
+    watch.add_argument("folder", help="An existing folder made only for the assistant.")
     review = subcommands.add_parser("review-build", help="Check whether the installed Things build is safe for writes.")
     review.add_argument("--live", action="store_true", help="Also test every write on throwaway items (one Touch ID).")
     review.add_argument("--accept", action="store_true", help="Record the build as reviewed if every check passed.")
@@ -225,7 +227,8 @@ def main():
     args = parser.parse_args()
     if args.command == "guide":
         from importlib.resources import files
-        print(files("things3_everywhere").joinpath("assistant_guide.md").read_text(encoding="utf-8"), end="")
+        text = files("things3_everywhere").joinpath("assistant_guide.md").read_text(encoding="utf-8")
+        print(text.replace("{command}", os.path.join(os.path.dirname(sys.executable), "things3-everywhere")), end="")
         raise SystemExit(0)
     try:
         if args.command == "health":
@@ -238,6 +241,11 @@ def main():
             result, failed = doctor()
         elif args.command == "review-build":
             result, failed = review_build(args.live, args.accept)
+        elif args.command == "watch":
+            from .folder_bridge import watch as watch_folder
+            result, failed = watch_folder(
+                args.folder, lambda read_only: live_service(read_only=True) if read_only else live_service(mcp=True),
+                say=lambda line: print(line, file=sys.stderr, flush=True)), False
         elif args.command == "digest":
             result, failed = briefing(fake=args.fake, zone=args.timezone), False
         elif args.command in ("plan", "apply", "session", "approval"):

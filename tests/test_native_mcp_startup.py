@@ -31,7 +31,7 @@ class NativeMcpStartupTests(unittest.TestCase):
                     cli.main()
                 self.assertEqual(caught.exception.code, expected)
                 usage = output.getvalue() + errors.getvalue()
-                self.assertIn('{health,doctor,call,plan,apply,session,approval,guide,review-build,digest}', usage)
+                self.assertIn('{health,doctor,call,plan,apply,session,approval,guide,watch,review-build,digest}', usage)
                 self.assertNotIn('shortcuts-read', usage)
 
     def test_production_bootstrap_needs_no_shortcuts_import_process_or_permission(self):

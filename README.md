@@ -50,14 +50,50 @@ printf '%s\n' '{"fields":{"title":"Review the database migration"},"execution":"
 
 `--summary` prints counts and outcomes. It doesn’t limit what the CLI reads. For example, `things_get_task` reads notes by default unless you set `include_notes` to `false`.
 
-3. For a new Codex connection, register the launcher from the repository root. For an existing connection, follow the [update guide](./docs/operations.md#registration-and-updates).
+3. Set up Touch ID approval, once. This builds a small helper with the Xcode command line tools. Without it, changes need a client that can show an approval form. Step 1 locked this Terminal window to read-only; `unset` lifts that.
 
 ```sh
-codex mcp add things3-everywhere --env THINGS_ALLOW_WRITES=false -- "$PWD/scripts/run_mcp.sh"
-codex mcp get things3-everywhere
+unset THINGS_ALLOW_WRITES
+.venv/bin/things3-everywhere approval setup
 ```
 
-4. Reconnect Codex and ask it to call `things_server_info` with `{"compact":true}`. Check that `writes_enabled` and `approved_creation.enabled` are both `false` before trying these prompts. Your client may send returned task details to its model provider.
+### Connect an assistant
+
+Pick the first row your assistant supports. Your client may send the tasks it reads to its model provider.
+
+| Your assistant | How it connects |
+| --- | --- |
+| Loads local MCP servers, such as Claude Code, Claude Desktop and Codex | [MCP](#mcp) |
+| Runs commands on your Mac | [Command line](./docs/command-line-assistants.md) |
+| Only reads and writes files, such as the Muse Mac app | [Shared folder](./docs/shared-folder-assistants.md) |
+
+#### MCP
+
+Run one of these from the repository root. For an existing connection, follow the [update guide](./docs/operations.md#registration-and-updates).
+
+```sh
+claude mcp add things3-everywhere -- "$PWD/scripts/run_mcp.sh"
+```
+
+```sh
+codex mcp add things3-everywhere -- "$PWD/scripts/run_mcp.sh"
+```
+
+For Claude Desktop, open **Settings → Developer → Edit Config**, add this with your own path, then restart the app:
+
+```json
+{
+  "mcpServers": {
+    "things3-everywhere": {
+      "command": "/path/to/things3-everywhere/scripts/run_mcp.sh"
+    }
+  }
+}
+```
+
+To keep a connection read-only, set `THINGS_ALLOW_WRITES=false` in its server environment. Leave it out to allow changes, each with your approval.
+
+Ask your client to call `things_server_info` with `{"compact":true}` to check the connection, then try:
 
 ```txt
 What's on my Today list? Put the earliest deadlines first and skip notes.
@@ -104,7 +140,8 @@ export THINGS_ALLOW_WRITES=false
 flowchart TD
     subgraph Mac["Your Mac"]
         Terminal[Terminal] --> CLI[Things3 Everywhere CLI]
-        Agent[Codex or another MCP client] <-->|MCP over stdio| Server[MCP server]
+        Agent[Claude, Codex or another MCP client] <-->|MCP over stdio| Server[MCP server]
+        Files[File-only assistant] <-->|Shared folder| CLI
         CLI --> Service[Shared Things service]
         Server --> Service
         Service -->|Read and verify| Script[AppleScript]
@@ -119,6 +156,6 @@ flowchart TD
 
 Schema `tranche39.2` exposes [35 tools and 75 operation descriptors](./docs/mac-setup.md#tool-contract). This checkout still needs [Mac and client verification](./docs/release-readiness.md).
 
-Writes default to a preview. To run them, approve each change, or a short session, with [Touch ID](./docs/command-line-assistants.md) or your client’s [approval form](./docs/permissions.md). If the outcome is uncertain, [check the exact task ID in Things](./docs/mac-setup.md#write-safety) before retrying.
+Writes default to a preview. To run them, approve each change, or a short session, with [Touch ID](./docs/permissions.md#touch-id-approval) or your client’s [approval form](./docs/permissions.md). If the outcome is uncertain, [check the exact task ID in Things](./docs/mac-setup.md#write-safety) before retrying.
 
 You can create, edit, schedule, complete, delete and put back tasks and projects. Edits check the local Things database first, refuse repeating tasks, and run only on a [reviewed Things build](./docs/build-review.md). Deleting moves items to Things’ Trash.

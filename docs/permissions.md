@@ -113,5 +113,7 @@ implementation (when used) are trusted.
 
 Assistants that run commands instead of MCP use the command line, where every
 write needs Touch ID for a batch or a session: [command-line assistants](command-line-assistants.md).
+Assistants that can only use files go through a [shared folder](shared-folder-assistants.md)
+with the same approval.
 
 [Local setup](mac-setup.md) · [Operations](operations.md)

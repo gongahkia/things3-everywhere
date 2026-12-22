@@ -235,12 +235,12 @@ class Approvals:
         now = self.clock()
         payload = {'v': 1, 'kind': 'session', 'capabilities': capabilities, 'issued_at': now,
                    'expires_at': now + minutes * 60, 'nonce': secrets.token_hex(16)}
-        detail = ('For the next {} minutes, an assistant using the Things command line may, without asking again:\n\n'
+        detail = ('For the next {} minutes, an assistant using the Things command line or shared folder may, without asking again:\n\n'
                   .format(minutes) + '\n'.join('  • ' + CAPABILITY_TEXT[c] for c in capabilities) +
                   '\n\nEvery change is still checked and read back. End it early with:\n'
                   '  things3-everywhere session end')
         until = datetime.fromtimestamp(now + minutes * 60).strftime('%-H:%M')
-        view = session_view(capabilities, f'Until {until}, an assistant using the Things command line can do these '
+        view = session_view(capabilities, f'Until {until}, an assistant using the Things command line or shared folder can do these '
                                           'without asking again.')
         record = self._sign(payload, title=f'Allow changes to Things for {_duration(minutes)}?', detail=detail,
                             reason=f'allow an assistant to change Things for {_duration(minutes)}', view=view)
