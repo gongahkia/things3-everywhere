@@ -37,7 +37,7 @@ async def runtime_manifest(command, args=()):
     # This launches a new standalone process, even when its command came from registration.
     # It never attaches to, restarts or identifies an existing client's server process.
     params = StdioServerParameters(command=command, args=list(args), cwd=str(ROOT),
-        env={'THINGS_ALLOW_WRITES': 'false'})
+        env={'THINGS_ALLOW_WRITES': 'false', 'THINGS_TOOLSET': 'detailed'})
     with anyio.fail_after(30), tempfile.TemporaryFile(mode='w+') as errors:
         async with stdio_client(params, errlog=errors) as (read, write):
             async with ClientSession(read, write) as session:

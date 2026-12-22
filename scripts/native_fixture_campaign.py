@@ -339,7 +339,7 @@ async def exercise(run, deadline_probe=False, move_probe=False, ordinary_probe=F
     args = [__file__, "--server", str(run.ledger.path)]
     if ordinary_probe:
         args.append("--ordinary-probe")
-    params = StdioServerParameters(command=sys.executable, args=args)
+    params = StdioServerParameters(command=sys.executable, args=args, env={"THINGS_TOOLSET": "detailed"})
     with anyio.fail_after(180), open(os.devnull, "w") as stderr:
         async with stdio_client(params, errlog=stderr) as streams, ClientSession(*streams) as session:
             initialized = await session.initialize()

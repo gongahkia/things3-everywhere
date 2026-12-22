@@ -326,6 +326,22 @@ class Approvals:
         self._sign(payload, title='Make 1 change in Things?', detail=summary,
                    reason='approve 1 Things change', view=view)
 
+    def approve_changes(self, digest, summaries, kinds, client=None):
+        """One Touch ID approval of one exact list of MCP changes, bound to its hash; never stored."""
+        payload = {'v': 1, 'kind': 'mcp_request', 'request_hash': digest,
+                   'issued_at': self.clock(), 'nonce': secrets.token_hex(16)}
+        count = len(summaries)
+        noun = 'change' if count == 1 else 'changes'
+        who = f'The MCP client “{client}”' if client else 'An MCP client'
+        view = {'kind': 'plan',
+                'subtitle': who + ' asked to make ' + ('this change' if count == 1 else f'these {count} changes, in order') + '.',
+                'rows': [{'kind': kind, 'text': line} for kind, line in zip(kinds, summaries)],
+                'footnote': 'Things is checked again just before writing. Cancel writes nothing.',
+                'action': 'Approve'}
+        self._sign(payload, title=f'Make {count} {noun} in Things?',
+                   detail='\n'.join(f'{index}. {line}' for index, line in enumerate(summaries, 1)),
+                   reason=f'approve {count} Things {noun}', view=view)
+
     def approve_grant(self, digest, capabilities, minutes, client=None):
         """One Touch ID approval of an in-memory MCP session grant; never stored."""
         capabilities = sorted(set(capabilities))

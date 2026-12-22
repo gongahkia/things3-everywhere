@@ -47,8 +47,8 @@ about Things. Use only that folder. Start by telling me how many tasks are in
 my Inbox.
 ```
 
-`watch` writes `START-HERE.md` (instructions) and `tools.json` (every tool and
-its arguments) into the folder each time it starts.
+`watch` writes `START-HERE.md` (instructions) and `tools.json` (the
+[general tools](general-tools.md) and their arguments) into the folder each time it starts.
 
 Muse may also ask you to allow each file it writes. That is Muse's own check;
 the Touch ID window is the one that approves a change in Things.

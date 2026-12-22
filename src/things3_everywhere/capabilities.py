@@ -375,8 +375,8 @@ def operation_capabilities(policy, *, approved_creation=False):
     add('things_create_task_under_heading', 'create.task_under_heading', authorization='process_local_write_opt_in',
         acceptance='synthetically_tested_only', evidence_scope='things_url_heading_id_and_native_heading_link',
         preview=True, blockers=write_blockers + ['RECURRENCE_UNSAFE'], build='32401504',
-        backend='things_url_add_list_id_heading_id', fields=['title', 'notes', 'tags', 'deadline'],
-        verification='applescript_readback_and_native_heading_link', retry=False)
+        backend='things_url_add_or_json_with_heading_id', fields=['title', 'notes', 'tags', 'deadline', 'when', 'checklist'],
+        verification='applescript_readback_and_native_heading_link_start_and_checklist', retry=False)
     add('things_create_project_with_headings', 'create.project_with_headings', authorization='process_local_write_opt_in',
         acceptance='synthetically_tested_only', evidence_scope='things_json_link_and_native_outline_readback',
         preview=True, blockers=write_blockers + ['PROJECT_NAME_EXISTS'], build='32401504',

@@ -23,10 +23,11 @@ from time import sleep, time
 from . import assistant
 from .errors import BridgeError, unexpected_error
 from .local_approval import DEFAULT_SESSION_MINUTES, ROOT, Approvals
-from .tools import TOOL_DEFINITIONS, dispatch
+from .core_tools import NEW
+from .tools import dispatch
 
 
-READ_TOOLS = ('things_today', 'things_inbox', 'things_search', 'things_get_task', 'things_get_tasks',
+READ_TOOLS = ('things_find', 'things_get', 'things_today', 'things_inbox', 'things_search', 'things_get_task', 'things_get_tasks',
               'things_query_tasks', 'things_list_collections', 'things_get_collection', 'things_get_headings',
               'things_get_checklist', 'things_tag_usage')
 REQUEST = re.compile(r'request-([A-Za-z0-9_-]{1,40})\.json')
@@ -77,8 +78,8 @@ class FolderBridge:
             raise BridgeError('ALREADY_WATCHING', 'Another watch command is already using this folder.') from None
         try:
             self._write('START-HERE.md', files('things3_everywhere').joinpath('folder_guide.md').read_bytes())
-            self._write('tools.json', _json([t for t in TOOL_DEFINITIONS
-                                             if t['name'] in READ_TOOLS + assistant.WRITE_TOOLS]))
+            # the general tools cover everything; the older ones still work when named.
+            self._write('tools.json', _json(list(NEW)))
             yield self
         finally:
             try:

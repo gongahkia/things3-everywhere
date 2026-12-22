@@ -93,12 +93,25 @@ For Claude Desktop, open **Settings → Developer → Edit Config**, add this wi
 
 To keep a connection read-only, set `THINGS_ALLOW_WRITES=false` in its server environment. Leave it out to allow changes, each with your approval.
 
-Ask your client to call `things_server_info` with `{"compact":true}` to check the connection, then try:
+Your client sees six tools. Three do the work, and they combine freely:
+
+| Tool | What it does |
+| --- | --- |
+| `things_find` | Search tasks, projects, headings, areas and tags with any mix of filters, or count them by group. |
+| `things_get` | Read items in full: notes, checklists and what is inside a project or area. |
+| `things_change` | Make up to 25 kinds of change at once, on up to 100 items, under one approval. Later steps can use what earlier ones create. |
+
+The others show an item in Things, manage permissions and report status. To list the older single-purpose tools instead, set `THINGS_TOOLSET=detailed` in the server environment. See [the tool design](./docs/general-tools.md).
+
+Then try:
 
 ```txt
 What's on my Today list? Put the earliest deadlines first and skip notes.
 
-Which projects have the most open tasks? Show just the project names and counts.
+Which projects have the most open tasks, and which have none left?
+
+Plan a weekend in Lisbon as a project with sections, and move my passport
+task into it.
 
 Search for "database migration". If there's no match, preview a new Inbox
 task called "Review the database migration". Stop at the preview.
@@ -154,7 +167,7 @@ flowchart TD
     end
 ```
 
-Schema `tranche39.2` exposes [35 tools and 75 operation descriptors](./docs/mac-setup.md#tool-contract). This checkout still needs [Mac and client verification](./docs/release-readiness.md).
+MCP clients see [six general tools](./docs/general-tools.md) by default. Underneath, schema `tranche39.2` has [35 tools and 75 operation descriptors](./docs/mac-setup.md#tool-contract). This checkout still needs [Mac and client verification](./docs/release-readiness.md).
 
 Writes default to a preview. To run them, approve each change, or a short session, with [Touch ID](./docs/permissions.md#touch-id-approval) or your client’s [approval form](./docs/permissions.md). If the outcome is uncertain, [check the exact task ID in Things](./docs/mac-setup.md#write-safety) before retrying.
 

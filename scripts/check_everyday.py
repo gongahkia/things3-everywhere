@@ -91,7 +91,7 @@ async def check(session, *, compare_scoped=False):
 async def run(args):
     command_args = [str(ROOT / 'tests/fake_server.py')] if args.fake else ['-m', 'things3_everywhere.server']
     params = StdioServerParameters(command=sys.executable, args=command_args, cwd=str(ROOT),
-                                  env={'THINGS_ALLOW_WRITES': 'false', 'TEST_ENABLE_FAKE_WRITES': 'false'})
+                                  env={'THINGS_ALLOW_WRITES': 'false', 'THINGS_TOOLSET': 'detailed', 'TEST_ENABLE_FAKE_WRITES': 'false'})
     report = {'status': 'FAIL', 'evidence': 'synthetic_stdio' if args.fake else 'fresh_source_stdio_not_registered'}
     try:
         with open(os.devnull, 'w') as errors:

@@ -192,7 +192,7 @@ async def run_check(fake, include_notes):
     result = {"source": "synthetic" if fake else "live_read_only", "status": "FAIL",
               "writes_enabled": False,
               "ui_comparison": "NOT_TESTED", "checks": {}}
-    env = {"THINGS_ALLOW_WRITES": "false", "TEST_ENABLE_FAKE_WRITES": "false"}
+    env = {"THINGS_ALLOW_WRITES": "false", "THINGS_TOOLSET": "detailed", "TEST_ENABLE_FAKE_WRITES": "false"}
     if fake:
         command, args = sys.executable, [str(ROOT / "tests/fake_server.py")]
     else:

@@ -54,6 +54,14 @@ the command on your Mac.
 - `THINGS_ALLOW_WRITES=true` no longer enables command-line writes without
   approval. Use a plan instead.
 
+## The change format
+
+The assistant describes changes with the [general tools](general-tools.md):
+`things_find` and `things_get` to read, and steps like
+`{"action": "update", "id": "TASK_ID", "fields": {"status": "completed"}}` to change.
+Plans also still accept the older format, `{"tool": ..., "arguments": ...}`, whose
+tools the sections below describe. The rules are the same for both.
+
 ## Deleting
 
 `things_delete_task` and `things_delete_project` move one exact item to Things'
@@ -104,7 +112,8 @@ a heading or with a reminder have to be moved in Things.
 Headings: `things_get_headings` lists a project's headings, in order, with task
 counts. `things_create_task_under_heading` creates one task under an exact
 heading of an open project (`create_tasks`), through a Things link, and checks
-afterwards that the task is linked to that heading. Creating new headings in an
+afterwards that the task is linked to that heading. It takes the same fields as
+`things_create_task`, including `when` and a checklist. Creating new headings in an
 existing project, or moving a task to a heading, would need Things' separate
 link token, so the bridge does not do it.
 
@@ -125,9 +134,8 @@ Checklists on new tasks: `fields.checklist` on `things_create_task` is a list of
 
 Tasks with `when` or a checklist are created through Things' json link, in the
 Inbox, a project or an Area. Their content, start, checklist and placement are
-checked afterwards. `things_create_tasks` (batches), `things_create_task_approved`
-and `things_create_task_under_heading` do not take checklists or run a `when`;
-put several `things_create_task` steps in one plan instead.
+checked afterwards. `things_create_tasks` (batches) and
+`things_create_task_approved` do not take checklists or run a `when`; put several `things_create_task` steps in one plan instead.
 
 Projects with headings: `things_create_project_with_headings` creates one new
 project with headings and tasks in order (`create_projects`): tasks before the

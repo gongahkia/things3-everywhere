@@ -241,10 +241,10 @@ class ChecklistAndDateTests(Store):
     def test_only_single_task_creation_takes_a_checklist(self):
         fields = {'title': 'x', 'checklist': ['One']}
         validate_call('things_create_task', {'fields': fields})
+        validate_call('things_create_task_under_heading', {'fields': fields, 'heading_id': 'H'})
         with self.assertRaises(BridgeError):
             v.creation_fields(fields, self.INBOX)
         for name, arguments in (('things_create_task_approved', {'fields': fields}),
-                                ('things_create_task_under_heading', {'fields': fields, 'heading_id': 'H'}),
                                 ('things_update_task', {'id': 'T', 'fields': {'checklist': ['One']}})):
             with self.subTest(name=name), self.assertRaises(BridgeError):
                 validate_call(name, arguments)
@@ -285,6 +285,21 @@ class ChecklistAndDateTests(Store):
         with self.db() as db:
             self.assertTrue(jc.verify_started_task(db, 'T', fields, self.INBOX))
             self.assertFalse(jc.verify_started_task(db, 'Moved', fields, self.INBOX))
+
+    def test_under_a_heading_the_link_names_it_and_the_place_must_match(self):
+        project = {'kind': 'project', 'id': 'P'}
+        fields = {'title': 'x', 'when': '2031-05-09', 'checklist': ['One']}
+        attributes = jc.task_data(fields, project, 'HA')[0]['attributes']
+        self.assertEqual((attributes['list-id'], attributes['heading-id']), ('P', 'HA'))
+        self.assertNotIn('heading-id', jc.task_data(fields, project)[0]['attributes'])
+        self.add('T', title='x', heading='HA', start=2, startDate=self.LATER_PACKED)
+        self.tick('T', 'One')
+        with self.db() as db:
+            self.assertTrue(jc.verify_started_task(db, 'T', fields, project, 'HA'))
+            for wrong in ('HB', None):
+                self.assertFalse(jc.verify_started_task(db, 'T', fields, project, wrong))
+            self.assertFalse(jc.verify_started_task(db, 'T', {**fields, 'when': 'evening'}, project, 'HA'))
+            self.assertFalse(jc.verify_started_task(db, 'T', {**fields, 'checklist': ['Two']}, project, 'HA'))
 
     def test_ticked_item_fails(self):
         self.add('T', title='x', start=0)

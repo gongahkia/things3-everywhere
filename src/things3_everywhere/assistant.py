@@ -1,5 +1,6 @@
 """Plan → approve → apply for command-line assistants. See docs/command-line-assistants.md."""
 
+from . import changes
 from .errors import BridgeError
 from .local_approval import Approvals, iso
 from .permissions import SessionPolicy, mutation_capability
@@ -179,6 +180,10 @@ def describe(service, name, args, preview):
 
 
 def _steps(request):
+    if isinstance(request, dict) and set(request) == {'steps'} and changes.is_change(request['steps']):
+        # the general step format of things_change.
+        validate_call('things_change', request)
+        return request['steps']
     if not isinstance(request, dict) or set(request) != {'steps'} or not isinstance(request['steps'], list):
         raise BridgeError('INVALID_INPUT', 'Provide {"steps": [{"tool": ..., "arguments": {...}}, ...]}.')
     if not 1 <= len(request['steps']) <= MAX_STEPS:
@@ -229,6 +234,15 @@ def _require_writable(service):
 def plan(service, request, approvals=None):
     approvals = approvals or Approvals()
     steps = _steps(request)
+    if changes.is_change(steps):
+        prepared = changes.prepare(service, steps)
+        preview, capabilities = changes.public_preview(prepared), changes.capabilities(prepared)
+        saved = approvals.save_plan(steps)
+        return {'outcome': 'planned', 'plan_id': saved['id'], 'expires_at': iso(saved['expires_at']), 'mutated': False,
+                'capabilities': capabilities,
+                'approval': 'covered_by_session' if approvals.session_covers(capabilities) else 'touch_id_on_apply',
+                'changes': [step['change'] for step in preview['changes']], 'previews': preview['changes'],
+                'next': f"things3-everywhere apply {saved['id']}"}
     reviewed = review(service, steps)
     capabilities = sorted({step['capability'] for step in reviewed})
     saved = approvals.save_plan(steps)
@@ -255,6 +269,8 @@ def apply(service, plan_id, approvals=None):
     with approvals.exclusive():
         saved = approvals.load_plan(plan_id)
         # never trust the stored file's descriptions: re-review the exact steps now.
+        if changes.is_change(saved['steps']):
+            return _apply_changes(service, plan_id, _steps({'steps': saved['steps']}), approvals)
         reviewed = review(service, _steps({'steps': saved['steps']}))
         capabilities = sorted({step['capability'] for step in reviewed})
         policy = service.policy
@@ -285,6 +301,29 @@ def apply(service, plan_id, approvals=None):
     return {'plan_id': plan_id, 'approval': approval,
             'outcome': 'stopped' if stopped else 'completed', 'results': results,
             'note': 'Steps run in order and stop at the first failure. Never retry an uncertain step automatically.'}
+
+
+def _apply_changes(service, plan_id, steps, approvals):
+    prepared = changes.prepare(service, steps)
+    capabilities, policy = changes.capabilities(prepared), service.policy
+    policy.request_scope(capabilities)
+    in_session = approvals.session_covers(capabilities)
+    if not in_session:
+        approvals.approve_plan(plan_id, steps, [step['summary'] for step in prepared],
+                               [step['calls'][0].capability for step in prepared])
+    approvals.consume(plan_id)
+    policy.grant(policy.generation, capabilities, None)
+
+    def permit_for(capability):
+        if in_session and not approvals.session_covers([capability]):
+            raise BridgeError('PERMISSION_EXPIRED', 'The session ended or expired before this change.')
+        return policy.plan(capability, 1)[0]
+    try:
+        result = changes.execute(service, prepared, permit_for)
+    finally:
+        policy.reduce('read-only')
+    return {'plan_id': plan_id, 'approval': 'session' if in_session else 'touch_id',
+            'note': 'Steps run in order and stop at the first failure. Never retry an uncertain step automatically.', **result}
 
 
 def execute_call(service, name, arguments, approvals=None):

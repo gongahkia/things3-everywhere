@@ -492,6 +492,7 @@ class ThingsService:
 
     def create_task_under_heading(self, fields, heading_id, execution="preview"):
         """Create one task under an exact heading of an open project (Things link with heading-id)."""
+        from . import json_creation as jc
         heading_id = v.task_id(heading_id)
         v.execution(execution)
         if execution == "execute":
@@ -502,24 +503,39 @@ class ThingsService:
         with self._writes:
             observer, heading, project_id = validate(heading_id)
             destination = {"kind": "project", "id": project_id}
-            fields = v.creation_fields(fields, destination)
-            backend, support_blockers = v.creation_support(fields, destination)
+            fields = v.creation_fields(fields, destination, allow_checklist=True)
+            content = {k: val for k, val in fields.items() if k not in ("when", "checklist")}
+            linked = content != fields  # a start or checklist needs Things' json link
+            if "when" in fields:
+                jc.future_start(fields["when"])
+            _, support_blockers = v.creation_support(content, destination)
+            if linked and getattr(self.adapter, "create_json", None) is None:
+                support_blockers = support_blockers + ["UNSUPPORTED_CREATION_COMBINATION"]
             result = {"operation": "create_task_under_heading", "fields": fields,
                       "destination": {"kind": "heading", "id": heading_id, "title": heading["title"], "project_id": project_id},
-                      "creation_backend": "things_url_heading_id", "retry_safe": False}
+                      "creation_backend": "things_json" if linked else "things_url_heading_id", "retry_safe": False}
             if execution == "preview":
                 blocker = self.policy.preview_blocker("create_tasks")
                 return {**result, "outcome": "preview", "mutated": False,
                         "execution_blockers": ([blocker] if blocker else []) + support_blockers}
-            v.require_creation_support(fields, destination)
+            if support_blockers:
+                raise BridgeError("UNSUPPORTED_CREATION_COMBINATION", "A start or checklist on creation needs the Things link creator.")
+
+            def check():
+                if validate(heading_id)[2] != project_id:
+                    raise BridgeError("DESTINATION_INELIGIBLE", "The heading moved to another project. Preview again.")
+                self.adapter.prepare_creation(destination, content)
             try:
-                affected = self.adapter.create_task_under_heading(fields, project_id, heading_id)
+                if linked:
+                    affected = self.adapter.create_json(jc.task_data(fields, destination, heading_id), "create_tasks", check)
+                else:
+                    affected = self.adapter.create_task_under_heading(fields, project_id, heading_id)
             except BridgeError:
                 raise
             except Exception:
                 raise BridgeError("WRITE_UNCERTAIN", "The creation outcome is unknown. Inspect Things before any manual retry.",
                                   outcome="unknown") from None
-            expected = _expected_task_creation_properties(fields)
+            expected = _expected_task_creation_properties(content)
             try:
                 task = self._get(affected)
                 actual = task.public()
@@ -529,10 +545,11 @@ class ThingsService:
                     raise ValueError()
                 with observer.snapshot() as db:
                     row = db.task(affected)
-                if row is None or row["type"] != 0 or row["heading"] != heading_id or row["trashed"] != 0:
+                    started = not linked or jc.verify_started_task(db, affected, fields, destination, heading_id)
+                if not started or row is None or row["type"] != 0 or row["heading"] != heading_id or row["trashed"] != 0:
                     raise ValueError()
             except (BridgeError, ValueError, KeyError):
-                raise BridgeError("WRITE_UNVERIFIED", "Things created a task, but it could not be confirmed under the heading. "
+                raise BridgeError("WRITE_UNVERIFIED", "Things created a task, but its content, start, checklist or place under the heading could not be confirmed. "
                                   "Inspect it before any retry.", outcome="accepted_unverified", affected_id=affected,
                                   creation_acknowledged=True) from None
             return {**result, "id": affected, "task": actual, "outcome": "verified", "mutated": True}

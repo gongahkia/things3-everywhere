@@ -174,7 +174,7 @@ server.anyio.run(server.serve, service)
     with tempfile.TemporaryDirectory() as folder:
         trace = Path(folder) / 'timings.jsonl'
         params = StdioServerParameters(command=sys.executable, args=['-c', program, str(trace)],
-                                      cwd=str(ROOT), env={'THINGS_ALLOW_WRITES': 'false'})
+                                      cwd=str(ROOT), env={'THINGS_ALLOW_WRITES': 'false', 'THINGS_TOOLSET': 'detailed'})
         started = perf_counter()
         with open(os.devnull, 'w') as errors:
             async with stdio_client(params, errlog=errors) as streams:

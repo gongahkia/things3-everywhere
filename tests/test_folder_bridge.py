@@ -12,7 +12,6 @@ from things3_everywhere.adapter import ThingsAppleScriptAdapter
 from things3_everywhere.errors import BridgeError
 from things3_everywhere.folder_bridge import (MAX_REQUEST_BYTES, READ_TOOLS, REQUEST_SECONDS, RESPONSE_SECONDS,
                                               FolderBridge, check_folder)
-from things3_everywhere.assistant import WRITE_TOOLS
 from things3_everywhere.local_approval import Approvals
 from things3_everywhere.permissions import CAPABILITIES, SessionPolicy
 from things3_everywhere.service import ThingsService
@@ -222,10 +221,31 @@ class FolderBridgeTests(unittest.TestCase):
 
     def test_the_guide_and_tool_list_match_what_is_reachable(self):
         listed = {t['name'] for t in json.loads((self.folder / 'tools.json').read_text())}
-        self.assertEqual(listed, set(READ_TOOLS) | set(WRITE_TOOLS))
+        self.assertEqual(listed, {'things_find', 'things_get', 'things_change'})
+        self.assertLessEqual({'things_find', 'things_get'}, set(READ_TOOLS))
         guide = (self.folder / 'START-HERE.md').read_text()
         for capability in CAPABILITIES:
             self.assertIn(capability, guide)
+
+    def test_every_example_in_the_guides_is_a_valid_request(self):
+        import re
+        import things3_everywhere
+        from things3_everywhere.tools import validate_call
+        package = Path(things3_everywhere.__file__).resolve().parent
+        checked = 0
+        for name in ('folder_guide.md', 'assistant_guide.md'):
+            text = (package / name).read_text()
+            for tool_input, tool in re.findall(r"echo '(.*?)' \| things3-everywhere call (\w+)", text):
+                validate_call(tool, json.loads(tool_input))
+                checked += 1
+            for start in re.finditer(r'^    \{"(?:reads|steps)"', text, re.M):
+                request, _ = json.JSONDecoder().raw_decode(text[start.end() - len(start[0]):].lstrip())
+                if 'steps' in request:
+                    validate_call('things_change', request)
+                for read in request.get('reads', ()):
+                    validate_call(read['tool'], read.get('arguments', {}))
+                checked += 1
+        self.assertGreaterEqual(checked, 9)
 
 
 if __name__ == '__main__':

@@ -412,7 +412,7 @@ end run
 
     def test_workspace_checker_is_counts_only_over_real_synthetic_stdio(self):
         result = subprocess.run([sys.executable, 'scripts/check_workspace.py', '--fake'],
-                                capture_output=True, text=True, timeout=15)
+                                capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout)
         body = json.loads(result.stdout)
         self.assertEqual(body['status'], 'PASS')

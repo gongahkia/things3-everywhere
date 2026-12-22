@@ -115,7 +115,7 @@ async def run(fake):
     try:
         control = ([['history-0000', 2032, 3, 14, 45296], ['history-0003', 2032, 3, 14, 45296], 4, 0, True] if fake else independent_control())
         args = [str(ROOT / 'tests/fake_server.py')] if fake else ['-m', 'things3_everywhere.server']
-        env = {'THINGS_ALLOW_WRITES': 'false', 'TEST_ENABLE_FAKE_WRITES': 'false'}
+        env = {'THINGS_ALLOW_WRITES': 'false', 'THINGS_TOOLSET': 'detailed', 'TEST_ENABLE_FAKE_WRITES': 'false'}
         if os.environ.get('THINGS_APP_PATH'):
             env['THINGS_APP_PATH'] = os.environ['THINGS_APP_PATH']
         with anyio.fail_after(180), open(os.devnull, 'w') as private_stderr:

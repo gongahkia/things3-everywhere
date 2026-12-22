@@ -264,6 +264,8 @@ if __name__ == "__main__":
     enabled = os.environ.get("TEST_ENABLE_FAKE_WRITES") == "true"
     adapter_type = ManualFakeAdapter if enabled else FailOnWriteAdapter
     adapter = adapter_type([sample(), sample("synthetic-b")], enabled=enabled)
+    # The checkers cover the single-purpose tools; test_core_tools covers the general ones.
+    os.environ.setdefault('THINGS_TOOLSET', 'detailed')
     server.configure_logging()
     sys.stderr.write("Synthetic MCP fixture: fake Things adapter; no Things access.\n")
     logging.warning("PRIVATE_LOG_SENTINEL with notes and arguments %r", {"notes": "secret synthetic notes"})

@@ -149,7 +149,7 @@ async def run(fake, include_notes):
     checks = {}
     report = {'source': 'synthetic' if fake else 'fresh_production_mcp', 'status': 'FAIL',
               'writes_enabled': False, 'checks': checks}
-    env = {'THINGS_ALLOW_WRITES': 'false', 'TEST_ENABLE_FAKE_WRITES': 'false'}
+    env = {'THINGS_ALLOW_WRITES': 'false', 'THINGS_TOOLSET': 'detailed', 'TEST_ENABLE_FAKE_WRITES': 'false'}
     if os.environ.get('THINGS_APP_PATH'):
         env['THINGS_APP_PATH'] = os.environ['THINGS_APP_PATH']
     args = [str(ROOT / 'tests/fake_server.py')] if fake else ['-m', 'things3_everywhere.server']

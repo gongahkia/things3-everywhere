@@ -291,6 +291,54 @@ class HeadingCreationServiceTests(Store):
                 self.error("WRITE_UNVERIFIED", lambda: service.create_task_under_heading({"title": "Book"}, "Heading-a", "execute"))
 
 
+class HeadingStartTests(HeadingCreationServiceTests):
+    """A checklist or start goes through the json link; anything unconfirmed is reported."""
+    FIELDS = {"title": "Book", "when": "someday", "checklist": ["One"]}
+
+    def service(self, **row):
+        from things3_everywhere.model import Task
+        service, sent = self.make()
+        store = self.store
+        with closing(sqlite3.connect(store)) as db:
+            have = {r[1] for r in db.execute("PRAGMA table_info(TMTask)")}
+            for name, kind in (("notes", "TEXT"), ("startBucket", "INTEGER")):
+                if name not in have:
+                    db.execute(f"ALTER TABLE TMTask ADD COLUMN {name} {kind}")
+            db.commit()
+
+        def create_json(data, capability, check):
+            check()
+            sent.append((data, capability))
+            write(store, "New-task", **{**dict(start=2, heading="Heading-a", title="Book"), **row})
+            run_sql(store, 'INSERT INTO TMChecklistItem (uuid, title, status, "index", task) VALUES (?, ?, 0, 0, ?)',
+                    "C1", "One", "New-task")
+            return "New-task"
+        service.adapter.create_json = create_json
+        service.adapter.prepare_creation = lambda destination, fields: destination
+        return service, sent
+
+    def test_created_with_checklist_and_start(self):
+        service, sent = self.service()
+        result = service.create_task_under_heading(self.FIELDS, "Heading-a", "execute")
+        self.assertEqual((result["outcome"], result["creation_backend"]), ("verified", "things_json"))
+        (data, capability), = sent
+        self.assertEqual((data[0]["attributes"]["heading-id"], capability), ("Heading-a", "create_tasks"))
+
+    def test_preview_sends_nothing_and_past_dates_are_refused(self):
+        service, sent = self.service()
+        self.assertEqual(service.create_task_under_heading(self.FIELDS, "Heading-a")["execution_blockers"], [])
+        self.error("INVALID_INPUT", lambda: service.create_task_under_heading({"title": "x", "when": "2020-01-01"}, "Heading-a"))
+        self.assertEqual(sent, [])
+
+    def test_wrong_start_or_heading_is_unverified(self):
+        for row in ({"start": 1}, {"heading": "Heading-b"}):
+            with self.subTest(row=row):
+                run_sql(self.store, "DELETE FROM TMTask WHERE uuid='New-task'")
+                run_sql(self.store, "DELETE FROM TMChecklistItem")
+                service, _ = self.service(**row)
+                self.error("WRITE_UNVERIFIED", lambda: service.create_task_under_heading(self.FIELDS, "Heading-a", "execute"))
+
+
 class ContractTests(unittest.TestCase):
     def test_scripts_use_exact_references_and_never_delete_areas(self):
         script = SCRIPT.read_text()

@@ -6,7 +6,7 @@ import sys
 from .errors import BridgeError, unexpected_error
 from .runtime import live_service
 from .safety import WritePolicy
-from .tools import METHODS, dispatch
+from .tools import CORE_NAMES, METHODS, dispatch
 from .transport import dictionary_summary, find_app
 from .briefing import briefing
 from .validation import MAX_RESULTS
@@ -197,7 +197,7 @@ def main():
     health.add_argument("--compact", action="store_true", help="Omit the capability catalog.")
     subcommands.add_parser("doctor", help="Check app and scripting dictionary without reading tasks.")
     call = subcommands.add_parser("call", help="Call one tool with a JSON object on stdin (default {}).")
-    call.add_argument("tool", choices=METHODS)
+    call.add_argument("tool", choices=[*CORE_NAMES, *METHODS])
     call.add_argument("--summary", action="store_true", help="Print counts/outcomes without task content or IDs.")
     call.add_argument("--all-pages", action="store_true",
                       help="Collect a complete bounded query, collection list or tag item list in one read-only process.")
@@ -256,6 +256,13 @@ def main():
             from .assistant import WRITE_TOOLS, execute_call
             if args.all_pages:
                 result, failed = _all_pages(args.tool, arguments, counts_only=args.summary)
+            elif args.tool == "things_change" and isinstance(arguments, dict) and arguments.get("apply") is True:
+                from . import assistant
+                service = live_service(mcp=True)
+                assistant._require_writable(service)
+                planned = assistant.plan(service, {"steps": arguments.get("steps")})
+                result = assistant.apply(service, planned["plan_id"])
+                failed = result["outcome"] == "stopped"
             elif args.tool in WRITE_TOOLS and isinstance(arguments, dict) and arguments.get("execution") == "execute":
                 # command-line writes always need Touch ID: a plan, or an active session.
                 result, failed = execute_call(live_service(mcp=True), args.tool, arguments)

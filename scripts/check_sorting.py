@@ -143,7 +143,7 @@ async def run(fake):
               'status': 'FAIL', 'schema_version': SCHEMA_VERSION, 'tools': 35, 'checks': {}}
     args = [str(ROOT / 'tests/fake_server.py')] if fake else ['-m', 'things3_everywhere.server']
     params = StdioServerParameters(command=sys.executable, args=args, cwd=str(ROOT),
-                                  env={'THINGS_ALLOW_WRITES': 'false', 'TEST_ENABLE_FAKE_WRITES': 'false'})
+                                  env={'THINGS_ALLOW_WRITES': 'false', 'THINGS_TOOLSET': 'detailed', 'TEST_ENABLE_FAKE_WRITES': 'false'})
     try:
         with anyio.fail_after(240), open(os.devnull, 'w') as private_stderr:
             async with stdio_client(params, errlog=private_stderr) as streams:

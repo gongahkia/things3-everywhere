@@ -20,6 +20,7 @@ class ProtocolTests(unittest.TestCase):
     def start(self, enabled=False, missing_app=False, source_root=None):
         env = {**os.environ, "TEST_ENABLE_FAKE_WRITES": "true" if enabled else "false"}
         env["THINGS_ALLOW_WRITES"] = "false"
+        env["THINGS_TOOLSET"] = "detailed"
         self.synthetic = not missing_app
         command = [sys.executable, str(Path(__file__).with_name("fake_server.py"))]
         if source_root is not None:

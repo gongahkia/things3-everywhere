@@ -324,10 +324,10 @@ METHODS.update({'things_update_area': 'update_area', 'things_update_tag': 'updat
 TOOL_DEFINITIONS.append(definition(
     'things_create_task_under_heading',
     'Preview or create ONE task under an exact heading (from things_get_headings) of an open project. Fields: '
-    'title, optional notes, existing tags and date-only deadline. The heading and its project must be open and not '
+    'title, optional notes, existing tags, date-only deadline, when (a start list or date) and checklist. The heading and its project must be open and not '
     'repeating. Created through a Things link; the result is verified under that heading. Execution requires approval '
     'for create_tasks. Never retry an uncertain write.',
-    object_schema({'heading_id': ID, 'fields': FIELDS | {'required': ['title']}, 'execution': EXECUTION},
+    object_schema({'heading_id': ID, 'fields': TASK_CREATE_FIELDS, 'execution': EXECUTION},
                   ['heading_id', 'fields']), writing=True))
 METHODS['things_create_task_under_heading'] = 'create_task_under_heading'
 OUTLINE_TASK = object_schema({
@@ -359,7 +359,16 @@ BATCH_ENVELOPE = Draft202012Validator(object_schema({
     'tasks': {'type': 'array', 'minItems': 1, 'maxItems': 5}, 'execution': EXECUTION}, ['tasks']))
 
 
+# the general tools (core_tools.py) sit on top of the ones above.
+CORE_NAMES = ('things_find', 'things_get', 'things_change')
+
+
 def validate_call(name, arguments):
+    if name in CORE_NAMES:
+        if type(arguments) is not dict:
+            raise BridgeError("INVALID_INPUT", "Tool arguments must be an object.")
+        from .core_tools import validate
+        return validate(name, arguments)
     if name not in METHODS:
         raise BridgeError("UNKNOWN_TOOL", "This tool is not exposed by Things3 Everywhere.")
     if type(arguments) is not dict:
@@ -383,7 +392,7 @@ def validate_call(name, arguments):
         from .json_creation import outline_request
         outline_request(arguments["fields"], arguments["items"], arguments.get("area_id"))
     elif name == "things_create_task_under_heading" and "fields" in arguments:
-        v.creation_fields(arguments["fields"], {"kind": "project", "id": "Heading-project"})
+        v.creation_fields(arguments["fields"], {"kind": "project", "id": "Heading-project"}, allow_checklist=True)
     elif name == "things_update_area" and "fields" in arguments:
         v.area_update_fields(arguments["fields"])
     elif name == "things_update_tag" and "fields" in arguments:
@@ -413,10 +422,17 @@ def dispatch(service, name, arguments):
     """Return (structured body, is_error) for either MCP or CLI. Never echo exceptions."""
     try:
         validate_call(name, arguments)
+        if name in CORE_NAMES:
+            from .core_tools import run
+            return run(service, name, arguments), False
         body = getattr(service, METHODS[name])(**arguments)
         return body, name == 'things_create_tasks' and body['outcome'] in ('stopped', 'rejected_before_dispatch')
     except BridgeError as error:
-        return {"error": _in_trash(service, name, arguments, error).public()}, True
+        public = _in_trash(service, name, arguments, error).public()
+        if name in CORE_NAMES and error.outcome == 'not_attempted':
+            # nothing was sent, so correcting the call and trying again is fine.
+            public.pop('retry_safe')
+        return {"error": public}, True
     except Exception:
         return {"error": unexpected_error().public()}, True
 

@@ -1,7 +1,8 @@
 # Installation and operations
 
 Things3Everywhere runs locally over stdio with Things 3 as the task store.
-The checkout provides **35 tools and 75 operation descriptors** under schema
+MCP clients see [six general tools](general-tools.md) by default, or the detailed
+set with `THINGS_TOOLSET=detailed`. The checkout provides **35 tools and 75 operation descriptors** under schema
 `tranche39.2`. Inspect the actual client connection after each update. The
 historical v0.1.0 candidate used `tranche34.0`. Its [release evidence](v0.1.0-release-gate.md)
 covers that candidate only. Keep its artifacts separate from new builds.

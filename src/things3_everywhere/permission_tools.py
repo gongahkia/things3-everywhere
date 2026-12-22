@@ -111,6 +111,10 @@ async def run(service, context, name, arguments):
         if name == 'things_permissions':
             validate_call(name, arguments)
             return await manage(service, context, arguments)
+        if name == 'things_change' and isinstance(arguments, dict) and arguments.get('apply') is True:
+            from .changes import run_mcp
+            validate_call(name, arguments)
+            return await run_mcp(service, context, arguments)
         force_form = name == 'things_create_task_approved'
         if force_form or (isinstance(arguments, dict) and arguments.get('execution') == 'execute'):
             validate_call(name, arguments)

@@ -117,8 +117,10 @@ def outline_data(request):
     return [{'type': 'project', 'attributes': attributes}]
 
 
-def task_data(fields, destination):
+def task_data(fields, destination, heading_id=None):
     attributes = _todo(fields)
+    if heading_id is not None:
+        attributes['heading-id'] = heading_id
     if destination['kind'] != 'builtin':
         attributes['list-id'] = destination['id']
     return [{'type': 'to-do', 'attributes': attributes}]
@@ -322,9 +324,9 @@ def _same_tasks(db, actual, expected):
     return not later
 
 
-def verify_started_task(db, task_id, fields, destination):
+def verify_started_task(db, task_id, fields, destination, heading_id=None):
     row = db.db.execute(ROW + ' WHERE uuid = ?', (task_id,)).fetchone()
-    if row is None or row['type'] != 0 or row['trashed'] != 0 or row['heading'] is not None or not checklist_ok(db, task_id, fields):
+    if row is None or row['type'] != 0 or row['trashed'] != 0 or row['heading'] != heading_id or not checklist_ok(db, task_id, fields):
         return False
     kind = destination['kind']
     if 'when' in fields:
@@ -332,6 +334,9 @@ def verify_started_task(db, task_id, fields, destination):
             return False
     elif row['startDate'] is not None or (kind == 'builtin' and row['start'] != 0):
         return False
+    if heading_id is not None:
+        # Things links such a task to its heading only; the heading holds the project.
+        return kind == 'project' and row['project'] in (None, destination['id']) and row['area'] is None
     return ((kind == 'builtin' and row['project'] is None and row['area'] is None)
             or (kind == 'project' and row['project'] == destination['id'])
             or (kind == 'area' and row['area'] == destination['id'] and row['project'] is None))

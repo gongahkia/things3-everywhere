@@ -204,6 +204,9 @@ Stdout contains only protocol traffic; redacted diagnostics use stderr.
 
 ## Tool contract
 
+These are the detailed tools, listed when `THINGS_TOOLSET=detailed`. By default a
+client sees the [general tools](general-tools.md), which run on top of them.
+
 | Tool | Input and behavior |
 | --- | --- |
 | `things_server_info` | Task-free runtime, policy and session counts. Use `compact=true` to omit the capability catalog. |
