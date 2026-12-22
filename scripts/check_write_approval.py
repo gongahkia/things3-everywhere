@@ -33,7 +33,7 @@ async def check():
             'fields': {'title': 'Submit application', 'tags': ['Pending']}}),
         ('Add Renew passport to Inbox with a December 10 deadline.', {
             'fields': {'title': 'Renew passport', 'deadline': '2030-12-10'}}),
-        ('Scheduled creation remains blocked.', {'fields': {'title': 'Synthetic', 'when': 'today'}}),
+        ('Scheduled creation remains blocked.', {'fields': {'title': 'Synthetic', 'when': '2032-02-29'}}),
     ]
     measurements = []
     with open(os.devnull, 'w') as errors:

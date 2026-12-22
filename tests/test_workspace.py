@@ -208,7 +208,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(error)
         body, error = dispatch(s, 'things_query_tasks', {'scope': SCOPE, 'execute': True})
         self.assertEqual(body['error']['code'], 'INVALID_INPUT')
-        self.assertEqual(len(TOOL_DEFINITIONS), 33)
+        self.assertEqual(len(TOOL_DEFINITIONS), 34)
 
     def test_transport_projection_structured_input_errors_and_privacy(self):
         for number, expected in ((7110, 'SCOPE_UNAVAILABLE'), (7111, 'SNAPSHOT_LIMIT'),
@@ -315,7 +315,7 @@ end run
         self.assertEqual(result.returncode, 0, result.stdout)
         body = json.loads(result.stdout)
         self.assertEqual(body['status'], 'PASS')
-        self.assertEqual(body['checks']['discovery']['tools'], 33)
+        self.assertEqual(body['checks']['discovery']['tools'], 34)
         self.assertEqual(result.stderr, '')
         for secret in ('task-0000', 'Explicit notes', 'Duplicate', 'project-a', 'p1.'):
             self.assertNotIn(secret, result.stdout)

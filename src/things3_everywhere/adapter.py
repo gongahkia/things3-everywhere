@@ -443,6 +443,14 @@ class ThingsAppleScriptAdapter:
         request = {"kind": "project", "id": id, "include_notes": include_notes}
         return collection_record(self.transport.call("get_closed_project", {"id": id, "include_notes": include_notes}), request)
 
+    def create_json(self, data, capability, check):
+        """One json-link creation; returns the top-level item's ID from the callback."""
+        if getattr(self, "json_transport", None) is None:
+            from .json_creation import JSONTransport
+            self.json_transport = JSONTransport(
+                self.policy, receiver_factory=self.callback_config.receiver if self.callback_config else None)
+        return self.json_transport.create(data, capability, check)
+
     def create_task_under_heading(self, fields, project_id, heading_id):
         """One Things-link creation into an exact project, under an exact heading."""
         if self.url_transport is None:

@@ -108,7 +108,7 @@ def update_fields(value) -> dict:
             invalid("status must be open, completed or canceled.")
         result["status"] = value["status"]
     if "when" in value:
-        result["when"] = iso_date(value["when"], "when")
+        result["when"] = existing_when(value["when"])
     if "project_id" in value:
         result["project_id"] = task_id(value["project_id"])
     if "destination" in value:
@@ -166,8 +166,21 @@ def destination(value=None):
     return {"kind": kind, "id": task_id(value["id"])}
 
 
+START_LISTS = ("today", "anytime", "someday")
+
+
+def existing_when(value):
+    """A local date, or one of today / anytime / someday, for an item that already exists."""
+    if value == "evening":
+        raise BridgeError("UNSUPPORTED_FIELD", "This Evening can only be set when creating a task (when=evening). "
+                          "Things' scripting cannot move an existing item to This Evening; use today, or Things itself.")
+    if type(value) is str and value in START_LISTS:
+        return value
+    return iso_date(value, "when")
+
+
 def creation_when(value):
-    if value == 'today' and type(value) is str:
+    if type(value) is str and value in ('today', 'evening', 'anytime', 'someday'):
         return value
     return iso_date(value, 'when')
 

@@ -37,7 +37,9 @@ def normalize_scheduled_definitions(definitions):
     for tool in definitions:
         if tool['name'] == 'things_create_task':
             when = tool['inputSchema']['properties']['fields']['properties'].pop('when')
-            assert when['pattern'] == '^(today|[0-9]{4}-[0-9]{2}-[0-9]{2})$'
+            # start lists (evening, anytime, someday) were added later; today and dates stay as before.
+            assert when['pattern'] in ('^(today|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
+                                       '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$')
             assert tool['description'].endswith(SCHEDULE_PREVIEW_SUFFIX)
             tool['description'] = tool['description'][:-len(SCHEDULE_PREVIEW_SUFFIX)]
 
@@ -67,8 +69,8 @@ class ScheduledRequestTests(unittest.TestCase):
 
     def test_invalid_and_unsupported_scheduling_values_fail_before_reads(self):
         adapter = Mock()
-        for value in (None, False, True, 0, [], {}, '', 'Today', ' today', 'tomorrow', 'evening', 'anytime',
-                      'someday', '2031-02-29', '2032-13-01', '0000-01-01', '2032-2-29',
+        # evening, anytime and someday became start lists; see test_start_lists.
+        for value in (None, False, True, 0, [], {}, '', 'Today', ' today', 'tomorrow', '2031-02-29', '2032-13-01', '0000-01-01', '2032-2-29',
                       '2032-02-29T00:00:00+08:00', 'today@6pm', '2032-02-29@18:00', 'in 3 days'):
             with self.subTest(value=value), self.assertRaises(BridgeError):
                 ThingsService(adapter).create_task({**FIELDS, 'when': value})
@@ -175,23 +177,23 @@ class ScheduledRequestTests(unittest.TestCase):
                 runner.assert_not_called()
                 receiver.assert_not_called()
 
-    def test_existing_task_scheduling_requires_an_explicit_date(self):
+    def test_existing_task_scheduling_takes_a_date_or_start_list(self):
         with self.assertRaises(BridgeError) as caught:
             v.fields({'when': 'today'})
         self.assertEqual(caught.exception.code, 'UNSUPPORTED_FIELD')
+        for value in ('today', 'anytime', 'someday', '2030-01-01'):
+            self.assertEqual(v.update_fields({'when': value}), {'when': value})
         adapter = Mock()
-        service = ThingsService(adapter)
-        result, failed = dispatch(service, 'things_update_task', {'id': 'synthetic-task', 'fields': {'when': 'today'}})
+        result, failed = dispatch(ThingsService(adapter), 'things_update_task', {'id': 'synthetic-task', 'fields': {'when': 'evening'}})
         self.assertTrue(failed)
-        self.assertEqual(result['error']['code'], 'INVALID_INPUT')
+        self.assertEqual(result['error']['code'], 'UNSUPPORTED_FIELD')
         adapter.get_task.assert_not_called()
-        self.assertEqual(v.update_fields({'when': '2030-01-01'}), {'when': '2030-01-01'})
 
     def test_capabilities_describe_preview_without_granting_execution(self):
         for enabled in (False, True):
             ops = operation_capabilities(WritePolicy(enabled))['operations']
             descriptor = ops['create.scheduled']
-            self.assertEqual(len(ops), 73)
+            self.assertEqual(len(ops), 74)
             self.assertEqual(descriptor['implementation'], 'preview_only')
             self.assertIn('SCHEDULING_UNVERIFIED', descriptor['execution_blockers'])
             self.assertFalse(descriptor['constraints']['live_execution'])
@@ -199,10 +201,10 @@ class ScheduledRequestTests(unittest.TestCase):
 
     def test_registered_style_dispatch_accepts_scheduled_preview(self):
         service = ThingsService(FakeAdapter(enabled=False))
-        result, failed = dispatch(service, 'things_create_task', {'fields': {**FIELDS, 'when': 'today'}})
+        result, failed = dispatch(service, 'things_create_task', {'fields': {**FIELDS, 'when': '2032-02-29'}})
         self.assertFalse(failed)
         self.assertEqual(result['destination'], {'kind': 'unfiled', 'id': None})
-        self.assertEqual(result['normalized_request']['fields']['when'], 'today')
+        self.assertEqual(result['normalized_request']['fields']['when'], '2032-02-29')
         self.assertNotIn('when', result['default_properties'])
 
     def test_synthetic_mcp_checker_has_no_live_mode_and_returns_counts_only(self):

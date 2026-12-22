@@ -170,6 +170,21 @@ class DeleteTransportTests(unittest.TestCase):
         self.assertEqual(error.outcome, "unknown")  # never "not_attempted" once the write started
         self.assertEqual(len(self.scripts), 1)
 
+    def test_completed_items_can_be_deleted(self):
+        write(self.store, "Done-task", status=3)
+        write(self.store, "Done-project", type=1, status=3)
+        self.delete("Done-task", status="completed")
+        self.delete("Done-project", kind="project", status="completed")
+        self.assertEqual([request["status"] for request, _ in self.scripts], ["completed", "completed"])
+
+    def test_things_refusing_the_delete_is_not_reported_as_a_missing_task(self):
+        self.trash_on_run = False
+        self.reply = {"ok": False, "error_number": -1728, "write_started": True}
+        error = self.error("SCRIPT_FAILED", lambda: self.delete("Task-a"))
+        self.assertEqual(error.outcome, "unknown")
+        self.assertIn("Trash", error.message)
+        self.assertEqual(len(self.scripts), 1)
+
     def test_invalid_arguments_rejected_before_any_read(self):
         transport = self.transport()
         for payload in (
@@ -196,6 +211,23 @@ class DeleteScriptTests(unittest.TestCase):
         handler = source.split('if operation is "delete_existing" then', 1)[1].split("end if\n    if operation is", 1)[0]
         self.assertIn('THINGS_ALLOW_WRITES', handler)
         self.assertIn('delete targetItem', handler)
+
+    def test_logged_items_use_exact_references_and_are_rechecked(self):
+        handler = SCRIPT.read_text().split('if operation is "delete_existing" then', 1)[1].split("delete targetItem", 1)[0]
+        for reference in ("set targetItem to to do id targetID", "set found to {project id targetID}"):
+            self.assertIn(reference, handler)
+            after = handler.split(reference, 1)[1]
+            self.assertIn("isEqualToDictionary:expectedParent", after)
+            self.assertIn("(id of targetItem) is not targetID or (status of targetItem as text) is not expectedStatus", after)
+        self.assertEqual(handler.count('expectedStatus is not "open"'), 2)
+
+    def test_closed_items_move_to_the_trash_list_by_id(self):
+        handler = SCRIPT.read_text().split('if operation is "delete_existing" then', 1)[1].split('operation is "inspect_trash"', 1)[0]
+        opened, closed = handler.split('if expectedStatus is "open" then', 1)[1].split("else", 1)
+        self.assertIn("delete targetItem", opened)
+        self.assertIn('set trashList to list id "TMTrashListSource"', closed)
+        self.assertIn("move targetItem to trashList", closed)
+        self.assertNotIn("delete targetItem", closed)
 
     def test_delete_capabilities_are_separate_from_everything_else(self):
         self.assertIn("delete_tasks", CAPABILITIES)
@@ -254,6 +286,13 @@ class DeleteServiceTests(unittest.TestCase):
                          "Delete project \"Old project\", with 1 task and 1 heading inside (moves to Things' Trash)")
         self.assertEqual(assistant.describe(service, "things_delete_task", {"id": "Task-a"}, task),
                          "Delete task \"Old idea\" (moves to Things' Trash)")
+
+    def test_logged_project_is_read_through_the_fallback(self):
+        service, sent = self.make()
+        service.adapter.get_project_any = lambda id: {
+            "kind": "project", "id": id, "name": "Done", "tags": [], "status": "completed", "area_id": None, "deadline": None}
+        self.assertEqual(service.delete_project("Project-a", "execute")["outcome"], "verified")
+        self.assertEqual(sent, [("Project-a", "project", "completed", {"area_id": None}, "execute")])
 
     def test_execute_sends_once_and_reports_trash(self):
         service, sent = self.make()

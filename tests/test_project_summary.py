@@ -215,7 +215,7 @@ class DestinationAndPresentationTests(unittest.TestCase):
 
     def test_tool_description_makes_inbox_default_and_summary_selection_explicit(self):
         definitions = {t['name']: t for t in TOOL_DEFINITIONS}
-        self.assertEqual(len(definitions), 33)
+        self.assertEqual(len(definitions), 34)
         self.assertIn('omitted destination defaults to Inbox', definitions['things_create_task']['description'])
         self.assertIn('no discovery is needed', definitions['things_create_task']['description'])
         self.assertIn('include_open_counts=true', definitions['things_list_collections']['description'])

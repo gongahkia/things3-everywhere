@@ -108,7 +108,7 @@ class WriteApprovalTests(unittest.TestCase):
 
     def test_scheduling_and_recurrence_stay_blocked_under_legacy_opt_in(self):
         service = ThingsService(self.adapter, WritePolicy(True))
-        self.rejected(self.request(fields={'title': 'Synthetic', 'when': 'today'}),
+        self.rejected(self.request(fields={'title': 'Synthetic', 'when': '2032-02-29'}),
                       'UNSUPPORTED_CREATION_COMBINATION', service=service)
         self.rejected({'id': 'synthetic-a', 'execution': 'execute'},
                       'RECURRENCE_UNSAFE', name='things_complete_task', service=service)

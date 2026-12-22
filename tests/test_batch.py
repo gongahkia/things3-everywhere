@@ -339,7 +339,7 @@ class BatchTests(unittest.TestCase):
 
     def test_capabilities_and_singular_defaults_are_independent(self):
         definitions = {d['name']: d for d in TOOL_DEFINITIONS}
-        self.assertEqual(len(definitions), 33)
+        self.assertEqual(len(definitions), 34)
         self.assertTrue(definitions['things_get_tasks']['annotations']['readOnlyHint'])
         self.assertFalse(definitions['things_get_tasks']['inputSchema']['properties']['include_notes']['default'])
         self.assertTrue(definitions['things_get_task']['inputSchema']['properties']['include_notes']['default'])

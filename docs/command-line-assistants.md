@@ -56,7 +56,7 @@ Paste the output into the assistant's instructions, replacing
 ## Deleting
 
 `things_delete_task` and `things_delete_project` move one exact item to Things'
-Trash. A project goes with everything inside it, and the approval window says
+Trash. Open, completed and canceled items all work, including those in the Logbook. A project goes with everything inside it, and the approval window says
 how many tasks and headings that is. Restore anything in Things with Put Back
 until you empty the Trash; the bridge never empties it. Repeating tasks, and
 projects that contain them, are refused. Deleting needs its own capability
@@ -92,6 +92,24 @@ heading of an open project (`create_tasks`), through a Things link, and checks
 afterwards that the task is linked to that heading. Creating new headings in an
 existing project, or moving a task to a heading, would need Things' separate
 link token, so the bridge does not do it.
+
+Start lists: `when` on `things_update_task` and `things_update_project` also
+takes `today`, `anytime` or `someday`, which moves the item to that list
+(`schedule_tasks` for tasks, `edit_projects` for projects). Things' scripting
+cannot put an existing item in This Evening, so `when: "evening"` is refused
+there. A new task can start in This Evening: `things_create_task` with `when`
+`evening` (or `today`, `anytime`, `someday`) is created through Things' json
+link, and its content, start list and placement are checked afterwards. A date
+in `when` on creation stays preview-only, and batch creation is unchanged.
+
+Projects with headings: `things_create_project_with_headings` creates one new
+project with headings and tasks in order (`create_projects`): tasks before the
+first heading sit at the top, and each later task goes under the heading before
+it. Tasks may have notes, a deadline and a start, including This Evening; tags
+are not supported. An open project with the same exact title is refused. It is
+created through one Things json link, which needs no Things token, then the
+project, every heading and every task are checked against the local store by
+the project's exact ID.
 
 `things_get_checklist` reads a task's checklist items in order. Checklists are
 read-only through the bridge: Things offers no scripting for them, and its

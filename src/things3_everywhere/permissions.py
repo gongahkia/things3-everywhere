@@ -18,6 +18,7 @@ CREATE = {
     'things_create_task_approved': 'create_tasks', 'things_create_project': 'create_projects',
     'things_create_area': 'create_areas', 'things_create_tag': 'create_tags',
     'things_create_task_under_heading': 'create_tasks',
+    'things_create_project_with_headings': 'create_projects',
 }
 TASK_FIELDS = {
     'title': 'edit_tasks', 'notes': 'edit_tasks', 'tags': 'edit_tasks',

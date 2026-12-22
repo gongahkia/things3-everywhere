@@ -70,10 +70,10 @@ class NativeMcpStartupTests(unittest.TestCase):
                  'THINGS_CALLBACK_APP': str(ROOT / 'missing-helper.app')})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, '')
-        self.assertEqual(json.loads(result.stdout), {'schema': 'tranche37d.0', 'writes': False, 'tools': 33})
+        self.assertEqual(json.loads(result.stdout), {'schema': 'tranche37d.0', 'writes': False, 'tools': 34})
 
     def test_tranche26_contracts_preserved_except_authorized_extensions(self):
-        self.assertEqual(len(TOOL_DEFINITIONS), 33)
+        self.assertEqual(len(TOOL_DEFINITIONS), 34)
         from contract_fixture import before_manual_clear, before_project_fields, before_project_fields_capabilities
         definitions = before_manual_clear(before_project_fields(TOOL_DEFINITIONS))
         self.assertEqual(sha256(json.dumps(definitions, sort_keys=True).encode()).hexdigest(),

@@ -29,13 +29,16 @@ FIELDS = object_schema({
 })
 FIELDS["minProperties"] = 1
 CREATE_FIELDS = {**FIELDS, "required": ["title"], "properties": {**FIELDS['properties'],
-    'when': {'type': 'string', 'pattern': '^(today|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
-             'description': 'Preview only: requested Things Start/When, independently of deadline and destination. Only today or YYYY-MM-DD; all scheduled execution is blocked.'}}}
+    'when': {'type': 'string', 'pattern': '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
+             'description': 'Start the new task in Today, This Evening, Anytime or Someday (created through a Things link and '
+                            'verified). A YYYY-MM-DD date stays preview-only.'}}}
 UPDATE_FIELDS = {**FIELDS, "properties": {**FIELDS["properties"],
     "deadline": {"anyOf": [FIELDS["properties"]["deadline"] | {"description": "Set the local calendar deadline."},
                            {"type": "null", "description": "Clear the deadline."}]},
     "status": {"enum": ["open", "completed", "canceled"], "description": "Reopen, complete or cancel."},
-    "when": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Schedule an open task for a local date."},
+    "when": {"type": "string", "pattern": "^(today|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$",
+             "description": "Schedule an open task for a local date, or move it to Today, Anytime or Someday. "
+                            "This Evening can only be set when creating a task."},
     "project_id": ID | {"description": "Move an open task from Inbox or an ordinary unfiled project into an exact open ordinary unfiled project."},
     "destination": object_schema({"kind": {"const": "builtin"}, "id": {"const": "Inbox"}}, ["kind", "id"]) |
                    {"description": "Move an open unscheduled task from an ordinary unfiled project to Inbox."},
@@ -270,7 +273,8 @@ PROJECT_UPDATE_FIELDS["properties"]["area_id"] = {"anyOf": [
     ID | {"description": "Move an open project into this exact area."},
     {"type": "null", "description": "Take an open project out of its area."}]}
 PROJECT_UPDATE_FIELDS["properties"]["when"] = {
-    "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Schedule an open project for a local date."}
+    "type": "string", "pattern": "^(today|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$",
+    "description": "Schedule an open project for a local date, or move it to Today, Anytime or Someday."}
 TOOL_DEFINITIONS.extend([
     definition('things_update_project',
                'Preview or change one exact project: rename it, replace notes or tags, set or clear its deadline, '
@@ -310,6 +314,27 @@ TOOL_DEFINITIONS.append(definition(
     object_schema({'heading_id': ID, 'fields': FIELDS | {'required': ['title']}, 'execution': EXECUTION},
                   ['heading_id', 'fields']), writing=True))
 METHODS['things_create_task_under_heading'] = 'create_task_under_heading'
+OUTLINE_TASK = object_schema({
+    'type': {'const': 'task'}, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+    'notes': {'type': 'string', 'maxLength': 10000}, 'deadline': FIELDS['properties']['deadline'],
+    'when': {'type': 'string', 'pattern': '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$'}}, ['type', 'title'])
+OUTLINE_HEADING = object_schema({'type': {'const': 'heading'}, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 500}},
+                                ['type', 'title'])
+TOOL_DEFINITIONS.append(definition(
+    'things_create_project_with_headings',
+    'Preview or create ONE new project laid out in order: headings, and tasks under the heading before them '
+    '(tasks before the first heading sit at the top of the project). Project: title, optional notes, deadline, '
+    'when (today, anytime, someday or a date) and area_id. Tasks: title, optional notes, deadline and when '
+    '(including evening). At most 20 headings and 100 tasks; no tags. An open project with the same exact title '
+    'is refused. Created through one Things link, then the project, every heading and every task are checked '
+    'by exact ID. Execution requires approval for create_projects. Never retry an uncertain write.',
+    object_schema({'fields': object_schema({
+        'title': {'type': 'string', 'minLength': 1, 'maxLength': 500}, 'notes': {'type': 'string', 'maxLength': 10000},
+        'deadline': FIELDS['properties']['deadline'],
+        'when': {'type': 'string', 'pattern': '^(today|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$'}}, ['title']),
+        'items': {'type': 'array', 'minItems': 1, 'maxItems': 120, 'items': {'anyOf': [OUTLINE_HEADING, OUTLINE_TASK]}},
+        'area_id': ID, 'execution': EXECUTION}, ['fields', 'items']), writing=True))
+METHODS['things_create_project_with_headings'] = 'create_project_with_headings'
 
 VALIDATORS = {d["name"]: Draft202012Validator(d["inputSchema"]) for d in TOOL_DEFINITIONS}
 # item validation belongs to all-item preflight so failures retain item indices.
@@ -337,6 +362,9 @@ def validate_call(name, arguments):
         v.update_fields(arguments["fields"])
     elif name == "things_update_project" and "fields" in arguments:
         v.project_update_fields(arguments["fields"])
+    elif name == "things_create_project_with_headings" and "fields" in arguments and "items" in arguments:
+        from .json_creation import outline_request
+        outline_request(arguments["fields"], arguments["items"], arguments.get("area_id"))
     elif name == "things_create_task_under_heading" and "fields" in arguments:
         v.creation_fields(arguments["fields"], {"kind": "project", "id": "Heading-project"})
     elif name == "things_update_area" and "fields" in arguments:

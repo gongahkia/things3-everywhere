@@ -107,7 +107,7 @@ def _run_locked(service, tasks, execution, clock):
         try:
             if clock() >= deadline:
                 raise BridgeError('CREATION_BATCH_TIMEOUT', 'Batch preflight lifetime expired; no creation was dispatched.')
-            preview = service.create_task(**request)
+            preview = service.create_task(**request, start_lists=False)
             service.adapter.check_creation_backend(preview['creation_backend'])
             blockers = list(preview['execution_blockers'])
             if v.destination(request.get('destination'))['kind'] == 'area':
@@ -165,7 +165,7 @@ def _run_locked(service, tasks, execution, clock):
             result['outcome'] = 'stopped'
             break
         try:
-            receipt = service.create_task(**request, execution='execute')
+            receipt = service.create_task(**request, execution='execute', start_lists=False)
             item['outcome'] = receipt['outcome']
             item['receipt'] = receipt
         except BridgeError as error:

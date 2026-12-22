@@ -128,13 +128,22 @@ def parse_callback(target, address):
         if len({k for k, _ in pairs}) != len(pairs):
             raise ValueError()
         values = dict(pairs)
-        allowed = {'success': {'x-things-id'}, 'error': {'errorCode', 'errorMessage'}, 'cancel': set()}
+        allowed = {'success': {'x-things-id', 'x-things-ids'}, 'error': {'errorCode', 'errorMessage'}, 'cancel': set()}
         if set(values) - allowed[event]:
             raise ValueError()
         if event == 'success':
             try:
-                task_id = v.task_id(values.get('x-things-id'))
-            except BridgeError:
+                if set(values) == {'x-things-ids'}:
+                    # the json link reports a JSON array; exactly one top-level item is created.
+                    ids = json.loads(values['x-things-ids'])
+                    if type(ids) is not list or len(ids) != 1:
+                        raise BridgeError('INVALID_RESPONSE', 'Expected exactly one created ID.')
+                    task_id = v.task_id(ids[0])
+                elif set(values) == {'x-things-id'}:
+                    task_id = v.task_id(values['x-things-id'])
+                else:
+                    raise BridgeError('INVALID_RESPONSE', 'Expected exactly one ID parameter.')
+            except (BridgeError, ValueError):
                 return CallbackResult('acknowledged_unverified', 'malformed_success')
             return CallbackResult('acknowledged_unverified', 'success', task_id)
         if event == 'error':

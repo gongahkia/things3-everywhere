@@ -9,7 +9,8 @@ from .tools import dispatch, validate_call
 WRITE_TOOLS = ('things_create_task', 'things_create_tasks', 'things_update_task', 'things_complete_task',
                'things_create_project', 'things_create_area', 'things_create_tag',
                'things_delete_task', 'things_delete_project', 'things_restore_task', 'things_restore_project',
-               'things_update_project', 'things_update_area', 'things_create_task_under_heading')
+               'things_update_project', 'things_update_area', 'things_create_task_under_heading',
+               'things_create_project_with_headings')
 # blockers that only say "not approved yet"; approval is what apply adds.
 PERMISSION_BLOCKERS = frozenset({'READ_ONLY', 'APPROVAL_REQUIRED', 'APPROVAL_UNAVAILABLE', 'PERMISSION_SCOPE',
                                  'PERMISSION_EXPIRED', 'PERMISSION_REVOKED'})
@@ -30,12 +31,17 @@ def _where(preview, destination):
     return f"{destination['kind']} {_quote(name)}" if name else f"{destination['kind']} {destination['id']}"
 
 
+def _count(n, noun):
+    return f"{n} {noun}" + ("" if n == 1 else "s")
+
+
 def _extras(fields):
     parts = []
     if fields.get('deadline'):
         parts.append('deadline ' + fields['deadline'])
     if fields.get('when'):
-        parts.append('when ' + fields['when'])
+        lists = {'today': 'in Today', 'evening': 'in This Evening', 'anytime': 'in Anytime', 'someday': 'in Someday'}
+        parts.append(lists.get(fields['when'], 'when ' + fields['when']))
     if fields.get('tags'):
         parts.append('tags ' + ', '.join(fields['tags']))
     if fields.get('notes'):
@@ -46,6 +52,12 @@ def _extras(fields):
 def _task_title(service, task_id):
     body, failed = dispatch(service, 'things_get_task', {'id': task_id, 'include_notes': False})
     return _quote(body['task']['title']) if not failed else task_id
+
+
+def _when_phrase(value):
+    lists = {'today': 'move to Today', 'anytime': 'move to Anytime', 'someday': 'move to Someday',
+             'evening': 'put in This Evening'}
+    return lists.get(value, 'schedule ' + str(value))
 
 
 def _area_name(service, area_id):
@@ -82,6 +94,12 @@ def describe(service, name, args, preview):
             parts.append(count(contents['headings'], 'heading'))
         inside = (", with " + " and ".join(parts) + " inside") if contents.get('total') else ', empty'
         return f"Delete project {_quote(preview['project']['name'])}{inside} (moves to Things' Trash)"
+    if name == 'things_create_project_with_headings':
+        project = preview['project']
+        where = ' in ' + _area_name(service, preview['area_id']) if preview.get('area_id') else ''
+        start = ' ' + _when_phrase(project['when']).replace('move to', 'in') if project.get('when') else ''
+        return (f"Create project {_quote(project['title'])}{where}{start} with {_count(preview['headings'], 'heading')} "
+                f"and {_count(preview['tasks'], 'task')}")
     if name == 'things_create_task_under_heading':
         return (f"Create task {_quote(fields['title'])} under heading {_quote(preview['destination']['title'])}"
                 f"{_extras(fields)}")
@@ -110,7 +128,7 @@ def describe(service, name, args, preview):
             elif key == 'deadline':
                 changes.append('set deadline ' + value if value else 'clear deadline')
             elif key == 'when':
-                changes.append('schedule ' + value)
+                changes.append(_when_phrase(value))
             elif key == 'area_id':
                 changes.append('move into area ' + _area_name(service, value) if value else 'take out of its area')
         return f"Update project {title}: " + ', '.join(changes)
@@ -129,7 +147,7 @@ def describe(service, name, args, preview):
             elif key == 'deadline':
                 changes.append('set deadline ' + value if value else 'clear deadline')
             elif key == 'when':
-                changes.append('schedule ' + value if value else 'clear schedule')
+                changes.append(_when_phrase(value) if value else 'clear schedule')
             elif key in ('project_id', 'destination'):
                 changes.append('move to ' + str(value if key == 'project_id' else value.get('id')))
             elif key == 'area_id':

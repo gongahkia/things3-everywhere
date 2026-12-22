@@ -371,6 +371,11 @@ def operation_capabilities(policy):
         preview=True, blockers=write_blockers + ['RECURRENCE_UNSAFE'], build='32401504',
         backend='things_url_add_list_id_heading_id', fields=['title', 'notes', 'tags', 'deadline'],
         verification='applescript_readback_and_native_heading_link', retry=False)
+    add('things_create_project_with_headings', 'create.project_with_headings', authorization='process_local_write_opt_in',
+        acceptance='synthetically_tested_only', evidence_scope='things_json_link_and_native_outline_readback',
+        preview=True, blockers=write_blockers + ['PROJECT_NAME_EXISTS'], build='32401504',
+        backend='things_url_json', headings_cap=20, tasks_cap=100, tags=False,
+        verification='native_project_headings_and_tasks_by_exact_id', retry=False)
     add('things_get_headings', 'read.headings', acceptance='synthetically_tested_only',
         evidence_scope='native_store_read_only', build='32401504', items_cap=100, writable=False)
     add('things_get_checklist', 'read.checklist', acceptance='synthetically_tested_only',

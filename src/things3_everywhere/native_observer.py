@@ -110,6 +110,19 @@ def trash_error(target, app_path=None):
     return None
 
 
+def start_matches(row, when, today=None):
+    """Whether a native row shows the requested start: a date, or the Today, Anytime or Someday list."""
+    from datetime import date
+    if when == "someday":
+        return row["start"] == 2 and row["startDate"] is None
+    if when == "anytime":
+        return row["start"] == 1 and row["startDate"] is None
+    if when == "today":
+        when = (today or date.today()).isoformat()
+        return row["start"] == 1 and things_date(row["startDate"]) == when
+    return things_date(row["startDate"]) == when
+
+
 def things_date(value):
     """Decode Things' packed native date (year << 16 | month << 12 | day << 7) to ISO, or None."""
     if value is None:

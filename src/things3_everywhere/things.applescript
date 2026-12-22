@@ -72,6 +72,13 @@ on requireCreationTagName(actualName, expectedName)
     if not ((actualBytes's isEqualToData:expectedBytes) as boolean) then error number 7102
 end requireCreationTagName
 
+on startListID(whenName)
+    if whenName is "today" then return "TMTodayListSource"
+    if whenName is "anytime" then return "TMNextListSource"
+    if whenName is "someday" then return "TMSomedayListSource"
+    error number 7103
+end startListID
+
 on validatedTagNames(requestedTags)
     set newTags to ""
     repeat with tagName in requestedTags
@@ -951,6 +958,12 @@ on run
                             set d to my calendarDate(newValue as text)
                             set writeStarted to true
                             set due date of targetTask to d
+                        else if changeName is "when" and (newValue as text) is in {"today", "anytime", "someday"} then
+                            set listID to my startListID(newValue as text)
+                            set startList to list id listID
+                            if id of startList is not listID then error number 7121
+                            set writeStarted to true
+                            move targetTask to startList
                         else if changeName is "when" then
                             set d to my calendarDate(newValue as text)
                             set time of d to 0
@@ -1102,6 +1115,12 @@ on run
                             set d to my calendarDate(newValue as text)
                             set writeStarted to true
                             set due date of targetItem to d
+                        else if changeName is "when" and (newValue as text) is in {"today", "anytime", "someday"} then
+                            set listID to my startListID(newValue as text)
+                            set startList to list id listID
+                            if id of startList is not listID then error number 7121
+                            set writeStarted to true
+                            move targetItem to startList
                         else if changeName is "when" then
                             set d to my calendarDate(newValue as text)
                             set time of d to 0
@@ -1140,10 +1159,22 @@ on run
                     set matches to my batchTaskMatches(targetID)
                     if (count of matches) is not 1 then error number 7121
                     set targetItem to item 1 of matches
+                    tell application id "com.culturedcode.ThingsMac"
+                        -- logged tasks are left out of the collection; use the exact reference.
+                        if expectedStatus is not "open" and (count of (to dos whose id is targetID)) is 0 then set targetItem to to do id targetID
+                    end tell
                     set actualParent to my taskParent(targetItem)
                 else if targetKind is "project" then
                     tell application id "com.culturedcode.ThingsMac"
                         set found to projects whose id is targetID
+                        if (count of found) is 0 and expectedStatus is not "open" then
+                            -- logged projects are left out of the collection; use the exact reference.
+                            try
+                                set found to {project id targetID}
+                            on error
+                                error number 7118
+                            end try
+                        end if
                         if (count of found) is 0 then error number 7118
                         if (count of found) is not 1 then error number 7121
                         set targetItem to item 1 of found
@@ -1158,8 +1189,16 @@ on run
                     considering case
                         if (id of targetItem) is not targetID or (status of targetItem as text) is not expectedStatus then error number 7121
                     end considering
-                    set writeStarted to true
-                    delete targetItem
+                    if expectedStatus is "open" then
+                        set writeStarted to true
+                        delete targetItem
+                    else
+                        -- Things' delete command refuses completed and canceled items (-1728); moving them to Trash works.
+                        set trashList to list id "TMTrashListSource"
+                        if id of trashList is not "TMTrashListSource" then error number 7121
+                        set writeStarted to true
+                        move targetItem to trashList
+                    end if
                 end tell
                 response's setObject:targetID forKey:"id"
             else if operation is "inspect_trash" or operation is "restore_existing" then

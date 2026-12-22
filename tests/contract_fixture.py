@@ -26,7 +26,8 @@ def before_delete(definitions):
                                         ('things_get_checklist', {'id'}, True),
                                         ('things_update_area', {'id', 'fields', 'execution'}, False),
                                         ('things_get_headings', {'id'}, True),
-                                        ('things_create_task_under_heading', {'heading_id', 'fields', 'execution'}, False)):
+                                        ('things_create_task_under_heading', {'heading_id', 'fields', 'execution'}, False),
+                                        ('things_create_project_with_headings', {'fields', 'items', 'area_id', 'execution'}, False)):
         tools = [d for d in definitions if d['name'] == name]
         if tools:
             assert len(tools) == 1
@@ -38,6 +39,18 @@ def before_delete(definitions):
         if tool['name'] == 'things_update_task':
             area = tool['inputSchema']['properties']['fields']['properties'].pop('area_id', None)
             assert area is None or [option.get('type') for option in area['anyOf']] == ['string', 'null']
+    # Start lists (today / anytime / someday, and evening on creation), added with Someday and This Evening.
+    for tool in definitions:
+        fields = tool['inputSchema']['properties'].get('fields', {}).get('properties', {})
+        when = fields.get('when')
+        if when is None:
+            continue
+        if when['pattern'] == '^(today|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$' and tool['name'] == 'things_update_task':
+            fields['when'] = {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                              "description": "Schedule an open task for a local date."}
+        elif when['pattern'] == '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$':
+            fields['when'] = {'type': 'string', 'pattern': '^(today|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
+                              'description': 'Preview only: requested Things Start/When, independently of deadline and destination. Only today or YYYY-MM-DD; all scheduled execution is blocked.'}
     return definitions
 
 
@@ -53,7 +66,8 @@ def before_delete_capabilities(capabilities):
             assert operations.pop('restore.' + kind)['constraints']['retry'] is False
     for tool, operation in (('things_update_project', 'update.project'), ('things_get_checklist', 'read.checklist'),
                             ('things_update_area', 'update.area'), ('things_get_headings', 'read.headings'),
-                            ('things_create_task_under_heading', 'create.task_under_heading')):
+                            ('things_create_task_under_heading', 'create.task_under_heading'),
+                            ('things_create_project_with_headings', 'create.project_with_headings')):
         if tool in capabilities['tools']:
             assert capabilities['tools'].pop(tool) == [operation]
             operations.pop(operation)

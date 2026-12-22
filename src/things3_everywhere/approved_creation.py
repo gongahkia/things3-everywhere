@@ -126,7 +126,7 @@ async def run(service, arguments, session, *, clock=monotonic):
                     raise BridgeError('APPROVAL_EXPIRED', 'Creation approval expired before revalidation.')
                 if canonical(normalize(arguments)) != envelope:
                     raise BridgeError('APPROVAL_INVALIDATED', 'Approved input changed before revalidation.')
-                current = service.create_task(**json.loads(envelope))
+                current = service.create_task(**json.loads(envelope), start_lists=False)
                 if canonical(snapshot(current)) != bound:
                     raise BridgeError('APPROVAL_INVALIDATED', 'Preflight no longer matches the exact approved presentation.')
                 request = json.loads(envelope)

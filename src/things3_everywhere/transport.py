@@ -304,7 +304,7 @@ class AppleScriptTransport:
     @staticmethod
     def _verify_project(payload, observer, before, contents):
         """Native postconditions: same project and place, requested change present, nothing else moved."""
-        from .native_observer import things_date
+        from .native_observer import start_matches, things_date
 
         target = payload["id"]
         fields = payload["fields"]
@@ -330,7 +330,7 @@ class AppleScriptTransport:
             else:
                 if after["status"] != before["status"] or now["open_tasks"] != contents["open_tasks"]:
                     raise ValueError()
-                if "when" in fields and things_date(after["startDate"]) != fields["when"]:
+                if "when" in fields and not start_matches(after, fields["when"]):
                     raise ValueError()
                 if "deadline" in fields and things_date(after["deadline"]) != fields["deadline"]:
                     raise ValueError()
@@ -415,6 +415,8 @@ class AppleScriptTransport:
 
     @staticmethod
     def _verify_existing_structure(payload, observer, before):
+        from .native_observer import start_matches
+
         target = payload["id"]
         try:
             with observer.snapshot() as db:
@@ -424,6 +426,8 @@ class AppleScriptTransport:
             if "destination" in payload["fields"] and after["start"] != 0:
                 raise ValueError()
             if "area_id" in payload["fields"] and (after["area"] != payload["fields"]["area_id"] or after["project"] is not None):
+                raise ValueError()
+            if "when" in payload["fields"] and not start_matches(after, payload["fields"]["when"]):
                 raise ValueError()
             if set(payload["fields"]) & {"title", "notes", "tags", "deadline"} and any(
                     after[key] != before[key] for key in ("reminderTime", "checklistItemsCount", "openChecklistItemsCount")):
@@ -772,6 +776,8 @@ class AppleScriptTransport:
                 errors[-1728] = ('NOT_FOUND', 'No project exists with that stable ID.')
                 errors[7104] = ('ITEM_KIND_UNSUPPORTED', 'Target is not a project.')
                 errors[7121] = ('ITEM_KIND_UNSUPPORTED', 'The project is open; read it with things_get_collection.')
+            if deleting:
+                errors[-1728] = ('SCRIPT_FAILED', 'Things could not complete the deletion of this item. Check whether it is in the Trash before trying again.')
             if area_edit:
                 errors[7118] = ('NOT_FOUND', 'No area exists with that stable ID.')
                 errors[7104] = ('ITEM_KIND_UNSUPPORTED', 'Target is not an area.')

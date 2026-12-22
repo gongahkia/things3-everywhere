@@ -273,8 +273,8 @@ class AreaCreationTests(unittest.TestCase):
     def test_capabilities_keep_implementation_and_live_acceptance_distinct(self):
         for enabled in (False, True):
             model = operation_capabilities(WritePolicy(enabled))
-            self.assertEqual(len(model['tools']), 33)
-            self.assertEqual(len(model['operations']), 73)
+            self.assertEqual(len(model['tools']), 34)
+            self.assertEqual(len(model['operations']), 74)
             area = model['operations']['create.area']
             self.assertEqual(area['execution_blockers'], [] if enabled else ['READ_ONLY'])
             self.assertTrue(area['preview_supported'])

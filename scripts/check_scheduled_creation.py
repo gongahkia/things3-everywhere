@@ -24,12 +24,12 @@ async def run():
             async with stdio_client(params, errlog=stderr) as streams:
                 async with ClientSession(*streams) as session:
                     await session.initialize()
-                    require(len((await session.list_tools()).tools) == 33)
+                    require(len((await session.list_tools()).tools) == 34)
                     info = await call(session, 'things_server_info', {})
                     require(info['schema_version'] == SCHEMA_VERSION and info['writes_enabled'] is False)
-                    require(len(info['capabilities']['operation_capabilities']['operations']) == 73)
+                    require(len(info['capabilities']['operation_capabilities']['operations']) == 74)
                     checks = 0
-                    for when in ('today', '2032-02-29'):
+                    for when in ('2032-02-29', '2033-01-01'):
                         request = {'fields': {'title': 'Synthetic 雪 &+#', 'when': when, 'deadline': '2032-03-03'}}
                         preview = await call(session, 'things_create_task', request)
                         require(preview['outcome'] == 'preview' and preview['mutated'] is False)

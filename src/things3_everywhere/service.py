@@ -141,11 +141,14 @@ class ThingsService:
                 "semantics": "Supplied fields replace values; omitted fields remain unchanged.",
                 "execution_blockers": blockers, "mutated": False}
 
-    def create_task(self, fields, execution="preview", destination=None):
+    def create_task(self, fields, execution="preview", destination=None, *, start_lists=True):
         destination_supplied = destination is not None
         destination = v.destination(destination)
         fields = v.creation_fields(fields, destination)
         v.execution(execution)
+        from .json_creation import TASK_STARTS
+        if start_lists and fields.get('when') in TASK_STARTS:
+            return self._create_started_task(fields, destination, execution)
         backend, support_blockers = v.creation_support(fields, destination)
         if execution == "execute":
             self.policy.require(execution)
@@ -171,6 +174,83 @@ class ThingsService:
                               semantics="One direct creation; supplied properties and listed defaults are verified. Recurrence is unknown. Preview is not a lock or human authorization.")
                 return result
             return self._create_and_verify(fields, destination, backend)
+
+    def _native(self):
+        from .native_observer import NativeObserver
+        return NativeObserver.local(getattr(getattr(self.adapter, "transport", None), "app_path", None))
+
+    def _create_started_task(self, fields, destination, execution):
+        """One task straight into This Evening, Today, Anytime or Someday, through Things' json link."""
+        from . import json_creation as jc
+        content = {k: val for k, val in fields.items() if k != 'when'}
+        if execution == 'execute':
+            self.policy.require(execution)
+        available = getattr(self.adapter, 'create_json', None) is not None
+        with self._writes:
+            resolved = self.adapter.prepare_creation(destination, content)
+            result = {'operation': 'create', 'fields': fields, 'destination': resolved,
+                      'creation_backend': 'things_json', 'retry_safe': False}
+            if execution == 'preview':
+                blocker = self.policy.preview_blocker('create_tasks')
+                blockers = ([blocker] if blocker else []) + ([] if available else ['UNSUPPORTED_CREATION_COMBINATION'])
+                return {**result, 'outcome': 'preview', 'mutated': False, 'execution_blockers': blockers,
+                        'semantics': 'One json-link creation; content, start list and placement are verified afterwards.'}
+            if not available:
+                raise BridgeError('UNSUPPORTED_CREATION_COMBINATION', 'Start lists on creation need the Things link creator.')
+            observer = self._native()
+            affected = self.adapter.create_json(jc.task_data(fields, destination), 'create_tasks',
+                                                lambda: self.adapter.prepare_creation(destination, content))
+            expected = _expected_task_creation_properties(content)
+            try:
+                task = self._get(affected)
+                actual = task.public()
+                if task.id != affected or any((set(actual[k]) != set(val)) if k == 'tags' else actual[k] != val
+                                              for k, val in expected.items()):
+                    raise ValueError()
+                with observer.snapshot() as db:
+                    if not jc.verify_started_task(db, affected, fields, destination):
+                        raise ValueError()
+            except (BridgeError, ValueError, KeyError):
+                raise BridgeError('WRITE_UNVERIFIED', 'Things created a task, but its content, start or placement could not be '
+                                  'confirmed. Inspect it before any retry.', outcome='accepted_unverified',
+                                  affected_id=affected, creation_acknowledged=True) from None
+            return {**result, 'id': affected, 'task': actual, 'outcome': 'verified', 'mutated': True}
+
+    def create_project_with_headings(self, fields, items, area_id=None, execution='preview'):
+        """One project with headings and tasks, in order, through Things' json link."""
+        from . import json_creation as jc
+        request = jc.outline_request(fields, items, area_id)
+        v.execution(execution)
+        if execution == 'execute':
+            self.policy.require(execution)
+        observer = self._native()
+
+        def check():
+            with observer.snapshot() as db:
+                jc.check_outline_targets(db, request)
+        headings = sum(item['type'] == 'heading' for item in request['items'])
+        result = {'operation': 'create_project_with_headings', 'project': request['project'], 'area_id': request['area_id'],
+                  'items': request['items'], 'headings': headings, 'tasks': len(request['items']) - headings,
+                  'creation_backend': 'things_json', 'retry_safe': False}
+        with self._writes:
+            if execution == 'preview':
+                blocker = self.policy.preview_blocker('create_projects')
+                blockers = [blocker] if blocker else []
+                try:
+                    check()
+                except BridgeError as error:
+                    blockers.append(error.code)
+                return {**result, 'outcome': 'preview', 'mutated': False, 'execution_blockers': blockers}
+            affected = self.adapter.create_json(jc.outline_data(request), 'create_projects', check)
+            try:
+                with observer.snapshot() as db:
+                    if not jc.verify_outline(db, affected, request):
+                        raise ValueError()
+            except (BridgeError, ValueError, KeyError):
+                raise BridgeError('WRITE_UNVERIFIED', 'Things created a project, but its headings and tasks could not be confirmed. '
+                                  'Inspect it before any retry.', outcome='accepted_unverified',
+                                  affected_id=affected, creation_acknowledged=True) from None
+            return {**result, 'id': affected, 'outcome': 'verified', 'mutated': True}
 
     def _create_and_verify(self, fields, destination, backend):
         expected = _expected_task_creation_properties(fields)
@@ -485,7 +565,8 @@ class ThingsService:
                 target = task.public(include_notes=False)
                 status = task.status
             else:
-                target = self.adapter.get_collection("project", id)
+                read = getattr(self.adapter, "get_project_any", None)
+                target = read(id) if read is not None else self.adapter.get_collection("project", id)
                 parent = {"area_id": target["area_id"]}
                 status = target["status"]
             payload = {"id": id, "kind": kind, "status": status, "parent_context": parent}
@@ -542,6 +623,8 @@ class ThingsService:
             area_move = "area_id" in fields
             expected_parent = ({"project_id": project_id, "area_id": None} if moving else
                                {"project_id": None, "area_id": fields["area_id"]} if area_move else parent)
+            # Today, Anytime and Someday are checked against the native store, not the activation date.
+            date_when = when if when not in v.START_LISTS else None
             if when is not None:
                 del expected["activation_date"]
                 del expected["activation_date_state"]
@@ -555,7 +638,7 @@ class ThingsService:
             expected.update({key: value for key, value in fields.items() if key not in {"when", "project_id", "destination", "area_id"}})
             return self._write_and_verify(
                 lambda: self.adapter.dispatch_existing_task(id, fields, task.status, parent, execution),
-                expected, id, existing_projection=(expected_parent, when),
+                expected, id, existing_projection=(expected_parent, date_when),
             )
 
     def _write_and_verify(self, write, expected, target_id=None, destination=None, *, existing_projection=None):
