@@ -63,7 +63,7 @@ class SummaryTests(unittest.TestCase):
             "things_create_area": {"outcome": "verified", "area": private},
             "things_create_tag": {"outcome": "verified", "tag": private},
             "things_update_task": preview, "things_complete_task": preview,
-            "things_update_project": preview, "things_update_area": preview,
+            "things_update_project": preview, "things_update_area": preview, "things_update_tag": preview,
             "things_create_task_under_heading": preview,
             "things_create_project_with_headings": {"outcome": "verified", "project": private, "headings": [private],
                                                     "tasks": 1},

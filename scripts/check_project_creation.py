@@ -26,11 +26,11 @@ async def check(enabled=False, failure=''):
             async with ClientSession(*streams) as session:
                 await session.initialize()
                 tools=(await session.list_tools()).tools
-                require(len(tools)== 34)
+                require(len(tools)== 35)
                 require(any(t.name=='things_create_project' for t in tools))
                 info=await call(session,'things_server_info',{})
                 require(info['schema_version']==SCHEMA_VERSION)
-                require(len(info['capabilities']['operation_capabilities']['operations'])== 74)
+                require(len(info['capabilities']['operation_capabilities']['operations'])== 75)
                 arguments={'fields': {'title':'Synthetic project'}}
                 preview=await call(session,'things_create_project',arguments)
                 require(preview['outcome']=='preview' and preview['mutated'] is False)
@@ -85,7 +85,7 @@ async def check(enabled=False, failure=''):
 
 async def run():
     report={'source':'synthetic','status':'FAIL','schema_version':SCHEMA_VERSION,
-            'tools':34,'operations':74,'real_creation_attempts':0}
+            'tools':35,'operations':75,'real_creation_attempts':0}
     try:
         await check()
         await check(True)

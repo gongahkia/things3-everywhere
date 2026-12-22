@@ -1,8 +1,8 @@
 # Installation and operations
 
 Things3Everywhere runs locally over stdio with Things 3 as the task store.
-The checkout provides **34 tools and 74 operation descriptors** under schema
-`tranche39.1`. Inspect the actual client connection after each update. The
+The checkout provides **35 tools and 75 operation descriptors** under schema
+`tranche39.2`. Inspect the actual client connection after each update. The
 historical v0.1.0 candidate used `tranche34.0`. Its [release evidence](v0.1.0-release-gate.md)
 covers that candidate only. Keep its artifacts separate from new builds.
 
@@ -102,7 +102,7 @@ platform, non-secret instance ID, UTC service start time, monotonic uptime, writ
 policy, app detection, capability categories and bounded session counts/limits.
 The ID is a diagnostic namespace, not an authentication token or session secret.
 `capabilities.operation_capabilities`, introduced in `tranche19.0`, describes
-implementation, authorization and scoped acceptance states for the current 34 tools.
+implementation, authorization and scoped acceptance states for the current 35 tools.
 Select the applicable operation/creation combination; the metadata grants no
 permission and does not probe backend operation health. See the
 [capability contract](capabilities.md) and [Tranche 19 report](tranche-19-report.md).
@@ -177,7 +177,7 @@ The opt-in production check is:
 THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_mcp.py --live
 ```
 
-It discovers 34 tools, checks repeated diagnostic identity and read-only
+It discovers 35 tools, checks repeated diagnostic identity and read-only
 policy, then reads at most three records per list or search and one exact ID.
 This check and the workspace, projection and batch checkers omit notes in
 `--live` mode. Add `--include-notes` to one of those commands to allow its

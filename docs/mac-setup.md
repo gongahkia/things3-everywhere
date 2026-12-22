@@ -226,6 +226,7 @@ Stdout contains only protocol traffic; redacted diagnostics use stderr.
 | `things_complete_task` | Preview or complete one eligible open task by exact stable ID. |
 | `things_update_project` | Preview or execute one change for an exact project ID: title, notes, tags, deadline, `when`, status or Area. |
 | `things_update_area` | Rename one Area or replace its tags. |
+| `things_update_tag` | Rename one tag or put it under another tag. |
 | `things_delete_task` | Move one task to Things' Trash. Never empties the Trash. |
 | `things_delete_project` | Move one project to Things' Trash. Its tasks go with it. |
 | `things_restore_task` | Put back one trashed task where the original place can be verified. |

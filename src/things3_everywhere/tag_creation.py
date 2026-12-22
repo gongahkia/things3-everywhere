@@ -1,5 +1,6 @@
 """One top-level native tag; exact returned identity, never name-based recovery."""
 import json
+import unicodedata
 from threading import Lock
 
 from . import validation as v
@@ -26,6 +27,11 @@ def request_value(fields):
     if len(json.dumps(request, ensure_ascii=True).encode()) > REQUEST_BYTES:
         v.invalid('Tag request exceeds the input budget.')
     return request
+
+
+def folded(name):
+    """Case- and Unicode-insensitive form for spotting names a person would read as the same."""
+    return unicodedata.normalize('NFKC', name).casefold()
 
 
 def validate_hierarchy(records):

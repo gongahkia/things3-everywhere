@@ -1047,6 +1047,42 @@ on run
                     end if
                 end tell
                 response's setObject:targetID forKey:"id"
+            else if operation is "mutate_tag" then
+                -- renames exactly one tag or puts it under another; never deletes or merges tags.
+                set permission to current application's NSProcessInfo's processInfo()'s environment()'s objectForKey:"THINGS_ALLOW_WRITES"
+                if permission is missing value or (permission as text) is not "true" then error number 7101
+                if (request's objectForKey:"execution") as text is not "execute" then error number 7101
+                set targetID to (request's objectForKey:"id") as text
+                set changeFields to request's objectForKey:"fields"
+                set fieldKeys to changeFields's allKeys() as list
+                if (count of fieldKeys) is not 1 then error number 7103
+                set changeName to item 1 of fieldKeys as text
+                if changeName is not in {"title", "parent_id"} then error number 7103
+                set newValue to (changeFields's objectForKey:changeName) as text
+                tell application id "com.culturedcode.ThingsMac"
+                    set found to tags whose id is targetID
+                    if (count of found) is 0 then error number 7118
+                    if (count of found) is not 1 then error number 7121
+                    set targetTag to item 1 of found
+                    if class of targetTag is not tag then error number 7104
+                    considering case
+                        if id of targetTag is not targetID then error number 7121
+                    end considering
+                    if changeName is "title" then
+                        set writeStarted to true
+                        set name of targetTag to newValue
+                    else
+                        set parents to tags whose id is newValue
+                        if (count of parents) is not 1 then error number 7121
+                        set newParent to item 1 of parents
+                        considering case
+                            if id of newParent is not newValue then error number 7121
+                        end considering
+                        set writeStarted to true
+                        set parent tag of targetTag to newParent
+                    end if
+                end tell
+                response's setObject:targetID forKey:"id"
             else if operation is "mutate_project" then
                 -- changes exactly one field of one exact project; never touches its tasks directly.
                 set permission to current application's NSProcessInfo's processInfo()'s environment()'s objectForKey:"THINGS_ALLOW_WRITES"
@@ -1202,7 +1238,7 @@ on run
                 end tell
                 response's setObject:targetID forKey:"id"
             else if operation is "inspect_trash" or operation is "restore_existing" then
-                -- finds exactly one item directly in Things' Trash; restore moves it to one fixed list.
+                -- finds exactly one item directly in Things' Trash; restore moves it to one fixed list or date.
                 set restoring to operation is "restore_existing"
                 if restoring then
                     set permission to current application's NSProcessInfo's processInfo()'s environment()'s objectForKey:"THINGS_ALLOW_WRITES"
@@ -1223,10 +1259,16 @@ on run
                     end considering
                     if restoring then
                         set destination to (request's objectForKey:"list") as text
-                        if destination is not "Inbox" and destination is not "Anytime" then error number 7103
-                        if targetKind is "project" and destination is not "Anytime" then error number 7103
-                        set writeStarted to true
-                        move targetItem to list destination
+                        if targetKind is "project" and destination is "Inbox" then error number 7103
+                        if destination is in {"Inbox", "Anytime", "Someday", "Today"} then
+                            set writeStarted to true
+                            move targetItem to list destination
+                        else
+                            -- scheduling a trashed item puts it back with that start date, in one step.
+                            set d to my calendarDate(destination)
+                            set writeStarted to true
+                            schedule targetItem for d
+                        end if
                     else
                         response's setObject:(name of targetItem) forKey:"name"
                     end if

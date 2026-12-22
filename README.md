@@ -117,7 +117,7 @@ flowchart TD
     end
 ```
 
-Schema `tranche39.1` exposes [34 tools and 74 operation descriptors](./docs/mac-setup.md#tool-contract). This checkout still needs [Mac and client verification](./docs/release-readiness.md).
+Schema `tranche39.2` exposes [35 tools and 75 operation descriptors](./docs/mac-setup.md#tool-contract). This checkout still needs [Mac and client verification](./docs/release-readiness.md).
 
 Writes default to a preview. To run them, approve each change, or a short session, with [Touch ID](./docs/command-line-assistants.md) or your client’s [approval form](./docs/permissions.md). If the outcome is uncertain, [check the exact task ID in Things](./docs/mac-setup.md#write-safety) before retrying.
 

@@ -25,11 +25,11 @@ async def run():
                 async with ClientSession(*streams) as session:
                     await session.initialize()
                     tools = (await session.list_tools()).tools
-                    require(len(tools) == 34)
+                    require(len(tools) == 35)
                     info = await call(session, 'things_server_info', {})
                     require(info['schema_version'] == SCHEMA_VERSION and info['writes_enabled'] is False)
                     operations = info['capabilities']['operation_capabilities']['operations']
-                    require(len(operations) == 74)
+                    require(len(operations) == 75)
                     checks = 0
                     for when in ('2032-02-29', '2033-01-01'):
                         request = {'fields': {'title': 'Synthetic 雪 &+#', 'when': when, 'deadline': '2032-03-03'}}

@@ -28,7 +28,7 @@ TASK_FIELDS = {
 LIFECYCLE = {'open': 'reopen_tasks', 'completed': 'complete_tasks', 'canceled': 'cancel_tasks'}
 PROJECT_FIELDS = {'title': 'edit_projects', 'notes': 'edit_projects', 'tags': 'edit_projects',
                   'deadline': 'edit_projects', 'when': 'edit_projects', 'area_id': 'move_projects'}
-AREA = {'things_update_area': 'edit_areas'}
+AREA = {'things_update_area': 'edit_areas', 'things_update_tag': 'edit_tags'}
 PROJECT_LIFECYCLE = {'open': 'reopen_projects', 'completed': 'complete_projects', 'canceled': 'cancel_projects'}
 # Added after the legacy write flag's scope was fixed; they must be named or approved.
 NAMED_ONLY = (set(DELETE.values()) | set(RESTORE.values()) | set(PROJECT_FIELDS.values())

@@ -24,7 +24,7 @@ async def check():
             async with ClientSession(*streams) as session:
                 await session.initialize()
                 listed = (await session.list_tools()).tools
-                require(len(listed) == 34)
+                require(len(listed) == 35)
                 definition = next(t for t in listed if t.name == 'things_tag_usage')
                 require(definition.inputSchema == next(t['inputSchema'] for t in TOOL_DEFINITIONS if t['name'] == definition.name))
                 require(definition.annotations.readOnlyHint and not definition.annotations.destructiveHint)
@@ -32,7 +32,7 @@ async def check():
                 second = await call(session, 'things_server_info', {'compact': True})
                 require(first['schema_version'] == second['schema_version'] == SCHEMA_VERSION)
                 require(first['instance_id'] == second['instance_id'] and first['writes_enabled'] is False)
-                require(len(first['capabilities']['operation_capabilities']['operations']) == 74)
+                require(len(first['capabilities']['operation_capabilities']['operations']) == 75)
                 request = {'tag_id': 'tag-a', 'scope': {'kind': 'builtin', 'id': 'Inbox'}}
                 summary = await call(session, 'things_tag_usage', request)
                 require(summary['tag']['class_code'] == 'tstg' and summary['tag']['typed_matches'] == 1)
@@ -67,8 +67,8 @@ async def check():
 
 
 async def run():
-    report = {'source': 'synthetic', 'status': 'FAIL', 'schema_version': SCHEMA_VERSION, 'tools': 34,
-              'operations': 74, 'real_creation_attempts': 0, 'real_notes_reads': 0, 'real_ui_actions': 0}
+    report = {'source': 'synthetic', 'status': 'FAIL', 'schema_version': SCHEMA_VERSION, 'tools': 35,
+              'operations': 75, 'real_creation_attempts': 0, 'real_notes_reads': 0, 'real_ui_actions': 0}
     try:
         await check()
         report.update(status='PASS', exact_tag_identity=True, scoped_counts=True, pagination=True,

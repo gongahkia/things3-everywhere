@@ -5,6 +5,7 @@ runner stands in for osascript (it clears the Trash marker the way Things' move 
 """
 
 from contextlib import closing
+from datetime import date, timedelta
 import json
 from pathlib import Path
 import sqlite3
@@ -23,6 +24,14 @@ from things3_everywhere.transport import SCRIPT, AppleScriptTransport
 from test_delete import FakePolicy, make_store, write
 
 
+def packed(day):
+    return day.year << 16 | day.month << 12 | day.day << 7
+
+
+TODAY = date.today()
+LATER = TODAY + timedelta(days=6)
+
+
 def set_trashed(path, uuid, value, **fields):
     with closing(sqlite3.connect(path)) as db:
         db.execute("UPDATE TMTask SET trashed=? WHERE uuid=?", (value, uuid))
@@ -35,6 +44,11 @@ class RestoreTransportTests(unittest.TestCase):
     def setUp(self):
         self.store = Path(tempfile.mkdtemp()) / "main.sqlite"
         make_store(self.store)
+        with closing(sqlite3.connect(self.store)) as db:
+            db.execute("ALTER TABLE TMTask ADD COLUMN startBucket INTEGER DEFAULT 0")
+            db.execute("CREATE TABLE TMArea (uuid TEXT PRIMARY KEY, title TEXT)")
+            db.execute("INSERT INTO TMArea VALUES ('Area-a', 'Home')")
+            db.commit()
         write(self.store, "Inbox-task", trashed=1, start=0)
         write(self.store, "Anytime-task", trashed=1, start=1)
         write(self.store, "Project-a", type=1, start=1)
@@ -43,7 +57,17 @@ class RestoreTransportTests(unittest.TestCase):
         write(self.store, "Hidden-child", start=1, project="Trashed-project")
         write(self.store, "Live-task", start=0)
         write(self.store, "Someday-task", trashed=1, start=2)
-        write(self.store, "Scheduled", trashed=1, start=1, startDate=132000000)
+        write(self.store, "Scheduled", trashed=1, start=1, startDate=packed(LATER))
+        write(self.store, "Dated", trashed=1, start=2, startDate=packed(LATER))
+        write(self.store, "Arrived", trashed=1, start=2, startDate=packed(TODAY - timedelta(days=3)))
+        write(self.store, "Evening", trashed=1, start=1, startDate=packed(TODAY), startBucket=1)
+        write(self.store, "Heading-a", type=2, project="Project-a")
+        write(self.store, "Under-heading", trashed=1, start=2, startDate=packed(LATER), heading="Heading-a")
+        write(self.store, "Archived-heading", type=2, project="Project-a", status=3)
+        write(self.store, "Under-archived", trashed=1, start=1, heading="Archived-heading")
+        write(self.store, "Area-project", type=1, trashed=1, start=2, area="Area-a")
+        write(self.store, "Lost-area", trashed=1, start=1, area="Area-gone")
+        write(self.store, "Done-project", type=1, trashed=1, start=1, status=3)
         write(self.store, "Reminder", trashed=1, start=1, reminderTime=36000)
         write(self.store, "In-area", trashed=1, start=1, area="Area-a")
         write(self.store, "Completed", trashed=1, start=1, status=3)
@@ -66,7 +90,9 @@ class RestoreTransportTests(unittest.TestCase):
             reply = {"ok": True, "id": request["id"], "name": "Synthetic " + request["kind"]}
         else:
             if self.untrash:
-                set_trashed(self.store, request["id"], 0,
+                landed = {"Inbox": (0, None), "Anytime": (1, None), "Someday": (2, None), "Today": (1, packed(TODAY))}.get(
+                    request["list"]) or (2, packed(date.fromisoformat(request["list"])))
+                set_trashed(self.store, request["id"], 0, start=landed[0], startDate=landed[1], startBucket=0,
                             **({"project": None} if self.move_out_of_project else {}))
             reply = self.reply or {"ok": True, "id": request["id"]}
         return subprocess.CompletedProcess(args, 0, json.dumps(reply).encode(), b"")
@@ -89,13 +115,20 @@ class RestoreTransportTests(unittest.TestCase):
     def test_original_place_decides_the_list(self):
         transport = self.transport()
         for id, kind, expected in (("Inbox-task", "task", "Inbox"), ("Anytime-task", "task", "Anytime"),
-                                   ("In-project", "task", "Anytime"), ("Trashed-project", "project", "Anytime")):
+                                   ("In-project", "task", "Anytime"), ("Trashed-project", "project", "Anytime"),
+                                   ("Someday-task", "task", "Someday"), ("Dated", "task", LATER.isoformat()),
+                                   ("Arrived", "task", "Today"), ("Evening", "task", "Today"), ("In-area", "task", "Anytime"),
+                                   ("Under-heading", "task", LATER.isoformat()), ("Area-project", "project", "Someday")):
             with self.subTest(id=id):
                 self.assertEqual(transport._validate_restore_target(id, kind)[3], expected)
 
     def test_restores_exactly_once_and_confirms_original_place(self):
         for id, kind, capability in (("Inbox-task", "task", "restore_tasks"), ("In-project", "task", "restore_tasks"),
-                                     ("Trashed-project", "project", "restore_projects")):
+                                     ("Trashed-project", "project", "restore_projects"),
+                                     ("Someday-task", "task", "restore_tasks"), ("Dated", "task", "restore_tasks"),
+                                     ("Arrived", "task", "restore_tasks"), ("Evening", "task", "restore_tasks"),
+                                     ("In-area", "task", "restore_tasks"), ("Under-heading", "task", "restore_tasks"),
+                                     ("Area-project", "project", "restore_projects")):
             with self.subTest(id=id):
                 self.assertEqual(self.restore(id, kind), {"ok": True, "id": id})
                 self.assertEqual(self.policy.dispatched[-1], capability)
@@ -108,8 +141,8 @@ class RestoreTransportTests(unittest.TestCase):
         cases = [
             ("NOT_IN_TRASH", "Live-task", "task"), ("NOT_FOUND", "Missing", "task"),
             ("IN_TRASH", "Hidden-child", "task"), ("ITEM_KIND_UNSUPPORTED", "Inbox-task", "project"),
-            ("RESTORE_UNSUPPORTED", "Someday-task", "task"), ("RESTORE_UNSUPPORTED", "Scheduled", "task"),
-            ("RESTORE_UNSUPPORTED", "Reminder", "task"), ("RESTORE_UNSUPPORTED", "In-area", "task"),
+            ("RESTORE_UNSUPPORTED", "Under-archived", "task"), ("RESTORE_UNSUPPORTED", "Lost-area", "task"),
+            ("RESTORE_UNSUPPORTED", "Reminder", "task"), ("RESTORE_UNSUPPORTED", "Done-project", "project"),
             ("RESTORE_UNSUPPORTED", "Completed", "task"), ("RESTORE_UNSUPPORTED", "In-closed", "task"),
             ("RECURRENCE_UNSAFE", "Repeating", "task"),
         ]
@@ -121,7 +154,8 @@ class RestoreTransportTests(unittest.TestCase):
 
     def test_wrong_destination_and_unauthorized_never_run(self):
         self.error("TASK_STATE_CHANGED", lambda: self.restore("Inbox-task", destination="Anytime"))
-        self.error("INVALID_INPUT", lambda: self.restore("Inbox-task", destination="Someday"))
+        self.error("INVALID_INPUT", lambda: self.restore("Inbox-task", destination="Logbook"))
+        self.error("TASK_STATE_CHANGED", lambda: self.restore("Inbox-task", destination="Someday"))
         self.policy.allowed = False
         self.error("READ_ONLY", lambda: self.restore("Inbox-task"))
         self.assertEqual(self.scripts, [])
@@ -132,6 +166,32 @@ class RestoreTransportTests(unittest.TestCase):
         self.untrash, self.move_out_of_project = True, True
         self.error("WRITE_UNVERIFIED", lambda: self.restore("In-project"))
         self.assertEqual(len(self.scripts), 2)
+
+    def test_a_lost_start_date_is_unverified(self):
+        run = self.run_script
+
+        def loses_date(args, *, input, env, **options):
+            result = run(args, input=input, env=env, **options)
+            set_trashed(self.store, "Dated", 0, startDate=None)
+            return result
+        transport = AppleScriptTransport(self.policy, run=loses_date, preflight=lambda: {})
+        self.error("WRITE_UNVERIFIED", lambda: transport.call("restore_existing", {
+            "id": "Dated", "kind": "task", "list": LATER.isoformat(), "execution": "execute"}))
+
+    def test_service_names_the_place_and_says_what_is_lost(self):
+        from things3_everywhere.adapter import ThingsAppleScriptAdapter
+        from things3_everywhere.safety import WritePolicy
+        from things3_everywhere.service import ThingsService
+        service = ThingsService(ThingsAppleScriptAdapter(transport=self.transport()), WritePolicy(False))
+        for id, place in (("Under-heading", "its heading, in Upcoming, starting " + LATER.isoformat()),
+                          ("In-area", "its area"), ("In-project", "its project"), ("Someday-task", "Someday")):
+            with self.subTest(id=id):
+                self.assertEqual(service.restore_task(id)["restored_to"], place)
+        self.assertEqual(service.restore_task("Under-heading")["parent_context"], {"project_id": "Project-a", "area_id": None})
+        self.assertNotIn("not_restored", service.restore_task("Someday-task"))
+        preview = service.restore_task("Evening")
+        self.assertIn("This Evening", preview["not_restored"])
+        self.assertIn("to Today (was in This Evening)", assistant.describe(None, "things_restore_task", {"id": "Evening"}, preview))
 
     def test_inspect_trash_is_a_read_with_a_strict_reply(self):
         transport = self.transport()
@@ -174,6 +234,7 @@ class RestoreContractTests(unittest.TestCase):
         self.assertIn('to dos of list "Trash" whose id is targetID', handler)
         self.assertIn('THINGS_ALLOW_WRITES', handler)
         self.assertIn('move targetItem to list destination', handler)
+        self.assertIn('schedule targetItem for d', handler)
         self.assertNotIn("empty trash", source.lower())
 
     def test_restore_capabilities_tools_and_legacy_scope(self):

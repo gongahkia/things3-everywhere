@@ -117,9 +117,9 @@ class OutlineRequestTests(unittest.TestCase):
             jc.JSONAttempt(jc.PreparedJSON(prepared.data_json, ADDRESS, other.url), ttl=60)
 
     def test_refusals(self):
-        for fields, items in (({'title': 'P', 'when': 'evening'}, self.ITEMS), ({'title': 'P', 'tags': ['x']}, self.ITEMS),
+        for fields, items in (({'title': 'P', 'when': 'evening'}, self.ITEMS), ({'title': 'P', 'tags': ['x,y']}, self.ITEMS),
                               ({'title': 'P'}, []), ({'title': 'P'}, [{'type': 'heading', 'title': 'A'}] * 2),
-                              ({'title': 'P'}, [{'type': 'task', 'title': 'x', 'tags': ['y']}]),
+                              ({'title': 'P'}, [{'type': 'task', 'title': 'x', 'tags': ['y,z']}]),
                               ({'title': 'P'}, [{'type': 'heading', 'title': 'A', 'notes': 'n'}]),
                               ({'title': 'P'}, [{'type': 'task', 'title': str(i)} for i in range(101)])):
             with self.subTest(fields=fields, items=str(items)[:40]), self.assertRaises(BridgeError):

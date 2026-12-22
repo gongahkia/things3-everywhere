@@ -25,6 +25,14 @@ def _expected_task_creation_properties(fields):
     return {'notes': '', 'tags': [], 'deadline': None, 'status': 'open', **fields}
 
 
+def restored_place(row, destination):
+    """Where a trashed item goes back to, in words: its container, then its start when that says more."""
+    place = ("its heading" if row["heading"] is not None else "its project" if row["project"] is not None
+             else "its area" if row["area"] is not None else None)
+    start = destination if destination in ("Inbox", "Anytime", "Someday", "Today") else "Upcoming, starting " + destination
+    return start if place is None else place if destination == "Anytime" else f"{place}, in {start}"
+
+
 class ThingsService:
     def __init__(self, adapter: Adapter, policy: WritePolicy = WritePolicy(), *, approved_creation=False):
         self.adapter = adapter
@@ -422,6 +430,45 @@ class ThingsService:
                                   outcome="accepted_unverified", affected_id=id) from None
             return {**result, "area": actual, "outcome": "verified", "mutated": True}
 
+    def update_tag(self, id, fields, execution="preview"):
+        """Rename one exact tag or put it under another; its items keep it."""
+        id, fields = v.task_id(id), v.tag_update_fields(fields)
+        v.execution(execution)
+        if execution == "execute":
+            self.policy.require(execution)
+            v.require_native_update(fields)
+        validate = getattr(getattr(self.adapter, "transport", None), "_validate_tag_target", None)
+        if validate is None:
+            raise BridgeError("NATIVE_EVIDENCE_UNAVAILABLE", "Tag edits need the native Things store on a reviewed build.")
+        with self._writes:
+            _, tags, usage = validate({"id": id, "fields": fields})
+
+            def named(tag_id):
+                return None if tag_id is None else {"id": tag_id, "name": tags[tag_id][0]}
+            result = {"operation": "update_tag", "id": id,
+                      "tag": {"id": id, "name": tags[id][0], "parent": named(tags[id][1])}, "changes": fields,
+                      "used_by": usage, "retry_safe": False}
+            if "parent_id" in fields:
+                result["new_parent"] = named(fields["parent_id"])
+                result["semantics"] = "Things' scripting cannot take a tag out of its parent again; that has to be done in Things."
+            else:
+                result["semantics"] = "Every item with this tag keeps it, under the new name."
+            if execution == "preview":
+                blocker = self.policy.preview_blocker("edit_tags")
+                blockers = [blocker] if blocker else []
+                if len(fields) != 1:
+                    blockers.append("SINGLE_FIELD_REQUIRED")
+                return {**result, "outcome": "preview", "execution_blockers": blockers, "mutated": False}
+            try:
+                self.adapter.update_tag(id, fields, execution)
+            except BridgeError:
+                raise
+            except Exception:
+                raise BridgeError("WRITE_UNCERTAIN", "The tag change outcome is unknown. Inspect Things before any manual retry.",
+                                  outcome="unknown") from None
+            after = {"id": id, "name": fields.get("title", tags[id][0]), "parent": named(fields.get("parent_id", tags[id][1]))}
+            return {**result, "tag": after, "outcome": "verified", "mutated": True}
+
     def get_headings(self, id):
         """Read one project's headings from the native store (read-only)."""
         from .native_observer import NativeObserver, trash_error
@@ -535,13 +582,15 @@ class ThingsService:
         with self._writes:
             _, row, contents, destination = validate(id, kind)
             name = self.adapter.inspect_trash(id, kind)
-            place = ("its project" if row["project"] is not None else destination)
+            place = restored_place(row, destination)
             result = {"operation": "restore_" + kind, "id": id,
                       kind: {"id": id, "title" if kind == "task" else "name": name},
-                      "restored_to": place, "parent_context": {"project_id": row["project"], "area_id": None}
-                      if kind == "task" else {"area_id": None},
+                      "restored_to": place, "parent_context": {"project_id": row["parent_project"], "area_id": row["area"]}
+                      if kind == "task" else {"area_id": row["area"]},
                       "semantics": "Puts this exact " + kind + " back where it was, like Put Back in Things.",
                       "retry_safe": False}
+            if row["was_evening"]:
+                result["not_restored"] = "This Evening: Things' scripting can only put it in Today."
             if contents is not None:
                 result["contents"] = contents
             if execution == "preview":

@@ -53,6 +53,7 @@ CAPABILITY_TEXT = {
     'reopen_projects': 'reopen projects',
     'move_projects': 'move projects into or out of areas',
     'edit_areas': 'rename areas and change their tags',
+    'edit_tags': 'rename tags and put them under other tags',
 }
 
 

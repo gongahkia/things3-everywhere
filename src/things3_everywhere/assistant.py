@@ -9,7 +9,7 @@ from .tools import dispatch, validate_call
 WRITE_TOOLS = ('things_create_task', 'things_create_tasks', 'things_update_task', 'things_complete_task',
                'things_create_project', 'things_create_area', 'things_create_tag',
                'things_delete_task', 'things_delete_project', 'things_restore_task', 'things_restore_project',
-               'things_update_project', 'things_update_area', 'things_create_task_under_heading',
+               'things_update_project', 'things_update_area', 'things_update_tag', 'things_create_task_under_heading',
                'things_create_project_with_headings')
 # blockers that only say "not approved yet"; approval is what apply adds.
 PERMISSION_BLOCKERS = frozenset({'READ_ONLY', 'APPROVAL_REQUIRED', 'APPROVAL_UNAVAILABLE', 'PERMISSION_SCOPE',
@@ -86,7 +86,7 @@ def describe(service, name, args, preview):
         kind = 'task' if name == 'things_restore_task' else 'project'
         item = preview[kind]
         return (f"Put back {kind} {_quote(item.get('title') or item.get('name'))} from Trash "
-                f"to {'its project' if preview['restored_to'] == 'its project' else preview['restored_to']}")
+                f"to {preview['restored_to']}" + (' (was in This Evening)' if preview.get('not_restored') else ''))
     if name == 'things_delete_project':
         contents = preview.get('contents') or {}
         def count(n, noun):
@@ -98,10 +98,12 @@ def describe(service, name, args, preview):
         return f"Delete project {_quote(preview['project']['name'])}{inside} (moves to Things' Trash)"
     if name == 'things_create_project_with_headings':
         project = preview['project']
+        tags = {tag for item in (project, *preview.get('items', ())) for tag in item.get('tags', ())}
+        tagged = ', using ' + _count(len(tags), 'tag') if tags else ''
         where = ' in ' + _area_name(service, preview['area_id']) if preview.get('area_id') else ''
         start = ' ' + _when_phrase(project['when']).replace('move to', 'in') if project.get('when') else ''
         return (f"Create project {_quote(project['title'])}{where}{start} with {_count(preview['headings'], 'heading')} "
-                f"and {_count(preview['tasks'], 'task')}")
+                f"and {_count(preview['tasks'], 'task')}{tagged}")
     if name == 'things_create_task_under_heading':
         return (f"Create task {_quote(fields['title'])} under heading {_quote(preview['destination']['title'])}"
                 f"{_extras(fields)}")
@@ -110,6 +112,13 @@ def describe(service, name, args, preview):
         if 'title' in fields:
             return f"Rename area {title} to {_quote(fields['title'])}"
         return f"Set tags of area {title} to " + (', '.join(fields['tags']) if fields['tags'] else 'none')
+    if name == 'things_update_tag':
+        title = _quote(preview['tag']['name'])
+        if 'title' in fields:
+            used = preview['used_by']
+            return (f"Rename tag {title} to {_quote(fields['title'])} "
+                    f"(on {_count(used['tasks'], 'task')} and {_count(used['projects'], 'project')})")
+        return f"Put tag {title} under tag {_quote(preview['new_parent']['name'])} (only Things itself can undo this)"
     if name == 'things_update_project':
         title = _quote(preview['project']['name'])
         open_tasks = (preview.get('contents') or {}).get('open_tasks', 0)

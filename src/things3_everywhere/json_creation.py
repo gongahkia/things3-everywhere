@@ -22,7 +22,7 @@ PROJECT_STARTS = ('today', 'anytime', 'someday')
 MAX_HEADINGS = 20
 MAX_TASKS = 100
 DATA_BYTES = 60000
-TASK_KEYS = {'title', 'notes', 'deadline', 'when', 'checklist'}
+TASK_KEYS = {'title', 'notes', 'tags', 'deadline', 'when', 'checklist'}
 
 
 def _when(value, allowed, field_name='when'):
@@ -40,7 +40,7 @@ def future_start(when):
 
 def _task_item(value, index):
     if type(value) is not dict or value.get('type') != 'task' or set(value) - TASK_KEYS - {'type'}:
-        v.invalid(f'Item {index}: a task is {{"type": "task", "title": ...}} with optional notes, deadline, when and checklist.')
+        v.invalid(f'Item {index}: a task is {{"type": "task", "title": ...}} with optional notes, tags, deadline, when and checklist.')
     item = {'type': 'task', 'title': v.text(value.get('title'), 'title', 500, nonempty=True)}
     if 'notes' in value:
         item['notes'] = v.text(value['notes'], 'notes', 10000)
@@ -48,6 +48,8 @@ def _task_item(value, index):
         item['deadline'] = v.iso_date(value['deadline'])
     if 'when' in value:
         item['when'] = _when(value['when'], TASK_STARTS)
+    if 'tags' in value:
+        item['tags'] = v.fields({'tags': value['tags']})['tags']
     if 'checklist' in value:
         item['checklist'] = v.checklist(value['checklist'])
     return item
@@ -55,11 +57,13 @@ def _task_item(value, index):
 
 def outline_request(fields, items, area_id=None):
     """Validate one project outline: project fields plus an ordered list of headings and tasks."""
-    if type(fields) is not dict or 'title' not in fields or set(fields) - {'title', 'notes', 'deadline', 'when'}:
-        raise BridgeError('UNSUPPORTED_FIELD', 'Project fields are title, notes, deadline and when.')
+    if type(fields) is not dict or 'title' not in fields or set(fields) - {'title', 'notes', 'tags', 'deadline', 'when'}:
+        raise BridgeError('UNSUPPORTED_FIELD', 'Project fields are title, notes, tags, deadline and when.')
     project = {'title': v.text(fields['title'], 'title', 500, nonempty=True)}
     if 'notes' in fields:
         project['notes'] = v.text(fields['notes'], 'notes', 10000)
+    if 'tags' in fields:
+        project['tags'] = v.fields({'tags': fields['tags']})['tags']
     if 'deadline' in fields:
         project['deadline'] = v.iso_date(fields['deadline'])
     if 'when' in fields:
@@ -91,6 +95,8 @@ def outline_request(fields, items, area_id=None):
 
 def _todo(fields):
     attributes = {key: fields[key] for key in ('title', 'notes', 'deadline', 'when') if key in fields}
+    if fields.get('tags'):
+        attributes['tags'] = list(fields['tags'])
     if fields.get('checklist'):
         attributes['checklist-items'] = [{'type': 'checklist-item', 'attributes': {'title': title}}
                                          for title in fields['checklist']]
@@ -100,6 +106,8 @@ def _todo(fields):
 def outline_data(request):
     project = request['project']
     attributes = {key: project[key] for key in ('title', 'notes', 'deadline', 'when') if key in project}
+    if project.get('tags'):
+        attributes['tags'] = list(project['tags'])
     if request['area_id'] is not None:
         attributes['area-id'] = request['area_id']
     attributes['items'] = [
@@ -111,8 +119,6 @@ def outline_data(request):
 
 def task_data(fields, destination):
     attributes = _todo(fields)
-    if fields.get('tags'):
-        attributes['tags'] = list(fields['tags'])
     if destination['kind'] != 'builtin':
         attributes['list-id'] = destination['id']
     return [{'type': 'to-do', 'attributes': attributes}]
@@ -230,8 +236,26 @@ def _matches(row, item, kind):
             and ('when' not in item or start_ok(row, item['when'])))
 
 
+def tag_ids(db, names):
+    """The uuids of existing tags by exact name; Things' link would silently drop an unknown one."""
+    by_name = {}
+    for uuid, (title, _) in db.tags().items():
+        by_name.setdefault(title, []).append(uuid)
+    if any(len(by_name.get(name, ())) != 1 for name in names):
+        raise BridgeError('TAG_UNAVAILABLE', 'Every tag must already exist, once, with that exact name. Create it first with things_create_tag.')
+    return {by_name[name][0] for name in names}
+
+
+def tags_ok(db, uuid, item):
+    """Exactly the requested tags; a request without tags asks for none, so nothing is read."""
+    return 'tags' not in item or db.item_tags(uuid) == tag_ids(db, item['tags'])
+
+
 def check_outline_targets(db, request):
-    """Before dispatch: the area exists and no open project already has this exact title."""
+    """Before dispatch: tags and area exist and no open project already has this exact title."""
+    tagged = [item['tags'] for item in (request['project'], *request['items']) if item.get('tags')]
+    if tagged:
+        tag_ids(db, {name for tags in tagged for name in tags})
     if request['area_id'] is not None and db.area(request['area_id']) is None:
         raise BridgeError('NOT_FOUND', 'No area exists with that stable ID.')
     clash = db.db.execute('SELECT COUNT(*) FROM main.TMTask WHERE type = 1 AND trashed = 0 AND status = 0 AND title = ?',
@@ -243,7 +267,7 @@ def check_outline_targets(db, request):
 def verify_outline(db, project_id, request):
     """The project, its headings in order, and the tasks under each, exactly and nothing more."""
     project = db.db.execute(ROW + ' WHERE uuid = ?', (project_id,)).fetchone()
-    if project is None or not _matches(project, request['project'], 1) or project['area'] != request['area_id'] or project['project'] is not None:
+    if project is None or not _matches(project, request['project'], 1) or not tags_ok(db, project_id, request['project']) or project['area'] != request['area_id'] or project['project'] is not None:
         return False
     headings = db.db.execute(ROW + ' WHERE type = 2 AND project = ? AND trashed = 0 ORDER BY "index", uuid', (project_id,)).fetchall()
     tasks = db.db.execute(ROW + ' WHERE type = 0 AND trashed = 0 AND (project = ? OR heading IN '
@@ -281,7 +305,7 @@ def _same_tasks(db, actual, expected):
     """Things lists scheduled and Someday tasks apart from the rest, numbered separately, so only
     the other tasks have a comparable order; the later ones must each be there exactly once."""
     def same(row, item):
-        return _matches(row, item, 0) and checklist_ok(db, row['uuid'], item)
+        return _matches(row, item, 0) and checklist_ok(db, row['uuid'], item) and tags_ok(db, row['uuid'], item)
 
     def is_later(item):
         when = item.get('when')

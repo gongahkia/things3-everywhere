@@ -193,7 +193,7 @@ class ScheduledRequestTests(unittest.TestCase):
         for enabled in (False, True):
             ops = operation_capabilities(WritePolicy(enabled))['operations']
             descriptor = ops['create.scheduled']
-            self.assertEqual(len(ops), 74)
+            self.assertEqual(len(ops), 75)
             self.assertEqual(descriptor['implementation'], 'supported')
             self.assertEqual(descriptor['execution_blockers'], [] if enabled else ['READ_ONLY'])
             self.assertTrue(descriptor['constraints']['live_execution'])
@@ -212,7 +212,7 @@ class ScheduledRequestTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report['status'], 'PASS')
-        self.assertEqual((report['tools'], report['operations']), (34, 74))
+        self.assertEqual((report['tools'], report['operations']), (35, 75))
         self.assertEqual(report['preview_cases'], 2)
         self.assertFalse(report['scheduled_execution'])
         self.assertEqual(result.stderr, '')

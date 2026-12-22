@@ -54,7 +54,9 @@ into **one plan** so the person approves them with **one** Touch ID.
 Write tools: `things_create_task`, `things_create_tasks`, `things_update_task`,
 `things_complete_task`, `things_create_project`, `things_create_area`,
 `things_create_tag`, `things_delete_task`, `things_delete_project`,
-`things_restore_task`, `things_restore_project`.
+`things_restore_task`, `things_restore_project`, `things_update_project`,
+`things_update_area`, `things_update_tag`, `things_create_task_under_heading`,
+`things_create_project_with_headings`.
 
 Deleting moves the exact task or project to Things' Trash (a project takes
 everything inside it). The person can restore it in Things with Put Back. Use
@@ -64,8 +66,10 @@ completing or canceling a task when the person means "done" or "won't do".
 `things_restore_task` and `things_restore_project` put an exact item back from
 the Trash to where it was, like Put Back in Things. A read that fails with
 `IN_TRASH` says which one to use; a task hidden because its project is in the
-Trash comes back by restoring the project. Items that were scheduled, in Someday,
-in an area or under a heading must be put back in Things by the person. Omit `execution` in plan steps. A plan holds up to 25
+Trash comes back by restoring the project. The item returns to its project,
+heading or area with its start date; This Evening comes back as Today. Completed,
+canceled and repeating items, and items with a reminder, must be put back in
+Things by the person. Omit `execution` in plan steps. A plan holds up to 25
 steps, expires after 15 minutes, and can be applied once.
 
 ### Rules
@@ -100,7 +104,10 @@ Capabilities: create_tasks, create_projects, create_areas, create_tags,
 edit_tasks (title, notes, tags), schedule_tasks, change_deadlines, move_tasks,
 complete_tasks, cancel_tasks, reopen_tasks, delete_tasks, delete_projects, restore_tasks,
 restore_projects, edit_projects (name, notes, tags, deadline, schedule), complete_projects,
-cancel_projects, reopen_projects.
+cancel_projects, reopen_projects, move_projects, edit_areas, edit_tags.
+
+Tags: `things_update_tag` renames a tag or puts it under another (`parent_id`).
+Only the person, in Things, can take a tag out of its parent, so ask first.
 
 Projects: `things_update_project` changes one field per step. Completing or
 canceling a project also closes every open task inside it, and reopening the

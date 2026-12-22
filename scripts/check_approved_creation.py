@@ -44,7 +44,7 @@ async def check():
                 return types.ElicitResult(action=action, content={'confirm': confirm} if action == 'accept' else None)
             async with ClientSession(read, write, elicitation_callback=respond) as session:
                 initialized = await session.initialize()
-                require(len((await session.list_tools()).tools) == 34)
+                require(len((await session.list_tools()).tools) == 35)
                 cases = []
                 async def call(args, expected):
                     result = await session.call_tool(TOOL, args)

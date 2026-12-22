@@ -209,7 +209,7 @@ class TagCreationTests(unittest.TestCase):
     def test_metadata_preserves_restrictions_and_tag_provenance(self):
         from things3_everywhere.capabilities import operation_capabilities
         ops=operation_capabilities(WritePolicy(False))['operations']
-        self.assertEqual(len(ops),74)
+        self.assertEqual(len(ops),75)
         self.assertNotIn('unsupported.create_tag',ops)
         self.assertEqual(ops['create.tag']['acceptance'], 'live_verified')
         self.assertEqual(ops['create.tag']['evidence_scope'], 'tranche33_top_level')
@@ -226,7 +226,7 @@ class TagCreationTests(unittest.TestCase):
         self.assertEqual(r.returncode,0,r.stderr.decode())
         report=json.loads(r.stdout)
         self.assertEqual(report['status'],'PASS')
-        self.assertEqual(report['tools'],34)
-        self.assertEqual(report['operations'],74)
+        self.assertEqual(report['tools'],35)
+        self.assertEqual(report['operations'],75)
         self.assertEqual(report['real_creation_attempts'],0)
         self.assertNotIn('--live',Path('scripts/check_tag_creation.py').read_text())

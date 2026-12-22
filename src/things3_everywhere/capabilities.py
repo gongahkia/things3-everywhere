@@ -352,9 +352,10 @@ def operation_capabilities(policy, *, approved_creation=False):
         add('things_restore_' + kind, 'restore.' + kind, authorization='process_local_write_opt_in',
             acceptance='synthetically_tested_only', evidence_scope='native_trash_marker_and_applescript_move',
             preview=True, blockers=write_blockers, build='32401504',
-            effect='put_back_from_trash_to_original_place', mechanism='move_to_original_list',
-            destinations=['Inbox', 'Anytime', 'original_open_project'] if kind == 'task' else ['Anytime'],
-            unsupported=['someday', 'scheduled', 'reminder', 'area', 'heading', 'completed', 'canceled', 'repeating'],
+            effect='put_back_from_trash_to_original_place', mechanism='move_to_original_list_or_schedule_original_date',
+            destinations=['Inbox', 'Anytime', 'Today', 'Someday', 'original_date', 'original_project_heading_or_area']
+            if kind == 'task' else ['Anytime', 'Today', 'Someday', 'original_date', 'original_area'],
+            unsupported=['reminder', 'completed', 'canceled', 'repeating', 'this_evening_becomes_today'],
             verification='native_untrashed_same_identity_and_placement', retry=False)
     add('things_update_project', 'update.project', authorization='process_local_write_opt_in',
         acceptance='synthetically_tested_only', evidence_scope='native_store_and_applescript_readback',
@@ -366,6 +367,11 @@ def operation_capabilities(policy, *, approved_creation=False):
         acceptance='synthetically_tested_only', evidence_scope='native_store_and_applescript_readback',
         preview=True, blockers=write_blockers, build='32401504', fields=['title', 'tags'],
         one_field_per_execution=True, unique_names='checked_casefold_against_local_areas', retry=False)
+    add('things_update_tag', 'update.tag', authorization='process_local_write_opt_in',
+        acceptance='synthetically_tested_only', evidence_scope='native_store_tag_rows',
+        preview=True, blockers=write_blockers, build='32401504', fields=['title', 'parent_id'],
+        one_field_per_execution=True, unique_names='checked_casefold_against_local_tags',
+        remove_from_parent='unsupported_by_things_scripting', retry=False)
     add('things_create_task_under_heading', 'create.task_under_heading', authorization='process_local_write_opt_in',
         acceptance='synthetically_tested_only', evidence_scope='things_url_heading_id_and_native_heading_link',
         preview=True, blockers=write_blockers + ['RECURRENCE_UNSAFE'], build='32401504',
@@ -374,7 +380,7 @@ def operation_capabilities(policy, *, approved_creation=False):
     add('things_create_project_with_headings', 'create.project_with_headings', authorization='process_local_write_opt_in',
         acceptance='synthetically_tested_only', evidence_scope='things_json_link_and_native_outline_readback',
         preview=True, blockers=write_blockers + ['PROJECT_NAME_EXISTS'], build='32401504',
-        backend='things_url_json', headings_cap=20, tasks_cap=100, tags=False,
+        backend='things_url_json', headings_cap=20, tasks_cap=100, tags='existing_exact_names',
         verification='native_project_headings_and_tasks_by_exact_id', retry=False)
     add('things_get_headings', 'read.headings', acceptance='synthetically_tested_only',
         evidence_scope='native_store_read_only', build='32401504', items_cap=100, writable=False)

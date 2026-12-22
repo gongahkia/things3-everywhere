@@ -24,7 +24,7 @@ async def check_session(session):
     listed = await session.list_tools()
     require({tool.name: tool.inputSchema for tool in listed.tools} == {
         tool['name']: tool['inputSchema'] for tool in TOOL_DEFINITIONS})
-    require(len(listed.tools) == 34)
+    require(len(listed.tools) == 35)
     first = await call(session, 'things_server_info', {})
     second = await call(session, 'things_server_info', {})
     require(first['schema_version'] == second['schema_version'] == SCHEMA_VERSION)
@@ -45,7 +45,7 @@ async def check_session(session):
         require(ops[name]['acceptance'] == 'live_verified')
         require(ops[name]['execution_blockers'] == ['READ_ONLY'])
     require(ops['manual.reveal']['authorization'] == 'explicit_user_action')
-    require(len(ops) == 74)
+    require(len(ops) == 75)
     require(ops['create.project_container_fields']['implementation'] == 'supported')
     require(ops['create.project_container_fields']['acceptance'] == 'live_verified')
     require(ops['create.project_container_fields']['evidence_scope'] == 'tranche31_live')

@@ -97,14 +97,14 @@ end tell'''
 async def check_session(session, checks, *, fake, pages):
     await session.initialize()
     listed = (await session.list_tools()).tools
-    require(len(listed) == 34)
+    require(len(listed) == 35)
     require({t.name: t.inputSchema for t in listed} == {t['name']: t['inputSchema'] for t in TOOL_DEFINITIONS})
     info = await call(session, 'things_server_info', {})
     again = await call(session, 'things_server_info', {'compact': True})
     require(info['schema_version'] == SCHEMA_VERSION)
     require(info['writes_enabled'] is info['approved_creation']['enabled'] is False)
     require(info['instance_id'] == again['instance_id'])
-    checks['diagnostics'] = {'status': 'PASS', 'tools': 34, 'operations': len(info['capabilities']['operation_capabilities']['operations'])}
+    checks['diagnostics'] = {'status': 'PASS', 'tools': 35, 'operations': len(info['capabilities']['operation_capabilities']['operations'])}
     controls = {}
     for scope in ('Today', 'Upcoming', 'Anytime', 'Someday'):
         args = {'scope': {'kind': 'builtin', 'id': scope}, 'page_size': 2}

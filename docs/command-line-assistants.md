@@ -64,10 +64,13 @@ projects that contain them, are refused. Deleting needs its own capability
 it. Areas and tags cannot be deleted through the bridge.
 
 `things_restore_task` and `things_restore_project` do what Put Back does: the
-exact item returns to where it was (Inbox, Anytime, or its project; a project
-brings its tasks back with it). They need `restore_tasks` / `restore_projects`.
-Only open, unscheduled items without an area, heading or reminder are supported;
-put anything else back in Things yourself. Reading an item that is in the Trash
+exact item returns to its project, heading or area, with its start date or list
+(a project brings its tasks back with it). They need `restore_tasks` /
+`restore_projects`. A start date that has passed meanwhile becomes Today, and
+This Evening comes back as Today, because Things' scripting cannot set it.
+Completed and canceled items are refused, since scripting would reopen them and
+lose their date; so are repeating items, items with a reminder, and items whose
+project, heading or area is gone or closed. Put those back in Things. Reading an item that is in the Trash
 fails with `IN_TRASH` and says which restore to use. A task inside a deleted
 project stays hidden until its project is put back.
 
@@ -85,6 +88,11 @@ a name another area already uses is refused. Setting `area_id` with
 takes it out (`move_projects`). The same field on `things_update_task` moves a
 task that is not in a project into or out of an area (`move_tasks`); a task
 moved out of the Inbox into an area lands in Anytime. Areas are never deleted.
+
+Tags: `things_update_tag` renames a tag, which every item keeps, or puts it under
+another tag with `parent_id` (`edit_tags`). A name another tag already uses, in
+any case, is refused. Things' scripting cannot take a tag out of its parent
+again, so the approval window says so. Tags are never deleted.
 
 Headings: `things_get_headings` lists a project's headings, in order, with task
 counts. `things_create_task_under_heading` creates one task under an exact
@@ -117,8 +125,8 @@ put several `things_create_task` steps in one plan instead.
 Projects with headings: `things_create_project_with_headings` creates one new
 project with headings and tasks in order (`create_projects`): tasks before the
 first heading sit at the top, and each later task goes under the heading before
-it. Tasks may have notes, a deadline, a checklist and a start, including This Evening; tags
-are not supported. An open project with the same exact title is refused. It is
+it. Tasks may have notes, a deadline, a checklist, tags and a start, including This Evening.
+Tags must already exist. An open project with the same exact title is refused. It is
 created through one Things json link, which needs no Things token, then the
 project, every heading and every task are checked against the local store by
 the project's exact ID.

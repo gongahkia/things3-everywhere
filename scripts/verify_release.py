@@ -79,8 +79,8 @@ def main():
            python=platform.python_version(), platform=sys.platform, architecture=platform.machine(),
            production_platform='darwin_required', pinned_runtime=pinned)
     record('dependency_versions', 'source_only', all(importlib.metadata.version(k) == v for k, v in REQUIRED_PACKAGES))
-    record('inventory', 'source_only', len(source['tools']) == 34 and
-           len(source['operation_capabilities']['operations']) == 74 and source['schema_version'] == SCHEMA_VERSION,
+    record('inventory', 'source_only', len(source['tools']) == 35 and
+           len(source['operation_capabilities']['operations']) == 75 and source['schema_version'] == SCHEMA_VERSION,
            schema=source['schema_version'], tools=len(source['tools']),
            operations=len(source['operation_capabilities']['operations']), hashes=source['hashes'])
     commands = [

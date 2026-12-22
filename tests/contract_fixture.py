@@ -30,6 +30,7 @@ def before_delete(definitions):
     for name, properties, read_only in (('things_update_project', {'id', 'fields', 'execution'}, False),
                                         ('things_get_checklist', {'id'}, True),
                                         ('things_update_area', {'id', 'fields', 'execution'}, False),
+                                        ('things_update_tag', {'id', 'fields', 'execution'}, False),
                                         ('things_get_headings', {'id'}, True),
                                         ('things_create_task_under_heading', {'heading_id', 'fields', 'execution'}, False),
                                         ('things_create_project_with_headings', {'fields', 'items', 'area_id', 'execution'}, False)):
@@ -73,7 +74,7 @@ def before_delete_capabilities(capabilities):
             assert capabilities['tools'].pop('things_restore_' + kind) == ['restore.' + kind]
             assert operations.pop('restore.' + kind)['constraints']['retry'] is False
     for tool, operation in (('things_update_project', 'update.project'), ('things_get_checklist', 'read.checklist'),
-                            ('things_update_area', 'update.area'), ('things_get_headings', 'read.headings'),
+                            ('things_update_area', 'update.area'), ('things_update_tag', 'update.tag'), ('things_get_headings', 'read.headings'),
                             ('things_create_task_under_heading', 'create.task_under_heading'),
                             ('things_create_project_with_headings', 'create.project_with_headings')):
         if tool in capabilities['tools']:

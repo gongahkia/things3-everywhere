@@ -100,7 +100,20 @@ def dictionary_summary(app: Path, *, run=subprocess.run) -> dict:
             "start_date_supported": False, "recurrence_detection_supported": False}
 
 
-RESTORE_LISTS = ("Inbox", "Anytime")
+RESTORE_LISTS = ("Inbox", "Anytime", "Someday", "Today")
+
+
+def restore_start(row):
+    """The one list, or future date, that puts a trashed item back with its original start.
+
+    Things keeps an item's project, area and heading while it is in the Trash. A start date that
+    has arrived meanwhile belongs in Today, where Things would show the item."""
+    from datetime import date
+    from .native_observer import things_date
+    start = things_date(row["startDate"])
+    if start is not None:
+        return start if start > date.today().isoformat() else "Today"
+    return RESTORE_LISTS[row["start"]]
 
 
 class AppleScriptTransport:
@@ -272,6 +285,43 @@ class AppleScriptTransport:
                               outcome="accepted_unverified", affected_id=target,
                               verification_stage="native_area", verification_code="POSTCONDITION_MISMATCH") from None
 
+    def _validate_tag_target(self, payload):
+        """Native preconditions for renaming or nesting one exact tag; returns (observer, all tags, usage)."""
+        from .native_observer import NativeObserver
+        from .tag_creation import folded, validate_hierarchy
+
+        observer, target, fields = NativeObserver.local(self.app_path), payload["id"], payload["fields"]
+        with observer.snapshot() as db:
+            tags = db.tags()
+            if target not in tags:
+                raise BridgeError("NOT_FOUND", "No tag exists with that stable ID.")
+            validate_hierarchy([{"id": id, "parent_tag_id": parent} for id, (_, parent) in tags.items()])
+            if "title" in fields and any(id != target and folded(title or "") == folded(fields["title"])
+                                         for id, (title, _) in tags.items()):
+                raise BridgeError("TAG_NAME_EXISTS", "Another tag already has that name.")
+            if "parent_id" in fields:
+                parent = fields["parent_id"]
+                if parent not in tags:
+                    raise BridgeError("NOT_FOUND", "No parent tag exists with that stable ID.")
+                while parent is not None:
+                    if parent == target:
+                        raise BridgeError("TAG_HIERARCHY_INVALID", "A tag cannot go under itself or one of its own nested tags.")
+                    parent = tags[parent][1]
+            return observer, tags, db.tag_usage(target)
+
+    @staticmethod
+    def _verify_tag(payload, observer, before):
+        target, fields = payload["id"], payload["fields"]
+        try:
+            with observer.snapshot() as db:
+                after = db.tags().get(target)
+            if after != (fields.get("title", before[target][0]), fields.get("parent_id", before[target][1])):
+                raise ValueError()
+        except (BridgeError, ValueError):
+            raise BridgeError("WRITE_UNVERIFIED", "Things acknowledged the tag change, but it could not be confirmed. Inspect the tag before retrying.",
+                              outcome="accepted_unverified", affected_id=target,
+                              verification_stage="native_tag", verification_code="POSTCONDITION_MISMATCH") from None
+
     def _validate_project_target(self, payload):
         """Native preconditions for editing one exact ordinary project, from one snapshot."""
         from .native_observer import NativeObserver
@@ -360,39 +410,53 @@ class AppleScriptTransport:
             if not db.ordinary_markers(row):
                 raise BridgeError("RECURRENCE_UNSAFE", "Repeating items cannot be restored through the bridge. " + unsupported.split(": ")[0] + ".")
             if row["status"] != 0:
-                raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "completed and canceled items are not supported.")
-            if row["startDate"] is not None or row["reminderTime"] is not None:
-                raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "scheduled items and reminders are not supported.")
-            if row["area"] is not None or row["heading"] is not None:
-                raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "items in an area or under a heading are not supported.")
+                raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "scripting would reopen a completed or canceled item and lose its date.")
+            if row["reminderTime"] is not None:
+                raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "items with a reminder are not supported.")
+            if row["area"] is not None and db.area(row["area"]) is None:
+                raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "its area no longer exists.")
             contents = None
             if kind == "project":
-                if row["start"] != 1 or row["project"] is not None:
-                    raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "only Anytime projects are supported.")
+                if row["project"] is not None or row["heading"] is not None or row["start"] not in (1, 2):
+                    raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "its original place is not one the bridge can verify.")
                 contents = db.project_contents(target)
                 if contents["repeating"]:
                     raise BridgeError("RECURRENCE_UNSAFE", "This project contains repeating tasks. Put it back in Things instead.")
-                destination = "Anytime"
-            elif row["project"] is not None:
-                project = db.task(row["project"])
-                if (project is None or project["type"] != 1 or project["trashed"] != 0 or project["status"] != 0
-                        or row["start"] != 1):
-                    raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "its project is missing, closed or in Trash.")
-                destination = "Anytime"
-            elif row["start"] in (0, 1):
-                destination = {0: "Inbox", 1: "Anytime"}[row["start"]]
             else:
-                raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "Someday items are not supported yet.")
+                parent = row["project"]
+                if row["heading"] is not None:
+                    heading = db.task(row["heading"])
+                    if (heading is None or heading["type"] != 2 or heading["trashed"] != 0 or heading["status"] != 0
+                            or heading["project"] is None or parent not in (None, heading["project"])):
+                        raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "its heading is missing, archived or in Trash.")
+                    parent = heading["project"]
+                if parent is not None:
+                    project = db.task(parent)
+                    if project is None or project["type"] != 1 or project["trashed"] != 0 or project["status"] != 0:
+                        raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "its project is missing, closed or in Trash.")
+                if row["start"] not in (0, 1, 2) or (row["start"] == 0 and (
+                        parent is not None or row["area"] is not None or row["startDate"] is not None)):
+                    raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "its original place is not one the bridge can verify.")
+                row["parent_project"] = parent
+            destination = restore_start(row)
+            row["was_evening"] = destination == "Today" and db.start_bucket(target) == 1
             return observer, row, contents, destination
 
     @staticmethod
     def _verify_restored(payload, observer, before):
+        from .native_observer import start_matches
+
         target = payload["id"]
         try:
             with observer.snapshot() as db:
                 after = db.task(target)
             if after is None or after["trashed"] != 0 or any(after[key] != before[key] for key in (
-                    "type", "status", "start", "startDate", "reminderTime", "area", "project", "heading")):
+                    "type", "status", "reminderTime", "deadline", "area", "project", "heading")):
+                raise ValueError()
+            if payload["list"] == "Today":
+                if not start_matches(after, "today"):
+                    raise ValueError()
+            elif after["start"] != before["start"] or after["startDate"] != before["startDate"]:
                 raise ValueError()
         except (BridgeError, ValueError):
             raise BridgeError("WRITE_UNVERIFIED", "Things acknowledged the restore, but the item could not be confirmed back in its original place. Inspect Things before retrying.",
@@ -438,7 +502,7 @@ class AppleScriptTransport:
                               verification_stage="native_structure", verification_code="POSTCONDITION_MISMATCH") from None
 
     def call(self, operation, payload):
-        if operation not in {"today", "inbox", "search", "get", "get_tasks", "selected_tasks", "prepare_show", "show_item", "create", "inspect_task", "show_task", "verify_task", "workspace_collections", "workspace_tasks", "workspace_notes", "prepare_creation", "inspect_creation", "get_collection", "get_task_parent", "prepare_project", "inspect_project", "inspect_move", "prepare_area", "create_area", "inspect_area", "prepare_tag", "create_tag", "inspect_tag", "inspect_tag_usage", "mutate_existing", "mutate_project", "mutate_area", "get_closed_project", "delete_existing", "inspect_trash", "restore_existing"}:
+        if operation not in {"today", "inbox", "search", "get", "get_tasks", "selected_tasks", "prepare_show", "show_item", "create", "inspect_task", "show_task", "verify_task", "workspace_collections", "workspace_tasks", "workspace_notes", "prepare_creation", "inspect_creation", "get_collection", "get_task_parent", "prepare_project", "inspect_project", "inspect_move", "prepare_area", "create_area", "inspect_area", "prepare_tag", "create_tag", "inspect_tag", "inspect_tag_usage", "mutate_existing", "mutate_project", "mutate_area", "mutate_tag", "get_closed_project", "delete_existing", "inspect_trash", "restore_existing"}:
             raise BridgeError("UNSUPPORTED_OPERATION", "This transport operation is not available.")
         activation_requested = v.boolean(payload.get('include_activation_date', False), 'include_activation_date')
         if 'include_activation_date' in payload and operation not in {'get', 'get_task_parent', 'get_tasks', 'workspace_tasks'}:
@@ -449,7 +513,8 @@ class AppleScriptTransport:
         restoring = operation == "restore_existing"
         project_edit = operation == "mutate_project"
         area_edit = operation == "mutate_area"
-        writing = existing or deleting or restoring or project_edit or area_edit or operation in {"create", "create_area", "create_tag"}
+        tag_edit = operation == "mutate_tag"
+        writing = existing or deleting or restoring or project_edit or area_edit or tag_edit or operation in {"create", "create_area", "create_tag"}
         area_operation = operation in {'prepare_area', 'create_area', 'inspect_area'}
         tag_operation = operation in {'prepare_tag', 'create_tag', 'inspect_tag', 'inspect_tag_usage'} or (workspace and payload.get('kind') == 'tag')
         navigating = operation == 'show_item'
@@ -474,6 +539,13 @@ class AppleScriptTransport:
                 v.invalid("Unknown native area mutation arguments.")
             self.policy.require(payload["execution"])
             fields = v.area_update_fields(payload["fields"])
+            v.require_native_update(fields)
+            payload = {"id": v.task_id(payload["id"]), "fields": fields, "execution": "execute"}
+        elif tag_edit:
+            if type(payload) is not dict or set(payload) != {"id", "fields", "execution"}:
+                v.invalid("Unknown native tag mutation arguments.")
+            self.policy.require(payload["execution"])
+            fields = v.tag_update_fields(payload["fields"])
             v.require_native_update(fields)
             payload = {"id": v.task_id(payload["id"]), "fields": fields, "execution": "execute"}
         elif operation == "get_closed_project":
@@ -516,7 +588,10 @@ class AppleScriptTransport:
             if restoring:
                 self.policy.require(payload["execution"])
                 if payload["list"] not in RESTORE_LISTS:
-                    v.invalid("Unsupported restore destination.")
+                    try:
+                        v.iso_date(payload["list"])
+                    except BridgeError:
+                        v.invalid("Unsupported restore destination.")
             payload = {**payload, "id": v.task_id(payload["id"])}
         elif area_operation:
             from .area_creation import request_value
@@ -680,6 +755,9 @@ class AppleScriptTransport:
             elif area_edit:
                 observer, before = self._validate_area_target(payload)
                 permission = self.policy.dispatch('edit_areas')
+            elif tag_edit:
+                observer, before, _ = self._validate_tag_target(payload)
+                permission = self.policy.dispatch('edit_tags')
             elif project_edit:
                 observer, before, contents = self._validate_project_target(payload)
                 from .permissions import project_capability
@@ -782,6 +860,10 @@ class AppleScriptTransport:
                 errors[7118] = ('NOT_FOUND', 'No area exists with that stable ID.')
                 errors[7104] = ('ITEM_KIND_UNSUPPORTED', 'Target is not an area.')
                 errors[7121] = ('TASK_STATE_CHANGED', 'Area identity changed before dispatch. Read the area again.')
+            if tag_edit:
+                errors[7118] = ('NOT_FOUND', 'No tag exists with that stable ID.')
+                errors[7104] = ('ITEM_KIND_UNSUPPORTED', 'Target is not a tag.')
+                errors[7121] = ('TASK_STATE_CHANGED', 'Tag identity changed before dispatch. Read the tag again.')
             if project_edit:
                 errors[7118] = ('NOT_FOUND', 'No project exists with that stable ID.')
                 errors[7104] = ('ITEM_KIND_UNSUPPORTED', 'Target is not a project.')
@@ -842,6 +924,8 @@ class AppleScriptTransport:
             self._verify_existing_structure(payload, observer, before)
         if area_edit and response == {"ok": True, "id": payload["id"]}:
             self._verify_area(payload, observer)
+        if tag_edit and response == {"ok": True, "id": payload["id"]}:
+            self._verify_tag(payload, observer, before)
         if project_edit and response == {"ok": True, "id": payload["id"]}:
             self._verify_project(payload, observer, before, contents)
         if operation == "inspect_trash":

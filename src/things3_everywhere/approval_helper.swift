@@ -102,7 +102,7 @@ func symbol(for kind: String?) -> (String, NSColor) {
     case "create_projects": return ("folder.fill.badge.plus", .systemBlue)
     case "create_areas": return ("square.stack.fill", .systemTeal)
     case "create_tags": return ("tag.fill", .systemOrange)
-    case "edit_tasks", "edit_projects", "edit_areas": return ("pencil.circle.fill", .systemBlue)
+    case "edit_tasks", "edit_projects", "edit_areas", "edit_tags": return ("pencil.circle.fill", .systemBlue)
     case "schedule_tasks": return ("calendar.circle.fill", .systemRed)
     case "change_deadlines": return ("flag.fill", .systemRed)
     case "move_tasks", "move_projects": return ("arrow.right.circle.fill", .systemIndigo)

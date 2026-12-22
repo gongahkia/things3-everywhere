@@ -369,7 +369,7 @@ class SchedulingTests(unittest.TestCase):
             self.assertFalse(summary(bad))
 
     def test_tool_inventory_and_operation_descriptor_are_honest(self):
-        self.assertEqual(len(TOOL_DEFINITIONS), 34)
+        self.assertEqual(len(TOOL_DEFINITIONS), 35)
         model = operation_capabilities(WritePolicy(False))
         descriptor = model['operations']['read.activation_date']
         self.assertEqual(descriptor['authorization'], 'read_only')
@@ -646,7 +646,7 @@ class SchedulingProtocolTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         report = json.loads(result.stdout)
         self.assertEqual(report['status'], 'PASS')
-        self.assertEqual(report['checks']['diagnostics']['tools'], 34)
+        self.assertEqual(report['checks']['diagnostics']['tools'], 35)
         self.assertTrue(report['checks']['detail_batch_agreement']['exact_ids'])
         self.assertEqual(report['checks']['semantic_controls']['ui_when_equivalence'], 'INCOMPLETE')
         self.assertEqual(result.stderr, '')

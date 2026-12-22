@@ -37,11 +37,11 @@ async def timed_list(session, name, args, *, include_notes):
 async def check_session(session, checks, *, include_notes=False):
     await session.initialize()
     listed = (await session.list_tools()).tools
-    require(len(listed) == 34)
+    require(len(listed) == 35)
     require({t.name: t.inputSchema for t in listed} == {t['name']: t['inputSchema'] for t in TOOL_DEFINITIONS})
     info = await call(session, 'things_server_info', {'compact': True})
     require(info['schema_version'] == SCHEMA_VERSION and info['writes_enabled'] is False)
-    checks['schema'] = {'status': 'PASS', 'schema_version': SCHEMA_VERSION, 'tools': 34, 'writes_enabled': False}
+    checks['schema'] = {'status': 'PASS', 'schema_version': SCHEMA_VERSION, 'tools': 35, 'writes_enabled': False}
     if not include_notes:
         checks['note_comparisons'] = {'status': 'SKIPPED', 'reason': 'Note reads were not requested.'}
     candidate = None

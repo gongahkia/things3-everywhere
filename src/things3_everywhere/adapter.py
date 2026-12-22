@@ -468,6 +468,13 @@ class ThingsAppleScriptAdapter:
                               outcome="accepted_unverified", affected_id=id)
         return id
 
+    def update_tag(self, id, fields, execution):
+        response = self.transport.call("mutate_tag", {"id": id, "fields": fields, "execution": execution})
+        if response != {"ok": True, "id": id}:
+            raise BridgeError("WRITE_UNVERIFIED", "The native acknowledgment did not match the exact tag. Inspect Things before retrying.",
+                              outcome="accepted_unverified", affected_id=id)
+        return id
+
     def update_project(self, id, fields, status, parent, execution):
         response = self.transport.call("mutate_project", {
             "id": id, "fields": fields, "status": status, "parent_context": parent, "execution": execution,

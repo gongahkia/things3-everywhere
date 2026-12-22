@@ -264,8 +264,8 @@ TOOL_DEFINITIONS.extend([
                'Preview or put back one exact ' + kind + ' from Things\' Trash to where it was, like Put Back in Things. '
                + ('A task inside a project goes back into that project. ' if kind == 'task' else
                   'Its tasks come back with it. ') +
-               'Supports open, unscheduled items in Inbox, Anytime or an open project, with no area, heading or reminder; '
-               'others must be put back in Things. Execution requires approval for restore_' + kind + 's. '
+               'Its project, heading, area, start date and Someday come back too; This Evening comes back as Today. '
+               'Completed, canceled and repeating items and items with a reminder must be put back in Things. Execution requires approval for restore_' + kind + 's. '
                'Never retry an uncertain write.',
                object_schema({'id': ID, 'execution': EXECUTION}, ['id']), writing=True)
     for kind in ('task', 'project')])
@@ -306,12 +306,21 @@ TOOL_DEFINITIONS.extend([
                    'title': {'type': 'string', 'minLength': 1, 'maxLength': 500},
                    'tags': FIELDS['properties']['tags']}) | {'minProperties': 1},
                    'execution': EXECUTION}, ['id', 'fields']), writing=True),
+    definition('things_update_tag',
+               'Preview or change one exact tag: rename it (every item keeps it under the new name; preview reports how '
+               'many) or put it under another tag with parent_id. One field per execution. A name another tag already '
+               "uses is refused. Things' scripting cannot take a tag out of its parent again. Tags are never deleted. "
+               'Execution requires approval for edit_tags. Never retry an uncertain write.',
+               object_schema({'id': ID, 'fields': object_schema({
+                   'title': {'type': 'string', 'minLength': 1, 'maxLength': 80},
+                   'parent_id': ID}) | {'minProperties': 1},
+                   'execution': EXECUTION}, ['id', 'fields']), writing=True),
     definition('things_get_headings',
                "Read one project's headings (id, title, status, task counts) in Things' order from the local store. "
                'Read-only. Use a heading id as a creation destination to add a task under it.',
                object_schema({'id': ID}, ['id'])),
 ])
-METHODS.update({'things_update_area': 'update_area', 'things_get_headings': 'get_headings'})
+METHODS.update({'things_update_area': 'update_area', 'things_update_tag': 'update_tag', 'things_get_headings': 'get_headings'})
 TOOL_DEFINITIONS.append(definition(
     'things_create_task_under_heading',
     'Preview or create ONE task under an exact heading (from things_get_headings) of an open project. Fields: '
@@ -325,20 +334,20 @@ OUTLINE_TASK = object_schema({
     'type': {'const': 'task'}, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 500},
     'notes': {'type': 'string', 'maxLength': 10000}, 'deadline': FIELDS['properties']['deadline'],
     'when': {'type': 'string', 'pattern': '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$'},
-    'checklist': CHECKLIST}, ['type', 'title'])
+    'tags': FIELDS['properties']['tags'], 'checklist': CHECKLIST}, ['type', 'title'])
 OUTLINE_HEADING = object_schema({'type': {'const': 'heading'}, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 500}},
                                 ['type', 'title'])
 TOOL_DEFINITIONS.append(definition(
     'things_create_project_with_headings',
     'Preview or create ONE new project laid out in order: headings, and tasks under the heading before them '
-    '(tasks before the first heading sit at the top of the project). Project: title, optional notes, deadline, '
-    'when (today, anytime, someday or a date) and area_id. Tasks: title, optional notes, deadline, checklist and when '
-    '(including evening). At most 20 headings and 100 tasks; no tags. An open project with the same exact title '
+    '(tasks before the first heading sit at the top of the project). Project: title, optional notes, tags, deadline, '
+    'when (today, anytime, someday or a date) and area_id. Tasks: title, optional notes, tags, deadline, checklist and when '
+    '(including evening). At most 20 headings and 100 tasks; tags must already exist. An open project with the same exact title '
     'is refused. Created through one Things link, then the project, every heading and every task are checked '
     'by exact ID. Execution requires approval for create_projects. Never retry an uncertain write.',
     object_schema({'fields': object_schema({
         'title': {'type': 'string', 'minLength': 1, 'maxLength': 500}, 'notes': {'type': 'string', 'maxLength': 10000},
-        'deadline': FIELDS['properties']['deadline'],
+        'tags': FIELDS['properties']['tags'], 'deadline': FIELDS['properties']['deadline'],
         'when': {'type': 'string', 'pattern': '^(today|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$'}}, ['title']),
         'items': {'type': 'array', 'minItems': 1, 'maxItems': 120, 'items': {'anyOf': [OUTLINE_HEADING, OUTLINE_TASK]}},
         'area_id': ID, 'execution': EXECUTION}, ['fields', 'items']), writing=True))
@@ -377,6 +386,8 @@ def validate_call(name, arguments):
         v.creation_fields(arguments["fields"], {"kind": "project", "id": "Heading-project"})
     elif name == "things_update_area" and "fields" in arguments:
         v.area_update_fields(arguments["fields"])
+    elif name == "things_update_tag" and "fields" in arguments:
+        v.tag_update_fields(arguments["fields"])
     validator = BATCH_ENVELOPE if name == 'things_create_tasks' else VALIDATORS[name]
     if not validator.is_valid(arguments):
         raise BridgeError("INVALID_INPUT", "Arguments do not match the tool schema; unknown arguments are rejected.")

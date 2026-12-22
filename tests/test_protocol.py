@@ -276,7 +276,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(self.call('things_verify_manual_change', {'session_id': body['session_id']})[
             'structuredContent']['reason'], 'SESSION_CONSUMED')
         info = self.call('things_server_info', {})['structuredContent']
-        self.assertEqual(info['schema_version'], 'tranche39.1')
+        self.assertEqual(info['schema_version'], 'tranche39.2')
         self.assertFalse(info['writes_enabled'])
         self.assertEqual(info['handoffs']['active_sessions'], 0)
 
@@ -307,7 +307,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(self.call('things_verify_manual_change', {'session_id': body['session_id']})[
             'structuredContent']['reason'], 'SESSION_CONSUMED')
         info = self.call('things_server_info', {})['structuredContent']
-        self.assertEqual(info['schema_version'], 'tranche39.1')
+        self.assertEqual(info['schema_version'], 'tranche39.2')
         self.assertFalse(info['writes_enabled'])
         self.assertEqual(info['handoffs']['active_sessions'], 0)
 
@@ -357,10 +357,10 @@ class ProtocolTests(unittest.TestCase):
             tools = self.request('tools/list', {})['result']['tools']
             self.assertEqual(len(tools), len(TOOL_DEFINITIONS))
             first = self.call('things_server_info', {})['structuredContent']
-            self.assertEqual(first['schema_version'], 'tranche39.1')
+            self.assertEqual(first['schema_version'], 'tranche39.2')
             self.assertFalse(first['source']['disk_changed_since_start'])
             source = package / 'diagnostics.py'
-            source.write_text(source.read_text().replace("'tranche39.1'", "'synthetic-reconnected-schema'"))
+            source.write_text(source.read_text().replace("'tranche39.2'", "'synthetic-reconnected-schema'"))
             stale = self.call('things_server_info', {})['structuredContent']
             self.assertEqual(first['instance_id'], stale['instance_id'])
             self.assertEqual(first['schema_version'], stale['schema_version'])

@@ -294,6 +294,41 @@ class NativeSnapshot:
             raise _unavailable()
         return {row["uuid"]: row["title"] for row in rows}
 
+    def start_bucket(self, target):
+        """1 when a Today item sits in This Evening, else 0."""
+        row = self.db.execute("SELECT startBucket FROM main.TMTask WHERE uuid COLLATE BINARY = ?", (task_id(target),)).fetchone()
+        return 0 if row is None else row["startBucket"]
+
+    def tags(self):
+        """Every tag as {uuid: (title, parent uuid or None)}."""
+        columns = {row["name"]: row["type"] for row in self.db.execute("PRAGMA main.table_info('TMTag')")}
+        if any(columns.get(name) != "TEXT" for name in ("uuid", "title", "parent")):
+            raise _unavailable()
+        rows = self.db.execute("SELECT uuid, title, parent FROM main.TMTag LIMIT 501").fetchall()
+        if len(rows) > 500:
+            raise _unavailable()
+        return {row["uuid"]: (row["title"], row["parent"]) for row in rows}
+
+    def _tag_links(self):
+        columns = {row["name"]: row["type"] for row in self.db.execute("PRAGMA main.table_info('TMTaskTag')")}
+        if columns.get("tasks") != "TEXT" or columns.get("tags") != "TEXT":
+            raise _unavailable()
+
+    def tag_usage(self, tag):
+        """How many tasks and projects outside the Trash carry this exact tag themselves."""
+        self._tag_links()
+        row = self.db.execute(
+            """SELECT COALESCE(SUM(t.type = 0), 0) AS tasks, COALESCE(SUM(t.type = 1), 0) AS projects
+               FROM main.TMTaskTag AS link JOIN main.TMTask AS t ON t.uuid = link.tasks
+               WHERE link.tags COLLATE BINARY = ? AND t.trashed IS NOT 1""", (task_id(tag),)).fetchone()
+        return {"tasks": int(row["tasks"]), "projects": int(row["projects"])}
+
+    def item_tags(self, target):
+        """The uuids of the tags set on one exact item, without inherited ones."""
+        self._tag_links()
+        return {row["tags"] for row in self.db.execute(
+            "SELECT tags FROM main.TMTaskTag WHERE tasks COLLATE BINARY = ?", (task_id(target),))}
+
     def headings(self, project):
         """Headings of one project, in Things' order, with untrashed task counts."""
         project = task_id(project)

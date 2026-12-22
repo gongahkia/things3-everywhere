@@ -126,6 +126,20 @@ def area_update_fields(value) -> dict:
     return fields(value)
 
 
+def tag_update_fields(value) -> dict:
+    if type(value) is not dict or not value or set(value) - {"title", "parent_id"}:
+        raise BridgeError("UNSUPPORTED_FIELD", "Tag update accepts title or parent_id.")
+    result = {}
+    if "title" in value:
+        from .tag_creation import request_value
+        result["title"] = request_value({"title": value["title"]})["fields"]["title"]
+    if "parent_id" in value:
+        if value["parent_id"] is None:
+            raise BridgeError("UNSUPPORTED_FIELD", "Things' scripting cannot take a tag out of its parent. Do it in Things.")
+        result["parent_id"] = task_id(value["parent_id"])
+    return result
+
+
 def project_update_fields(value) -> dict:
     if type(value) is dict and set(value) & {"project_id", "destination"}:
         raise BridgeError("UNSUPPORTED_FIELD", "Project update accepts title, notes, tags, deadline, when, area_id and status.")

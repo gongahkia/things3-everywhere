@@ -38,7 +38,7 @@ class CapabilityTests(unittest.TestCase):
         for names in self.model['tools'].values():
             self.assertTrue(names)
             self.assertTrue(set(names) <= self.ops.keys())
-        self.assertEqual(len(self.model['tools']), 34)
+        self.assertEqual(len(self.model['tools']), 35)
 
     def test_public_definitions_are_preserved_exactly(self):
         # exclude the authorized sort/batch additions and normalize tranche20 projections;
@@ -198,7 +198,7 @@ class CapabilityTests(unittest.TestCase):
         self.assertFalse(self.ops['existing.replace_tags']['constraints']['manual_fallback'])
 
     def test_manual_and_automatic_cancel_have_separate_authorization(self):
-        self.assertEqual(len(self.ops), 74)
+        self.assertEqual(len(self.ops), 75)
         for step in ('prepare', 'reveal', 'verify'):
             descriptor = self.ops['manual.' + step]
             self.assertEqual(descriptor['constraints']['operations'],

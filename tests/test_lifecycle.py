@@ -300,7 +300,7 @@ class LifecycleTests(unittest.TestCase):
         for extra in ({'execute': True}, {'include_lifecycle_dates': 'true'}, {'filters': {**WINDOW, 'creation_from': '1999-01-01'}}):
             _, failed = dispatch(service, 'things_query_tasks', {'scope': LOGBOOK, 'filters': WINDOW, **extra})
             self.assertTrue(failed)
-        self.assertEqual(len(TOOL_DEFINITIONS), 34)
+        self.assertEqual(len(TOOL_DEFINITIONS), 35)
         self.assertTrue(all(op.startswith('workspace_') for op, _ in self.transport.calls))
 
     def test_transport_validates_history_and_retains_sanitized_property_errors(self):
@@ -351,7 +351,7 @@ class LifecycleProtocolChecks(unittest.TestCase):
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout)
         report = json.loads(result.stdout)
-        self.assertEqual(report['schema_version'], 'tranche39.1')
+        self.assertEqual(report['schema_version'], 'tranche39.2')
         self.assertEqual(report['checks']['completion']['pages'], 2)
         self.assertEqual(report['checks']['cancellation']['status'], 'PASS')
         self.assertEqual(result.stderr, '')

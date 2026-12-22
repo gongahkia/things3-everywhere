@@ -61,7 +61,7 @@ async def walk(session, args):
 async def check_session(session, checks, *, fake):
     await session.initialize()
     definitions = (await session.list_tools()).tools
-    require(len(definitions) == 34)
+    require(len(definitions) == 35)
     require({d.name: d.inputSchema for d in definitions} == {d['name']: d['inputSchema'] for d in TOOL_DEFINITIONS})
     info = await call(session, 'things_server_info', {'compact': True})
     again = await call(session, 'things_server_info', {'compact': True})
@@ -140,7 +140,7 @@ async def check_session(session, checks, *, fake):
 
 async def run(fake):
     report = {'source': 'synthetic' if fake else 'fresh_source_sdk_live_read_only',
-              'status': 'FAIL', 'schema_version': SCHEMA_VERSION, 'tools': 34, 'checks': {}}
+              'status': 'FAIL', 'schema_version': SCHEMA_VERSION, 'tools': 35, 'checks': {}}
     args = [str(ROOT / 'tests/fake_server.py')] if fake else ['-m', 'things3_everywhere.server']
     params = StdioServerParameters(command=sys.executable, args=args, cwd=str(ROOT),
                                   env={'THINGS_ALLOW_WRITES': 'false', 'TEST_ENABLE_FAKE_WRITES': 'false'})

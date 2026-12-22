@@ -15,7 +15,7 @@ from .capabilities import operation_capabilities
 from . import validation as v, workspace as w
 from .transport import find_app
 
-SCHEMA_VERSION = 'tranche39.1'
+SCHEMA_VERSION = 'tranche39.2'
 PACKAGE_VERSION = version('things3-everywhere')
 
 

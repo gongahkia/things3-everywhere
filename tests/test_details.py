@@ -172,7 +172,7 @@ class DetailTests(unittest.TestCase):
                 parent_record(record)
 
     def test_seventeen_tools_and_readonly_annotation(self):
-        self.assertEqual(len(TOOL_DEFINITIONS), 34)
+        self.assertEqual(len(TOOL_DEFINITIONS), 35)
         d = next(t for t in TOOL_DEFINITIONS if t['name'] == 'things_get_collection')
         self.assertTrue(d['annotations']['readOnlyHint'])
         self.assertFalse(d['annotations']['destructiveHint'])
