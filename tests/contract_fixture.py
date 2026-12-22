@@ -43,7 +43,12 @@ def before_delete(definitions):
     # Area moves for tasks, added with area edits.
     for tool in definitions:
         if tool['name'] == 'things_update_task':
-            area = tool['inputSchema']['properties']['fields']['properties'].pop('area_id', None)
+            fields = tool['inputSchema']['properties']['fields']['properties']
+            # Moves used to exclude projects in an area.
+            if 'project_id' in fields:
+                fields['project_id']['description'] = 'Move an open task from Inbox or an ordinary unfiled project into an exact open ordinary unfiled project.'
+                fields['destination']['description'] = 'Move an open unscheduled task from an ordinary unfiled project to Inbox.'
+            area = fields.pop('area_id', None)
             assert area is None or [option.get('type') for option in area['anyOf']] == ['string', 'null']
     # Start lists (today / anytime / someday, and evening on creation), added with Someday and This Evening.
     for tool in definitions:

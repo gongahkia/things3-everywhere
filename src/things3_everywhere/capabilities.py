@@ -259,7 +259,7 @@ def operation_capabilities(policy, *, approved_creation=False):
             preview=True, blockers=write_blockers + ['RECURRENCE_UNSAFE'], field=field,
             manual_fallback=operation in manual_operations,
             **(common if operation == 'rename' else {'shared_contract': 'existing.rename'}),
-            **({'destination': 'open_unfiled_ordinary_project_or_inbox'} if operation == 'move' else {}))
+            **({'destination': 'open_ordinary_project_or_inbox'} if operation == 'move' else {}))
     for step in ('prepare', 'reveal', 'verify'):
         add('things_' + step + '_manual_change', 'manual.' + step,
             authorization='explicit_user_action' if step == 'reveal' else 'read_only',

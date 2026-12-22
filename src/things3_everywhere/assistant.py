@@ -62,12 +62,16 @@ def _when_phrase(value):
     return lists.get(value, 'schedule ' + str(value))
 
 
-def _area_name(service, area_id):
+def _collection_name(service, kind, id):
     try:
-        body, failed = dispatch(service, 'things_get_collection', {'kind': 'area', 'id': area_id})
-        return _quote(body['collection']['name']) if not failed else area_id
+        body, failed = dispatch(service, 'things_get_collection', {'kind': kind, 'id': id})
+        return _quote(body['collection']['name']) if not failed else id
     except Exception:
-        return area_id
+        return id
+
+
+def _area_name(service, area_id):
+    return _collection_name(service, 'area', area_id)
 
 
 def describe(service, name, args, preview):
@@ -159,8 +163,10 @@ def describe(service, name, args, preview):
                 changes.append('set deadline ' + value if value else 'clear deadline')
             elif key == 'when':
                 changes.append(_when_phrase(value) if value else 'clear schedule')
-            elif key in ('project_id', 'destination'):
-                changes.append('move to ' + str(value if key == 'project_id' else value.get('id')))
+            elif key == 'project_id':
+                changes.append('move to project ' + _collection_name(service, 'project', value))
+            elif key == 'destination':
+                changes.append('move to ' + str(value.get('id')))
             elif key == 'area_id':
                 changes.append('move into area ' + _area_name(service, value) if value else 'take out of its area')
         return f"Update task {title}: " + ', '.join(changes)

@@ -264,7 +264,7 @@ this live adapter). A missing start-date field means unsupported, not unschedule
 | `when` | On update, schedule an open task without a reminder for a local date in `YYYY-MM-DD`. On creation, also `evening`, and dates from today on. |
 | `checklist` | On creation only: 1–100 item titles in order. |
 | `status` | Use `canceled` or `completed` on an open task and `open` on a completed or canceled task. |
-| `project_id` | Move an open task from Inbox or an open ordinary project without an area to another such project. Supply the exact destination ID. |
+| `project_id` | Move an open task into an open ordinary project, in an Area or not. It keeps its start, dates and checklist. Supply the exact destination ID. |
 | `destination` | Move an unheaded, open, unscheduled project task to Inbox with `{"kind":"builtin","id":"Inbox"}`. |
 
 Executed updates take one field at a time and verify the exposed unchanged

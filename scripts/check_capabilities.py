@@ -52,7 +52,7 @@ async def check_session(session):
     require(ops['create.project_container_fields']['execution_blockers'] == ['READ_ONLY'])
     require(ops['create.project_container_area']['constraints']['optional_fields_blocker'] == 'PROJECT_AREA_UNVERIFIED')
     require(ops['manual.prepare']['constraints']['operations'][-2:] == ['cancel', 'move'])
-    require(ops['existing.move']['constraints']['destination'] == 'open_unfiled_ordinary_project_or_inbox')
+    require(ops['existing.move']['constraints']['destination'] == 'open_ordinary_project_or_inbox')
     require(ops['manual.prepare']['constraints']['move'] == 'project_only_mocked_non_atomic_tag_changes_inconclusive')
     require(ops['existing.cancel']['acceptance'] == 'live_verified')
     require(ops['unsupported.delete_areas_tags']['implementation'] == 'unsupported')

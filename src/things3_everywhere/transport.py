@@ -180,18 +180,19 @@ class AppleScriptTransport:
                     raise BridgeError("DESTINATION_INELIGIBLE", "Only tasks outside projects can be moved into or out of an area.")
                 self._check_area_destination(db, row, fields["area_id"])
             if "project_id" in fields or "destination" in fields:
-                if row["heading"] is not None or row["area"] is not None or row["reminderTime"] is not None:
-                    raise BridgeError("DESTINATION_INELIGIBLE", "Use Things to move tasks filed under headings, directly in an area, or with a reminder.")
+                if row["heading"] is not None or row["reminderTime"] is not None:
+                    raise BridgeError("DESTINATION_INELIGIBLE", "Use Things to move tasks filed under headings or with a reminder.")
                 source = db.task(project_id) if project_id is not None else None
-                if (source is None and row["start"] != 0) or (
-                        source is not None and (source["status"] != 0 or source["area"] is not None)):
-                    raise BridgeError("DESTINATION_INELIGIBLE", "Movement requires Inbox or an open source project without an area.")
+                if source is not None and source["status"] != 0:
+                    raise BridgeError("DESTINATION_INELIGIBLE", "Movement requires an open source project.")
+                if source is None and "destination" in fields and row["start"] != 0:
+                    raise BridgeError("DESTINATION_INELIGIBLE", "Only a task in a project can be moved to Inbox.")
                 if "project_id" in fields:
                     destination = fields["project_id"]
                     dest = db.task(destination)
                     role = db.recurrence(destination, "project")
-                    if (role.own_role, role.project_role) != ("non_repeating", "no_project") or dest["status"] != 0 or dest["area"] is not None:
-                        raise BridgeError("DESTINATION_INELIGIBLE", "Movement requires an exact open ordinary destination project without an area.")
+                    if (role.own_role, role.project_role) != ("non_repeating", "no_project") or dest["status"] != 0:
+                        raise BridgeError("DESTINATION_INELIGIBLE", "Movement requires an exact open ordinary destination project.")
                 elif row["startDate"] is not None:
                     raise BridgeError("DESTINATION_INELIGIBLE", "Use Things to move a scheduled task to Inbox.")
             return observer, row
@@ -488,6 +489,12 @@ class AppleScriptTransport:
             if after is None or after["trashed"] != 0 or after["heading"] != before["heading"]:
                 raise ValueError()
             if "destination" in payload["fields"] and after["start"] != 0:
+                raise ValueError()
+            if "project_id" in payload["fields"] and (
+                    after["project"] != payload["fields"]["project_id"] or after["area"] is not None
+                    or after["start"] != (before["start"] or 1)  # an Inbox task lands in Anytime
+                    or any(after[key] != before[key] for key in (
+                        "startDate", "deadline", "checklistItemsCount", "openChecklistItemsCount"))):
                 raise ValueError()
             if "area_id" in payload["fields"] and (after["area"] != payload["fields"]["area_id"] or after["project"] is not None):
                 raise ValueError()

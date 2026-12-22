@@ -972,10 +972,8 @@ on run
                         else if changeName is "project_id" then
                             set destinationID to newValue as text
                             set originalProject to project of targetTask
-                            if originalProject is missing value then
-                                if (count of (to dos of list "Inbox" whose id is targetID)) is not 1 then error number 7121
-                            else if status of originalProject is not open or area of originalProject is not missing value then
-                                error number 7121
+                            if originalProject is not missing value then
+                                if status of originalProject is not open then error number 7121
                             end if
                             set destinations to projects whose id is destinationID
                             if (count of destinations) is not 1 then error number 7121
@@ -984,7 +982,7 @@ on run
                                 if class of destinationProject is not project or id of destinationProject is not destinationID then error number 7121
                                 if originalProject is not missing value and id of originalProject is destinationID then error number 7121
                             end considering
-                            if status of destinationProject is not open or area of destinationProject is not missing value then error number 7121
+                            if status of destinationProject is not open then error number 7121
                             set writeStarted to true
                             set project of targetTask to destinationProject
                         else if changeName is "destination" then
@@ -992,7 +990,7 @@ on run
                             if id of inboxList is not "TMInboxListSource" then error number 7121
                             set originalProject to project of targetTask
                             if originalProject is not missing value then
-                                if status of originalProject is not open or area of originalProject is not missing value then error number 7121
+                                if status of originalProject is not open then error number 7121
                                 set writeStarted to true
                                 move targetTask to inboxList
                             end if

@@ -46,9 +46,9 @@ UPDATE_FIELDS = {**FIELDS, "properties": {**FIELDS["properties"],
     "when": {"type": "string", "pattern": "^(today|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$",
              "description": "Schedule an open task for a local date, or move it to Today, Anytime or Someday. "
                             "This Evening can only be set when creating a task."},
-    "project_id": ID | {"description": "Move an open task from Inbox or an ordinary unfiled project into an exact open ordinary unfiled project."},
+    "project_id": ID | {"description": "Move an open task into this exact open ordinary project, in an area or not. Its start, dates and checklist stay."},
     "destination": object_schema({"kind": {"const": "builtin"}, "id": {"const": "Inbox"}}, ["kind", "id"]) |
-                   {"description": "Move an open unscheduled task from an ordinary unfiled project to Inbox."},
+                   {"description": "Move an open unscheduled task from an ordinary project to Inbox."},
     "area_id": {"anyOf": [ID | {"description": "Move an open task that is not in a project into this exact area (an Inbox task moves to Anytime)."},
                           {"type": "null", "description": "Take an open task out of its area; it stays in Anytime."}]}}}
 

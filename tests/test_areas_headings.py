@@ -65,6 +65,9 @@ class Store(unittest.TestCase):
         fields = request.get("fields", {})
         if request["operation"] == "mutate_area" and "title" in fields:
             run_sql(self.store, "UPDATE TMArea SET title=? WHERE uuid=?", fields["title"], request["id"])
+        elif "project_id" in fields:
+            run_sql(self.store, "UPDATE TMTask SET project=?, area=NULL, start=MAX(start, 1) WHERE uuid=?",
+                    fields["project_id"], request["id"])
         elif "area_id" in fields:
             run_sql(self.store, "UPDATE TMTask SET area=?, start=1 WHERE uuid=?", fields["area_id"], request["id"])
 
@@ -149,6 +152,56 @@ class AreaMoveTests(Store):
         self.effect = lambda request: run_sql(self.store, "UPDATE TMTask SET area='Area-a' WHERE uuid=?", request["id"])
         self.error("WRITE_UNVERIFIED", lambda: self.move_project("Project-a", "Area-b"))
         self.error("WRITE_UNVERIFIED", lambda: self.move_task("Inbox-task", "Area-b"))
+
+
+class ProjectMoveTests(Store):
+    """Moving tasks into projects, whether or not the source or destination is in an area."""
+
+    def move(self, id, project, **parent):
+        return self.transport().call("mutate_existing", {
+            "id": id, "fields": {"project_id": project}, "status": "open",
+            "parent_context": {"project_id": None, "area_id": None, **parent}, "execution": "execute"})
+
+    def test_into_and_out_of_a_project_in_an_area(self):
+        write(self.store, "Loose-dated", start=2, startDate=132000000, deadline=132000000)
+        for id, parent, start in (("Inbox-task", {}, 1), ("Loose-dated", {}, 2), ("Filed-task", {"area_id": "Area-a"}, 1),
+                                  ("Project-task", {"project_id": "Project-a"}, 1)):
+            with self.subTest(id=id):
+                self.assertEqual(self.move(id, "Filed-project", **parent), {"ok": True, "id": id})
+                with NativeObserver(self.store).snapshot() as db:
+                    row = db.task(id)
+                self.assertEqual((row["project"], row["area"], row["start"]), ("Filed-project", None, start))
+        self.move("Project-task", "Project-a", project_id="Filed-project")
+        self.assertEqual(self.policy.dispatched, ["move_tasks"] * 5)
+
+    def test_refused_before_anything_is_sent(self):
+        write(self.store, "Reminder", start=1, reminderTime=36000)
+        self.error("DESTINATION_INELIGIBLE", lambda: self.move("Inbox-task", "Closed-project"))
+        self.error("DESTINATION_INELIGIBLE", lambda: self.move("Under-a", "Filed-project", project_id="Project-a"))
+        self.error("DESTINATION_INELIGIBLE", lambda: self.move("Reminder", "Filed-project"))
+        self.error("TASK_STATE_CHANGED", lambda: self.move("Filed-task", "Filed-project"))
+        self.error("DESTINATION_INELIGIBLE", lambda: self.transport().call("mutate_existing", {
+            "id": "Filed-task", "fields": {"destination": {"kind": "builtin", "id": "Inbox"}}, "status": "open",
+            "parent_context": {"project_id": None, "area_id": "Area-a"}, "execution": "execute"}))
+        self.assertEqual(self.scripts, [])
+
+    def test_a_move_that_changes_the_start_or_misses_is_unverified(self):
+        write(self.store, "Loose-dated", start=2, startDate=132000000)
+        moved = self.effect
+
+        def loses_date(request):
+            moved(request)
+            run_sql(self.store, "UPDATE TMTask SET startDate=NULL WHERE uuid=?", request["id"])
+        self.effect = loses_date
+        self.error("WRITE_UNVERIFIED", lambda: self.move("Loose-dated", "Filed-project"))
+        self.effect = None
+        self.error("WRITE_UNVERIFIED", lambda: self.move("Inbox-task", "Filed-project"))
+
+    def test_approval_names_the_project(self):
+        with patch.object(assistant, "dispatch", return_value=({"collection": {"name": "Launch"}}, False)), \
+                patch.object(assistant, "_task_title", return_value='"Pack"'):
+            self.assertEqual(assistant.describe(None, "things_update_task", {"id": "T", "fields": {"project_id": "P"}}, {}),
+                             'Update task "Pack": move to project "Launch"')
 
 
 class HeadingTests(Store):

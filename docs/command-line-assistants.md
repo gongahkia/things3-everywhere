@@ -94,6 +94,12 @@ another tag with `parent_id` (`edit_tags`). A name another tag already uses, in
 any case, is refused. Things' scripting cannot take a tag out of its parent
 again, so the approval window says so. Tags are never deleted.
 
+Moving tasks: `project_id` on `things_update_task` moves a task into any open
+ordinary project, whether or not that project is in an area (`move_tasks`). The
+task can come from the Inbox, an area, no list at all, or another project, and
+keeps its start, dates and checklist; an Inbox task lands in Anytime. Tasks under
+a heading or with a reminder have to be moved in Things.
+
 Headings: `things_get_headings` lists a project's headings, in order, with task
 counts. `things_create_task_under_heading` creates one task under an exact
 heading of an open project (`create_tasks`), through a Things link, and checks
