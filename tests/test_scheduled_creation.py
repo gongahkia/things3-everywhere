@@ -40,7 +40,8 @@ def normalize_scheduled_definitions(definitions):
             when = tool['inputSchema']['properties']['fields']['properties'].pop('when')
             # start lists (evening, anytime, someday) were added later; today and dates stay as before.
             assert when['pattern'] in ('^(today|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
-                                       '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$')
+                                       '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
+                                       '^((today|evening|[0-9]{4}-[0-9]{2}-[0-9]{2})(@([01][0-9]|2[0-3]):[0-5][0-9])?|anytime|someday)$')
             # contract_fixture restores the wording from before dates and checklists could execute.
             suffix = next(x for x in (OLD_SCHEDULE_SUFFIX, SCHEDULE_PREVIEW_SUFFIX) if tool['description'].endswith(x))
             tool['description'] = tool['description'][:-len(suffix)]
@@ -73,7 +74,7 @@ class ScheduledRequestTests(unittest.TestCase):
         adapter = Mock()
         # evening, anytime and someday became start lists; see test_start_lists.
         for value in (None, False, True, 0, [], {}, '', 'Today', ' today', 'tomorrow', '2031-02-29', '2032-13-01', '0000-01-01', '2032-2-29',
-                      '2032-02-29T00:00:00+08:00', 'today@6pm', '2032-02-29@18:00', 'in 3 days'):
+                      '2032-02-29T00:00:00+08:00', 'today@6pm', '2032-02-29@25:00', '2032-02-29@6pm', 'someday@18:00', 'in 3 days'):
             with self.subTest(value=value), self.assertRaises(BridgeError):
                 ThingsService(adapter).create_task({**FIELDS, 'when': value})
         self.assertEqual(adapter.mock_calls, [])

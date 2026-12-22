@@ -7,7 +7,7 @@ below it is checked afterwards against the local store, by that exact ID. One di
 retried; an unconfirmed result is reported, never repaired.
 """
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 import json
 import os
 from pathlib import Path
@@ -25,7 +25,23 @@ DATA_BYTES = 60000
 TASK_KEYS = {'title', 'notes', 'tags', 'deadline', 'when', 'checklist'}
 
 
+def split_start(when):
+    """('evening', '18:00') from "evening@18:00"; the time is None without a reminder."""
+    base, _, time = when.partition('@')
+    return base, time or None
+
+
+def reminder_value(time):
+    """Things' packed reminder time (hour << 26 | minute << 20)."""
+    if time is None:
+        return None
+    hour, minute = map(int, time.split(':'))
+    return hour << 26 | minute << 20
+
+
 def _when(value, allowed, field_name='when'):
+    if type(value) is str and '@' in value and 'evening' in allowed:
+        return future_start(v.creation_when(value))
     if type(value) is str and value in allowed:
         return value
     return future_start(v.iso_date(value, field_name))
@@ -33,9 +49,13 @@ def _when(value, allowed, field_name='when'):
 
 def future_start(when):
     """Things silently files a past start under Today, so a past date is refused before dispatch."""
+    when_given = when
+    when, time = split_start(when)
+    if time and (when in ('today', 'evening') or when == date.today().isoformat()) and time <= datetime.now().strftime('%H:%M'):
+        v.invalid('That reminder time has already passed today.')
     if when not in TASK_STARTS and when < date.today().isoformat():
         v.invalid('when is in the past; Things would put it in Today. Use today or a later date.')
-    return when
+    return when_given
 
 
 def _task_item(value, index):
@@ -95,6 +115,8 @@ def outline_request(fields, items, area_id=None):
 
 def _todo(fields):
     attributes = {key: fields[key] for key in ('title', 'notes', 'deadline', 'when') if key in fields}
+    if fields.get('when', '').startswith('today@'):
+        attributes['when'] = date.today().isoformat() + fields['when'][5:]  # the documented form is a date and a time
     if fields.get('tags'):
         attributes['tags'] = list(fields['tags'])
     if fields.get('checklist'):
@@ -216,6 +238,9 @@ class JSONTransport(ProjectURLTransport):
 def start_ok(row, when, today=None):
     from .native_observer import start_matches, things_date
     today = today or date.today()
+    when, time = split_start(when)
+    if row['reminderTime'] != reminder_value(time):
+        return False
     if when == 'evening':
         return row['start'] == 1 and row['startBucket'] == 1 and things_date(row['startDate']) == today.isoformat()
     return start_matches(row, when, today) and (when in ('anytime', 'someday') or row['startBucket'] == 0)
@@ -227,7 +252,7 @@ def checklist_ok(db, task_id, fields):
     return [item['title'] for item in items] == fields.get('checklist', []) and all(item['status'] == 0 for item in items)
 
 
-ROW = 'SELECT uuid, type, status, trashed, title, notes, deadline, start, startDate, startBucket, area, project, heading FROM main.TMTask'
+ROW = 'SELECT uuid, type, status, trashed, title, notes, deadline, start, startDate, startBucket, reminderTime, area, project, heading FROM main.TMTask'
 
 
 def _matches(row, item, kind):
@@ -310,7 +335,7 @@ def _same_tasks(db, actual, expected):
         return _matches(row, item, 0) and checklist_ok(db, row['uuid'], item) and tags_ok(db, row['uuid'], item)
 
     def is_later(item):
-        when = item.get('when')
+        when = item.get('when') and split_start(item['when'])[0]
         return when == 'someday' or (when is not None and when not in TASK_STARTS and when > date.today().isoformat())
     current, wanted = [row for row in actual if row['start'] != 2], [item for item in expected if not is_later(item)]
     if len(current) != len(wanted) or not all(same(row, item) for row, item in zip(current, wanted)):

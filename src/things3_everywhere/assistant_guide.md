@@ -61,8 +61,10 @@ Put all related changes, up to 25, in **one** list, so the person approves them 
 - `ids` in place of `id` does the same to up to 100 items.
 - `fields`: title, notes, tags, deadline, when, status, checklist. notes and tags
   replace what is there; use `append_notes`, `add_tags` and `remove_tags` to keep the rest.
-- `when` is when to start (`today`, `evening`, `anytime`, `someday` or a date);
-  `deadline` is when it is due.
+- `when` is when to start (`today`, `evening`, `anytime`, `someday` or a date). On a
+  new task, add a reminder time like this: `2030-05-01@14:00` or `today@18:00`.
+- `deadline` is when it is due.
+- `dates` in place of `when` on a new task makes one separate task per date.
 - A new project can take `items`: headings (`{"type": "heading", "title": ...}`) and
   tasks, in order.
 
@@ -71,9 +73,17 @@ or canceling when the person means "done" or "won't do". Completing or canceling
 project also closes its open tasks, and reopening it does not reopen them; the
 description of the change says how many.
 
-Things or the bridge does not allow: changing the checklist of an existing task,
+A description ending in `[already …]` means that part is already so and is not written
+again. A note that a task with the same or a similar name is already open is worth asking
+about first.
+
+Things does not let anything else create a repeating task. For a fixed run, use `dates`.
+Otherwise create one task and ask the person to select it in Things and choose
+Items > Repeat.
+
+Things or the bridge does not allow: ticking or changing the checklist of an existing task,
 adding headings to an existing project, moving a task under a heading, moving an
-existing item to This Evening, changing repeating tasks, setting reminders, deleting
+existing item to This Evening, changing repeating tasks, reminders on existing items, deleting
 areas or tags, and taking a tag out of its parent. Tell the person to do those in
 Things.
 

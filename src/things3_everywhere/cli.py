@@ -267,7 +267,10 @@ def main():
                 # command-line writes always need Touch ID: a plan, or an active session.
                 result, failed = execute_call(live_service(mcp=True), args.tool, arguments)
             else:
-                result, failed = dispatch(live_service(read_only=True), args.tool, arguments)
+                # checking changes needs the permission-managed service, which verifies targets in full; it
+                # still cannot write without an approval.
+                service = live_service(mcp=True) if args.tool == "things_change" else live_service(read_only=True)
+                result, failed = dispatch(service, args.tool, arguments)
                 if (args.tool in WRITE_TOOLS and isinstance(result, dict)
                         and isinstance(result.get("execution_blockers"), list)
                         and os.environ.get("THINGS_PERMISSION_PROFILE") != "read-only"

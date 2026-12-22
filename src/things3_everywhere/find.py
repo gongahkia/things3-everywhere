@@ -7,6 +7,7 @@ The rule that an item due today appears in Today follows Things' documented beha
 
 from datetime import date, datetime
 import json
+import plistlib
 
 from . import validation as v
 from .errors import BridgeError
@@ -17,8 +18,8 @@ TYPES = ('task', 'project', 'heading', 'area', 'tag')
 LISTS = ('inbox', 'today', 'anytime', 'upcoming', 'someday', 'logbook', 'trash')
 STATUSES = ('open', 'completed', 'canceled')
 PROPERTIES = ('notes', 'tags', 'deadline', 'when', 'checklist', 'parent', 'reminder', 'open_tasks', 'repeats')
-GROUPS = ('type', 'list', 'status', 'area', 'project', 'heading', 'tag') + ('deadline', 'when', 'completed', 'created', 'modified')
-DATES = ('deadline', 'when', 'completed', 'created', 'modified')
+GROUPS = ('type', 'list', 'status', 'area', 'project', 'heading', 'tag') + ('deadline', 'when', 'completed', 'created', 'modified', 'last_activity')
+DATES = ('deadline', 'when', 'completed', 'created', 'modified', 'last_activity')
 SORTS = ('position', 'title') + DATES
 KIND = {0: 'task', 1: 'project', 2: 'heading'}
 MAX_ROWS = 100_000
@@ -26,13 +27,17 @@ MAX_LIMIT = 200
 MAX_IDS = 25
 CONTENTS = 100
 MAX_GROUPS = 400
+CLOSED = 50
 RESULT_BYTES = 512 * 1024
 COLUMNS = {'uuid': 'TEXT', 'leavesTombstone': 'INTEGER', 'type': 'INTEGER', 'status': 'INTEGER', 'trashed': 'INTEGER', 'title': 'TEXT',
            'notes': 'TEXT', 'start': 'INTEGER', 'startDate': 'INTEGER', 'startBucket': 'INTEGER',
            'reminderTime': 'INTEGER', 'deadline': 'INTEGER', 'deadlineSuppressionDate': 'INTEGER',
            'creationDate': 'REAL', 'userModificationDate': 'REAL', 'stopDate': 'REAL', 'index': 'INTEGER',
            'project': 'TEXT', 'heading': 'TEXT', 'area': 'TEXT', 'checklistItemsCount': 'INTEGER',
-           'openChecklistItemsCount': 'INTEGER', 'rt1_repeatingTemplate': 'TEXT', 'rt1_recurrenceRule': 'BLOB'}
+           'openChecklistItemsCount': 'INTEGER', 'rt1_repeatingTemplate': 'TEXT', 'rt1_recurrenceRule': 'BLOB',
+           'rt1_nextInstanceStartDate': 'INTEGER', 'rt1_instanceCreationPaused': 'INTEGER'}
+# calendar units in a repeat rule, as confirmed against the dates of past copies.
+UNITS = {16: 'day', 256: 'week', 8: 'month', 4: 'year'}
 TABLES = {'TMTask': COLUMNS, 'TMArea': {'uuid': 'TEXT', 'title': 'TEXT', 'index': 'INTEGER'},
           'TMTag': {'uuid': 'TEXT', 'title': 'TEXT', 'parent': 'TEXT', 'index': 'INTEGER'},
           'TMTaskTag': {'tasks': 'TEXT', 'tags': 'TEXT'}, 'TMAreaTag': {'areas': 'TEXT', 'tags': 'TEXT'}}
@@ -40,6 +45,18 @@ TABLES = {'TMTask': COLUMNS, 'TMArea': {'uuid': 'TEXT', 'title': 'TEXT', 'index'
 
 def _day(stamp):
     return None if not stamp else datetime.fromtimestamp(stamp).date().isoformat()
+
+
+def _interval(rule):
+    """'every 2 weeks' for a rule this bridge can read with certainty, else True."""
+    try:
+        rule = plistlib.loads(bytes(rule))
+        unit, every = UNITS.get(rule['fu']), rule['fa']
+        if rule['rrv'] == 4 and rule['tp'] == 0 and unit and type(every) is int and every > 0:
+            return f'every {unit}' if every == 1 else f'every {every} {unit}s'
+    except Exception:
+        pass
+    return True
 
 
 class Library:
@@ -63,7 +80,9 @@ class Library:
                       for row in self.db.execute('SELECT uuid, title, "index" FROM main.TMArea')}
         self.tags = {row['uuid']: {**dict(row), 'kind': 'tag'}
                      for row in self.db.execute('SELECT uuid, title, parent, "index" FROM main.TMTag')}
-        self.links, self._open = {}, None
+        self.rules = {row['uuid']: _interval(row['rule']) for row in self.db.execute(
+            'SELECT uuid, rt1_recurrenceRule AS rule FROM main.TMTask WHERE rt1_recurrenceRule IS NOT NULL')}
+        self.links, self._open, self._active = {}, None, None
         for table, column in (('TMTaskTag', 'tasks'), ('TMAreaTag', 'areas')):
             for row in self.db.execute(f'SELECT {column} AS item, tags FROM main.{table}'):
                 if row['tags'] in self.tags:
@@ -77,6 +96,22 @@ class Library:
                     for parent in self.ancestors(item):
                         self._open[parent['uuid']] = self._open.get(parent['uuid'], 0) + 1
         return self._open.get(project['uuid'], 0)
+
+    def last_activity(self, record):
+        """Latest creation, edit or completion of the item or anything inside it."""
+        if self._active is None:
+            self._active = {}
+            for item in self.items.values():
+                if self.trashed(item):
+                    continue
+                latest = max(item[key] or 0 for key in ('creationDate', 'userModificationDate', 'stopDate'))
+                for holder in (item, *self.ancestors(item)):
+                    self._active[holder['uuid']] = max(self._active.get(holder['uuid'], 0), latest)
+        return _day(self._active.get(record['uuid']))
+
+    def next_date(self, record):
+        """When a repeating item next appears, if Things has one planned."""
+        return things_date(record['rt1_nextInstanceStartDate']) if record['has_rule'] and not record['rt1_instanceCreationPaused'] else None
 
     def record(self, id):
         return self.items.get(id) or self.areas.get(id) or self.tags.get(id)
@@ -133,9 +168,10 @@ class Library:
     def dates(self, record):
         if 'status' not in record:
             return {}
-        return {'deadline': things_date(record['deadline']), 'when': things_date(record['startDate']),
+        return {'deadline': things_date(record['deadline']), 'when': things_date(record['startDate']) or self.next_date(record),
                 'completed': _day(record['stopDate']) if record['status'] != 0 else None,
-                'created': _day(record['creationDate']), 'modified': _day(record['userModificationDate'])}
+                'created': _day(record['creationDate']), 'modified': _day(record['userModificationDate']),
+                'last_activity': self.last_activity(record)}
 
     def tag_names(self, record):
         return sorted(self.tags[tag]['title'] for tag in self.links.get(record['uuid'], ()))
@@ -160,7 +196,7 @@ class Library:
         if name == 'parent':
             return bool(self.ancestors(record))
         if name == 'when':
-            return record.get('startDate') is not None
+            return record.get('startDate') is not None or bool(record.get('has_rule') and self.next_date(record))
         if name == 'reminder':
             return record.get('reminderTime') is not None
         return bool(record.get({'notes': 'note_length', 'checklist': 'checklistItemsCount'}.get(name, name)))
@@ -179,19 +215,23 @@ class Library:
         lists = self.lists(record)
         if lists:
             result['list'] = lists[0]
+        if record['kind'] == 'task' and any(p['kind'] == 'project' and p['start'] == 2 for p in self.ancestors(record)):
+            result['project_not_active'] = True  # its project waits in Someday or Upcoming, so no list shows it
+        if record['reminderTime'] is not None:
+            result['reminder'] = f"{record['reminderTime'] >> 26:02d}:{record['reminderTime'] >> 20 & 63:02d}"
         if 'today' in lists and record['startBucket'] == 1:
             result['evening'] = True
         dates = self.dates(record)
         result.update({key: dates[key] for key in dict.fromkeys(('when', 'deadline', 'completed', *show)) if dates[key]})
         if record['kind'] == 'project':
-            result['open_tasks'] = self.open_tasks(record)
+            result.update(open_tasks=self.open_tasks(record), last_activity=dates['last_activity'])
         if record['note_length']:
             result['has_notes'] = True
         if record['checklistItemsCount']:
             total = record['checklistItemsCount']
             result['checklist'] = f"{total - (record['openChecklistItemsCount'] or 0)}/{total} done"
         if self.has(record, 'repeats'):
-            result['repeats'] = True
+            result['repeats'] = self.rules.get(record['uuid'], True)
         return result
 
     def notes(self, ids=None):
@@ -200,6 +240,12 @@ class Library:
             return dict(tuple(row) for row in self.db.execute(query))
         marks = ','.join('?' * len(ids))
         return dict(tuple(row) for row in self.db.execute(f'{query} AND uuid IN ({marks})', tuple(ids)))
+
+    def checklists(self):
+        found = {}
+        for row in self.db.execute('SELECT task, title FROM main.TMChecklistItem WHERE title IS NOT NULL'):
+            found.setdefault(row['task'], []).append(row['title'])
+        return {task: '\n'.join(titles) for task, titles in found.items()}
 
     def contents(self, record):
         """Direct and nested untrashed items of a project, heading, area or tag, in Things' order."""
@@ -249,7 +295,7 @@ def _groups(library, found, by):
 
 
 def find(library, *, types=None, text=None, count_by=None, list=None, inside=None, status=None, tags_all=(),
-         tags_any=(), has=(), lacks=(), sort='position', descending=False, limit=50, offset=0, **ranges):
+         tags_any=(), tags_none=(), has=(), lacks=(), sort='position', descending=False, limit=50, offset=0, **ranges):
     if inside is not None and library.record(v.task_id(inside)) is None:
         raise BridgeError('ITEM_NOT_FOUND', 'Nothing has the ID given as "in". It takes an ID, not a name: find the project, area, heading or tag first.')
     if types is None:
@@ -257,7 +303,7 @@ def find(library, *, types=None, text=None, count_by=None, list=None, inside=Non
     by_name = {}
     for tag in library.tags.values():
         by_name.setdefault((tag['title'] or '').casefold(), set()).add(tag['uuid'])
-    for name in (*tags_all, *tags_any):
+    for name in (*tags_all, *tags_any, *tags_none):
         if name.casefold() not in by_name:
             raise BridgeError('TAG_NOT_FOUND', f'There is no tag "{name[:80]}". List tags with types=["tag"].')
     ranges = {name: _range(value, name) for name, value in ranges.items()}
@@ -265,7 +311,8 @@ def find(library, *, types=None, text=None, count_by=None, list=None, inside=Non
     if status is None:
         status = 'any' if list in ('logbook', 'trash') or 'completed' in ranges else 'open'
     words = text.casefold().split() if text is not None else []
-    notes = library.notes() if words else {}
+    notes, checklists = (library.notes(), library.checklists()) if words else ({}, {})
+    undated = dict.fromkeys(ranges, 0)
 
     def matches(record):
         if record['kind'] not in types:
@@ -280,12 +327,13 @@ def find(library, *, types=None, text=None, count_by=None, list=None, inside=Non
         if inside is not None and all(parent['uuid'] != inside for parent in library.ancestors(record)):
             return False
         if words:
-            content = ((record['title'] or '') + '\n' + notes.get(record['uuid'], '')).casefold()
+            content = '\n'.join((record['title'] or '', notes.get(record['uuid'], ''), checklists.get(record['uuid'], ''))).casefold()
             if any(word not in content for word in words):
                 return False
-        if tags_all or tags_any:
+        if tags_all or tags_any or tags_none:
             tags = library.effective_tags(record)
-            if any(not by_name[name.casefold()] & tags for name in tags_all) or (
+            if any(not by_name[name.casefold()] & tags for name in tags_all) or any(
+                    by_name[name.casefold()] & tags for name in tags_none) or (
                     tags_any and not any(by_name[name.casefold()] & tags for name in tags_any)):
                 return False
         if any(not library.has(record, name) for name in has) or any(library.has(record, name) for name in lacks):
@@ -293,6 +341,8 @@ def find(library, *, types=None, text=None, count_by=None, list=None, inside=Non
         dates = library.dates(record) if ranges else {}
         for name, (first, last) in ranges.items():
             value = dates.get(name)
+            if value is None and dates:
+                undated[name] += 1
             if value is None or (first and value < first) or (last and value > last):
                 return False
         return True
@@ -307,13 +357,26 @@ def find(library, *, types=None, text=None, count_by=None, list=None, inside=Non
         found = dated + [r for r in found if not library.dates(r).get(sort)]
     elif descending:
         found.reverse()
+    # every item should have these; saying nothing would make a gap look like "nothing found".
+    unknown = [f'{undated[name]} other items have no {name} date, so they could not be checked'
+               for name in ('created', 'modified') if undated.get(name)]
+    extra = {'note': '; '.join(unknown) + '.'} if unknown else {}
     if count_by is not None:
-        return _limited({'items': [], 'count': 0, 'total': len(found), 'next_offset': None,
+        return _limited({**extra, 'items': [], 'count': 0, 'total': len(found), 'next_offset': None,
                          'groups': _groups(library, found, count_by)})
     show = [name for name in DATES if name in ranges or name == sort]
     page = found[offset:offset + limit]
+
+    def shown(record):
+        row = library.row(record, show)
+        missing = [word for word in words if word not in (record['title'] or '').casefold()]
+        for source, texts in (('notes', notes), ('checklist', checklists)):
+            line = next((line for line in texts.get(record['uuid'], '').splitlines() for word in missing if word in line.casefold()), None)
+            if line is not None:
+                row.setdefault('matched', {})[source] = line.strip()[:200]
+        return row
     more = offset + len(page) < len(found)
-    return _limited({'items': [library.row(record, show) for record in page], 'count': len(page), 'total': len(found),
+    return _limited({**extra, 'items': [shown(record) for record in page], 'count': len(page), 'total': len(found),
                      'next_offset': offset + len(page) if more else None})
 
 
@@ -329,11 +392,9 @@ def get(library, snapshot, ids):
         if 'status' in record:
             item['notes'] = notes.get(id, '')
             dates = library.dates(record)
-            item.update(created=dates['created'], modified=dates['modified'])
+            item.update(created=dates['created'], modified=dates['modified'], last_activity=dates['last_activity'])
             if library.hidden(record):
                 item['hidden'] = 'Inside something that is in the Trash.'
-            if record['reminderTime'] is not None:
-                item['has_reminder'] = True
         if record['kind'] == 'task' and record['checklistItemsCount']:
             item['checklist'] = [{'title': row['title'], 'status': CHECKLIST_STATUS.get(row['status'], 'open')}
                                  for row in snapshot.checklist(id)]
@@ -344,6 +405,11 @@ def get(library, snapshot, ids):
             still_open = [r for r in inside if r.get('status', 0) == 0]
             item['contents'] = [library.row(r) for r in still_open[:CONTENTS]]
             item['open_items'], item['closed_items'] = len(still_open), len(inside) - len(still_open)
+            closed = sorted((r for r in inside if r.get('status', 0) != 0), key=lambda r: r['stopDate'] or 0, reverse=True)
+            if closed:
+                item['closed'] = [library.row(r) for r in closed[:CLOSED]]  # latest first
+            if len(closed) > CLOSED:
+                item['more_closed'] = f'Latest {CLOSED} shown. Use things_find with "in" set to this ID and status any.'
             if len(still_open) > CONTENTS:
                 item['more'] = f'First {CONTENTS} shown. Use things_find with "in" set to this ID for the rest.'
         items.append(item)

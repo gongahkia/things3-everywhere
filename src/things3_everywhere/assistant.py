@@ -240,7 +240,7 @@ def plan(service, request, approvals=None):
         saved = approvals.save_plan(steps)
         return {'outcome': 'planned', 'plan_id': saved['id'], 'expires_at': iso(saved['expires_at']), 'mutated': False,
                 'capabilities': capabilities,
-                'approval': 'covered_by_session' if approvals.session_covers(capabilities) else 'touch_id_on_apply',
+                'approval': 'not_needed' if not capabilities else 'covered_by_session' if approvals.session_covers(capabilities) else 'touch_id_on_apply',
                 'changes': [step['change'] for step in preview['changes']], 'previews': preview['changes'],
                 'next': f"things3-everywhere apply {saved['id']}"}
     reviewed = review(service, steps)
@@ -306,11 +306,13 @@ def apply(service, plan_id, approvals=None):
 def _apply_changes(service, plan_id, steps, approvals):
     prepared = changes.prepare(service, steps)
     capabilities, policy = changes.capabilities(prepared), service.policy
+    if not capabilities:
+        approvals.consume(plan_id)
+        return {'plan_id': plan_id, 'approval': 'not_needed', **changes.execute(service, prepared, None)}
     policy.request_scope(capabilities)
     in_session = approvals.session_covers(capabilities)
     if not in_session:
-        approvals.approve_plan(plan_id, steps, [step['summary'] for step in prepared],
-                               [step['calls'][0].capability for step in prepared])
+        approvals.approve_plan(plan_id, steps, *changes.to_approve(prepared))
     approvals.consume(plan_id)
     policy.grant(policy.generation, capabilities, None)
 

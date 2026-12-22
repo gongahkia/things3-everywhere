@@ -188,12 +188,23 @@ def existing_when(value):
     if value == "evening":
         raise BridgeError("UNSUPPORTED_FIELD", "This Evening can only be set when creating a task (when=evening). "
                           "Things' scripting cannot move an existing item to This Evening; use today, or Things itself.")
+    if type(value) is str and '@' in value:
+        raise BridgeError("UNSUPPORTED_FIELD", "A reminder time can only be set when creating a task. Set it in Things for an existing item.")
     if type(value) is str and value in START_LISTS:
         return value
     return iso_date(value, "when")
 
 
+REMINDER = re.compile(r'(today|evening|\d{4}-\d{2}-\d{2})@((?:[01]\d|2[0-3]):[0-5]\d)', re.ASCII)
+
+
 def creation_when(value):
+    """A start for a new task: a list, a date, or either with a reminder time ("2030-05-01@14:00")."""
+    timed = REMINDER.fullmatch(value) if type(value) is str else None
+    if timed:
+        if timed[1][0].isdigit():
+            iso_date(timed[1], 'when')
+        return value
     if type(value) is str and value in ('today', 'evening', 'anytime', 'someday'):
         return value
     return iso_date(value, 'when')

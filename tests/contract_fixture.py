@@ -62,7 +62,9 @@ def before_delete(definitions):
         if when['pattern'] == '^(today|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$' and tool['name'] == 'things_update_task':
             fields['when'] = {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
                               "description": "Schedule an open task for a local date."}
-        elif when['pattern'] == '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$':
+        elif when['pattern'] in ('^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
+                                 # an optional @HH:MM reminder on new tasks came later.
+                                 '^((today|evening|[0-9]{4}-[0-9]{2}-[0-9]{2})(@([01][0-9]|2[0-3]):[0-5][0-9])?|anytime|someday)$'):
             fields['when'] = {'type': 'string', 'pattern': '^(today|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
                               'description': 'Preview only: requested Things Start/When, independently of deadline and destination. Only today or YYYY-MM-DD; all scheduled execution is blocked.'}
     return definitions

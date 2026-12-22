@@ -11,9 +11,9 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
 from . import find as f
-from .changes import ACTIONS, MAX_ITEMS, MAX_STEPS
+from .changes import ACTIONS, MAX_DATES, MAX_ITEMS, MAX_STEPS
 from .errors import BridgeError
-from .tools import CHECKLIST, ID, TOOL_DEFINITIONS, definition, object_schema
+from .tools import CHECKLIST, ID, TASK_WHEN, TOOL_DEFINITIONS, definition, object_schema
 
 
 DATE = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
@@ -30,23 +30,24 @@ def _some(values):
 FIND = definition(
     'things_find',
     'Search everything in Things. All filters are optional and combine with AND; with none, it returns every open '
-    'task and project. Returns short rows (type, id, title, status, list, project/area/heading, tags, dates, and open_tasks '
-    'for projects) plus "total". count_by returns grouped counts instead of rows. Use things_get for notes and checklists.',
+    'task and project. Returns short rows (type, id, title, status, list, project/area/heading, tags, dates; open_tasks and '
+    'last_activity for projects) plus "total". Repeating items show how often and, as "when", their next date. count_by returns grouped counts instead of rows. Use things_get for notes and checklists.',
     object_schema({
         'types': {**_some(f.TYPES), 'default': ['task', 'project']},
-        'text': {'type': 'string', 'minLength': 1, 'maxLength': 500, 'description': 'Every word must appear in the title or notes, in any order; ignores case.'},
+        'text': {'type': 'string', 'minLength': 1, 'maxLength': 500, 'description': 'Every word must appear in the title, notes or checklist, in any order; ignores case. "matched" shows the line outside the title.'},
         'list': {'enum': list(f.LISTS), 'description': 'A Things list. logbook is completed and canceled items.'},
         'in': {**ID, 'description': 'Anywhere inside this project, area or heading; or tags under this tag.'},
         'status': {'enum': [*f.STATUSES, 'any'], 'description': 'Default open; any for logbook, trash and completed dates.'},
         'tags_all': {**NAMES, 'description': 'Has all these tags, counting inherited and nested ones as Things does.'},
-        'tags_any': NAMES,
+        'tags_any': NAMES, 'tags_none': {**NAMES, 'description': 'Leaves out items with any of these, counted the same way.'},
         'has': {**_some(f.PROPERTIES), 'description': 'Only items that have all of these. open_tasks applies to projects.'},
         'lacks': {**_some(f.PROPERTIES), 'description': 'Only items that have none of these. lacks parent: not in a project or area.'},
         'deadline': {**RANGE, 'description': 'Local dates, both ends included.'},
-        'when': {**RANGE, 'description': 'Start date.'}, 'completed': {**RANGE, 'description': 'Completed or canceled on.'},
+        'when': {**RANGE, 'description': 'Start date, or the next date of a repeating item.'}, 'completed': {**RANGE, 'description': 'Completed or canceled on.'},
         'created': RANGE, 'modified': RANGE,
+        'last_activity': {**RANGE, 'description': 'Latest edit or completion of the item or anything inside it. Good for finding quiet projects.'},
         'count_by': {'enum': list(f.GROUPS), 'description': 'Return counts per value (dates: per day) instead of rows. An '
-                     'item with several tags counts under each.'},
+                     'item with several tags counts under each; tag counts leave out inherited and nested tags.'},
         'sort': {'enum': list(f.SORTS), 'default': 'position', 'description': "position is Things' own order."},
         'descending': {'type': 'boolean', 'default': False},
         'limit': {'type': 'integer', 'minimum': 1, 'maximum': f.MAX_LIMIT, 'default': 50},
@@ -56,7 +57,7 @@ FIND = definition(
 GET = definition(
     'things_get',
     'Read items in full by ID, of any type: notes, checklist, dates and tags, and for a project, area, heading or tag '
-    'what is inside it. selected=true reads the tasks selected in Things instead. IDs that do not exist are listed in "missing".',
+    'what is inside it, open items and the latest closed ones. selected=true reads the tasks selected in Things instead. IDs that do not exist are listed in "missing".',
     object_schema({'ids': {'type': 'array', 'minItems': 1, 'maxItems': f.MAX_IDS, 'uniqueItems': True, 'items': ID},
                    'selected': {'type': 'boolean', 'default': False}}))
 ITEM = {'type': 'object', 'required': ['type', 'title'], 'properties': {'type': {'enum': ['heading', 'task']}},
@@ -82,23 +83,29 @@ STEP = object_schema({
         'add_tags': {**NAMES, 'minItems': 1, 'description': 'Update only: add these, keeping the others.'},
         'remove_tags': {**NAMES, 'minItems': 1, 'description': 'Update only: take these off, keeping the others.'},
         'deadline': {'anyOf': [{'type': 'string', 'pattern': DATE}, {'type': 'null'}], 'description': 'null clears.'},
-        'when': {'anyOf': [{'type': 'string', 'pattern': '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$'},
+        'when': {'anyOf': [{'type': 'string', 'pattern': TASK_WHEN},
                            {'type': 'null'}],
-                 'description': 'Start date or list. evening: new tasks only. null clears the date; an Inbox task moves to Anytime.'},
+                 'description': 'Start date or list, with an optional reminder time: "2030-05-01@14:00", "today@18:00". evening and reminders: new tasks only. null clears the date; an Inbox task moves to Anytime.'},
         'status': {'enum': list(f.STATUSES), 'description': 'Update only. Closing a project closes its open tasks.'},
         'checklist': {**CHECKLIST, 'description': 'New tasks only: item titles in order.'}}},
+    'dates': {'type': 'array', 'minItems': 1, 'maxItems': MAX_DATES, 'uniqueItems': True,
+              'items': {'type': 'string', 'pattern': '^[0-9]{4}-[0-9]{2}-[0-9]{2}(@([01][0-9]|2[0-3]):[0-5][0-9])?$'},
+              'description': 'For a new task, instead of fields.when: makes one separate task starting on each date.'},
     'items': {'type': 'array', 'minItems': 1, 'maxItems': 120, 'items': ITEM,
               'description': 'For a new project: its headings and tasks, in order.'},
 }, ['action'])
 CHANGE = definition(
     'things_change',
     f'Make up to {MAX_STEPS} changes in order, of any kind, under one approval by the person. With apply=false (the default) '
-    'it only checks them and says what would happen; a change that depends on an earlier one is marked when_it_runs, because '
-    'Things can only confirm it then. Put related changes in one call. Each change is read back from '
+    'it only checks them and says what would happen; show the person those lines as they are. "checked" is how much '
+    'Things could confirm in advance: now is all of it, partly_now the first of several edits to the item, when_it_runs none '
+    'yet, because it depends on an earlier step. Put related changes in one call. Each change is read back from '
     'Things; it stops at the first problem and reports what was done. If an outcome is uncertain, look with '
     'things_get before trying again. delete moves to the Trash and restore puts it back. '
-    'Not possible here, so tell the person to do it in Things: repeating items, reminder times, reordering, changing an existing '
-    "task's checklist, adding or changing headings in an existing project, moving a task under a heading, deleting areas or tags. "
+    'Not possible here, so tell the person to do it in Things: changing repeating items, reminders on existing items, '
+    "reordering, ticking or changing an existing task's checklist, adding or changing headings in an existing project, moving a task under a heading, deleting areas or tags. "
+    'Things lets nobody else create a repeating task: either use dates for a fixed run of separate tasks, or create one task, '
+    'and ask the person to select it in Things and choose Items > Repeat (things_show_item, where you have it, opens it for them). '
     'Example: [{"action":"create","type":"project","ref":"trip","fields":{"title":"Trip"}},'
     '{"action":"create","type":"task","in":"$trip","fields":{"title":"Book flights","deadline":"2030-05-01"}},'
     '{"action":"update","id":"<task id>","in":"$trip","fields":{"tags":["Travel"]}}]',
@@ -129,8 +136,7 @@ INSTRUCTIONS = ('A local bridge to the Things 3 to-do app. Find items with thing
 
 _validators = {tool['name']: Draft202012Validator(tool['inputSchema']) for tool in NEW}
 _FORMATS = {DATE: 'a date as YYYY-MM-DD, without a time', ID['pattern']: 'an item ID from things_find, not a name',
-            '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$':
-            'today, evening, anytime, someday or a date as YYYY-MM-DD, without a time'}
+            TASK_WHEN: 'today, evening, anytime, someday or a date as YYYY-MM-DD; a reminder is added as @HH:MM'}
 _EXPECTED = {'anyOf': 'needs {}', 'enum': 'one of: {}', 'required': 'required: {}',
              'type': 'type: {}', 'pattern': 'needs {}', 'maxLength': 'at most {} characters', 'minLength': 'at least {} characters',
              'maxItems': 'at most {} entries', 'minItems': 'at least {} entries', 'maximum': 'at most {}', 'minimum': 'at least {}'}
@@ -148,6 +154,11 @@ def validate(name, arguments):
         named = [f'"{k}"' for k in extra if re.fullmatch(r'[A-Za-z_]{1,30}', k)][:3]
         near = sorted({m for k in extra for m in known if m.startswith(k.rstrip('s')) or k in m} |
                       {m for k in extra for m in get_close_matches(k, known, 3)})
+        if any(re.search('repeat|recur|frequency', k, re.I) for k in extra):
+            raise BridgeError('UNSUPPORTED_FIELD', 'Things does not let others create or change repeating items. Use "dates" for one task '
+                              'per date, or create one task and ask the person to choose Items > Repeat in Things.')
+        if any(re.search('remind|alarm|time', k, re.I) for k in extra):
+            raise BridgeError('INVALID_INPUT', 'Add a reminder time to "when" on a new task, as in "2030-05-01@14:00".')
         place = '.'.join(map(str, error.absolute_path))
         raise BridgeError('INVALID_INPUT', (f'{place}: ' if place else '') + f'{", ".join(named) or "a name used here"} is not an option. '
                           + (f'Did you mean {" or ".join(near)}?' if near else f'Options: {", ".join(known)}.'))

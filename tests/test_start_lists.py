@@ -27,13 +27,13 @@ TODAY = date(2031, 5, 6)
 PACKED = TODAY.year << 16 | TODAY.month << 12 | TODAY.day << 7
 ADDRESS = CallbackAddress(34567, 'a' * 64)
 COLUMNS = ('uuid TEXT PRIMARY KEY, type INTEGER, status INTEGER, trashed INTEGER, title TEXT, notes TEXT, '
-           'deadline INTEGER, start INTEGER, startDate INTEGER, startBucket INTEGER, area TEXT, project TEXT, '
+           'deadline INTEGER, start INTEGER, startDate INTEGER, startBucket INTEGER, reminderTime INTEGER, area TEXT, project TEXT, '
            'heading TEXT, "index" INTEGER')
 
 
 def row(**values):
     base = dict(type=0, status=0, trashed=0, title='', notes='', deadline=None, start=1, startDate=None,
-                startBucket=0, area=None, project=None, heading=None)
+                startBucket=0, reminderTime=None, area=None, project=None, heading=None)
     return {**base, **values}
 
 
@@ -262,6 +262,22 @@ class ChecklistAndDateTests(Store):
             jc.future_start('2031-05-05')
         with self.assertRaises(BridgeError):
             jc.outline_request({'title': 'P'}, [{'type': 'task', 'title': 'x', 'when': '2031-05-05'}])
+
+    def test_reminder_is_sent_and_must_be_confirmed(self):
+        fields = {'title': 'x', 'when': '2031-05-09@14:30'}
+        self.assertEqual(v.creation_fields(fields, self.INBOX, allow_checklist=True), fields)
+        self.assertEqual(jc.task_data(fields, self.INBOX)[0]['attributes']['when'], '2031-05-09@14:30')
+        self.add('T', title='x', start=2, startDate=self.LATER_PACKED, reminderTime=14 << 26 | 30 << 20)
+        with self.db() as db:
+            self.assertTrue(jc.verify_started_task(db, 'T', fields, self.INBOX))
+            for when in ('2031-05-09', '2031-05-09@14:31', '2031-05-10@14:30'):
+                self.assertFalse(jc.verify_started_task(db, 'T', {**fields, 'when': when}, self.INBOX), when)
+        for bad in ('someday@10:00', '2031-02-30@10:00', '2031-05-09@24:00', '2031-05-09@', 'today@6pm'):
+            with self.subTest(bad=bad), self.assertRaises(BridgeError):
+                v.creation_when(bad)
+        for value in ('today@10:00', 'evening@10:00', '2031-05-09@10:00'):
+            with self.assertRaises(BridgeError):
+                v.existing_when(value)
 
     def test_verifies_date_and_exact_checklist(self):
         fields = {'title': 'x', 'when': '2031-05-09', 'checklist': ['One', 'Two']}

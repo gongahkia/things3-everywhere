@@ -28,6 +28,7 @@ FIELDS = object_schema({
                  "description": "Local calendar deadline, not start date. Clearing is unsupported."},
 })
 FIELDS["minProperties"] = 1
+TASK_WHEN = '^((today|evening|[0-9]{4}-[0-9]{2}-[0-9]{2})(@([01][0-9]|2[0-3]):[0-5][0-9])?|anytime|someday)$'
 CREATE_FIELDS = {**FIELDS, "required": ["title"], "properties": {**FIELDS['properties'],
     'when': {'type': 'string', 'pattern': '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
              'description': 'Start the new task in Today, This Evening, Anytime or Someday (created through a Things link and '
@@ -35,9 +36,9 @@ CREATE_FIELDS = {**FIELDS, "required": ["title"], "properties": {**FIELDS['prope
 CHECKLIST = {'type': 'array', 'minItems': 1, 'maxItems': 100, 'items': {'type': 'string', 'minLength': 1, 'maxLength': 500},
              'description': 'Titles of open checklist items, in order. Set only when creating; existing checklists are read-only.'}
 TASK_CREATE_FIELDS = {**CREATE_FIELDS, 'properties': {**CREATE_FIELDS['properties'],
-    'when': {**CREATE_FIELDS['properties']['when'],
+    'when': {**CREATE_FIELDS['properties']['when'], 'pattern': TASK_WHEN,
              'description': 'Start the new task in Today, This Evening, Anytime or Someday, or on a YYYY-MM-DD date '
-                            '(today or later). Not the deadline.'},
+                            '(today or later). Not the deadline. Add @HH:MM to today, evening or a date for a reminder.'},
     'checklist': CHECKLIST}}
 UPDATE_FIELDS = {**FIELDS, "properties": {**FIELDS["properties"],
     "deadline": {"anyOf": [FIELDS["properties"]["deadline"] | {"description": "Set the local calendar deadline."},
@@ -333,7 +334,7 @@ METHODS['things_create_task_under_heading'] = 'create_task_under_heading'
 OUTLINE_TASK = object_schema({
     'type': {'const': 'task'}, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 500},
     'notes': {'type': 'string', 'maxLength': 10000}, 'deadline': FIELDS['properties']['deadline'],
-    'when': {'type': 'string', 'pattern': '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$'},
+    'when': {'type': 'string', 'pattern': TASK_WHEN},
     'tags': FIELDS['properties']['tags'], 'checklist': CHECKLIST}, ['type', 'title'])
 OUTLINE_HEADING = object_schema({'type': {'const': 'heading'}, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 500}},
                                 ['type', 'title'])

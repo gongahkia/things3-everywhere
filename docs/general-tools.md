@@ -42,15 +42,42 @@ made while the approval was open is kept.
 A step marked `when_it_runs` depends on an earlier one, so Things can confirm it
 only at that point.
 
+## What the descriptions say
+
+The text a person approves gives the old value next to the new one, with weekdays:
+`move deadline from Sun 31 Jan 2027 to Wed 20 Jan 2027`. It names the project a
+heading is in, lists checklist items, and groups a new project by heading. It also
+points out an open task or project with the same name, and a start date after the
+deadline. What is already as asked is shown as `[already …]`, is not written again
+and does not need approval.
+
+## Repeating tasks
+
+`things_find` shows how often an item repeats and its next date, and date searches
+include it. The interval is shown only for rules the bridge can read with certainty;
+otherwise `repeats` is just `true`.
+
+Things offers no way to create one from outside: not in its
+[link format](https://culturedcode.com/things/support/articles/2803573/), its
+scripting or its [Shortcuts actions](https://culturedcode.com/things/support/articles/9596775/).
+Two ways round it:
+
+- `dates` on a new task makes one separate task for each date, up to 60, under one
+  approval. It suits a fixed run, such as eight weeks of practice.
+- Create one task, then choose Items > Repeat in Things.
+
 ## Limits
 
 One call takes 25 steps, 100 items and 200 separate writes. `things_find` returns
 up to 200 rows at a time; pages are separate reads, so a change in between can shift
-them. Both need a [reviewed Things build](build-review.md).
+them. Each item is checked in Things on its own, about
+a second or two each, so a hundred items take a few minutes. Both need a [reviewed Things build](build-review.md).
 
-These are not possible: editing the checklist of an existing task, adding or
+A reminder time can be set only on a new task: `"when": "2030-05-01@14:00"`.
+
+These are not possible: ticking or editing the checklist of an existing task, adding or
 changing headings in an existing project, moving a task under a heading, moving an
-existing item to This Evening, reordering, reminder times, changing repeating
+existing item to This Evening, reordering, reminders on existing items, changing repeating
 items, deleting areas or tags, and taking a tag out of its parent. Some of them
 need the Things link token, which the bridge does not use.
 

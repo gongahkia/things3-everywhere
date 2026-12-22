@@ -58,6 +58,10 @@ def _checked_schema(db):
             raise _unavailable()
 
 
+# A read normally takes milliseconds; the allowance is for a busy Mac.
+SNAPSHOT_SECONDS = 10
+
+
 class NativeObserver:
     def __init__(self, path):
         self.path = Path(path).resolve()
@@ -78,7 +82,7 @@ class NativeObserver:
     @contextmanager
     def snapshot(self):
         try:
-            deadline = monotonic() + 2
+            deadline = monotonic() + SNAPSHOT_SECONDS
             # Use SQLite's live WAL snapshot. Immutable mode would ignore committed WAL data.
             with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
                 db.set_progress_handler(lambda: int(monotonic() >= deadline), 1000)

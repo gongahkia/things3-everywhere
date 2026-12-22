@@ -6,6 +6,7 @@ the synthetic store, so ordering, references, approval and partial failure are e
 
 from contextlib import closing
 from datetime import date, datetime, timedelta
+import plistlib
 import sqlite3
 from threading import Lock
 from types import SimpleNamespace
@@ -32,6 +33,10 @@ from test_delete import make_store, write
 
 def packed(day):
     return day.year << 16 | day.month << 12 | day.day << 7
+
+
+def said(day):
+    return f'{day:%a} {day.day} {day:%b} {day.year}'
 
 
 TODAY = date.today()
@@ -226,6 +231,42 @@ class FindTests(Store):
                 self.assertIn(word, body['error']['message'])
             self.assertNotIn('retry_safe', body['error'], 'correcting a refused call is fine')
 
+    def test_repeating_items_show_how_often_and_their_next_date(self):
+        def rule(**fields):
+            return plistlib.dumps({'rrv': 4, 'tp': 0, 'fa': 1, 'fu': 256, **fields})
+        self.assertEqual(self.call('things_find', has=['repeats'])['items'][0]['repeats'], True, 'an unreadable rule is not guessed at')
+        for fields, words in (({}, 'every week'), ({'fu': 16, 'fa': 2}, 'every 2 days'), ({'fu': 8}, 'every month'),
+                              ({'fu': 4}, 'every year'), ({'tp': 1}, True), ({'fu': 999}, True), ({'rrv': 5}, True)):
+            self.sql(('UPDATE TMTask SET rt1_recurrenceRule=?, rt1_nextInstanceStartDate=? WHERE uuid=?', (rule(**fields), packed(SOON), 'repeat')))
+            row, = self.call('things_find', has=['repeats'], when={'from': TODAY.isoformat(), 'to': SOON.isoformat()})['items']
+            self.assertEqual((row['repeats'], row['when']), (words, SOON.isoformat()))
+        self.sql("UPDATE TMTask SET rt1_instanceCreationPaused=1 WHERE uuid='repeat'")
+        self.assertNotIn('when', self.call('things_get', ids=['repeat'])['items'][0], 'a paused one has no next date')
+
+    def test_missing_dates_are_reported_not_counted_as_nothing(self):
+        self.assertIn('no modified date', self.call('things_find', modified={'to': TODAY.isoformat()})['note'])
+        self.assertNotIn('note', self.call('things_find', deadline={'to': TODAY.isoformat()}), 'having no deadline is normal')
+
+    def test_quiet_projects_by_latest_activity_inside(self):
+        stamp = datetime.combine(PAST, datetime.min.time()).timestamp() + 60
+        self.sql(('UPDATE TMTask SET userModificationDate=? WHERE uuid=?', (stamp + 86400 * 5, 'under')))
+        rows = {row['id']: row.get('last_activity') for row in self.call('things_find', types=['project'], sort='last_activity')['items']}
+        self.assertEqual(rows, {'P': TODAY.isoformat(), 'Paused': None})
+        self.assertEqual(self.ids(types=['project'], last_activity={'to': PAST.isoformat()}), set())
+
+    def test_leaving_out_tags_and_searching_checklists(self):
+        self.assertNotIn('inbox', self.ids(tags_none=['Hot']))
+        self.assertNotIn('direct', self.ids(tags_none=['Place']), 'nested tags count, as in tags_all')
+        self.assertIn('soon', self.ids(tags_none=['Hot', 'Place']))
+        self.sql("INSERT INTO TMChecklistItem VALUES ('c', 'under', 'Paint rollers', 0, 1)")
+        row, = self.call('things_find', text='paint flyers')['items']
+        self.assertEqual((row['id'], row['matched']), ('under', {'checklist': 'Paint rollers'}))
+        self.assertTrue(self.call('things_find', text='waits')['items'][0]['project_not_active'])
+
+    def test_a_project_lists_what_was_finished(self):
+        item, = self.call('things_get', ids=['P'])['items']
+        self.assertEqual([row['id'] for row in item['closed']], ['done'])
+
     def test_a_changed_store_schema_is_refused(self):
         self.sql('ALTER TABLE TMTag RENAME COLUMN parent TO other')
         self.assertEqual(self.code('things_find'), 'NATIVE_EVIDENCE_UNAVAILABLE')
@@ -286,14 +327,14 @@ class ChangeTests(Store):
         self.assertEqual(len(self.approver.prompts), 1, 'one approval for the whole list')
         self.assertEqual([row['text'] for row in self.approver.prompts[0]['view']['rows']], [
             'Create area "Travel"', 'Create project "Trip" in area "Travel"', 'Create task "Costs $trip" in project "Trip"',
-            'Update task "Call plumber": move to project "Trip"'])
+            'Update task "Call plumber": move from Inbox to project "Trip"'])
 
     def test_many_fields_become_ordered_single_writes(self):
         self.apply({'action': 'update', 'id': 'direct', 'in': 'Paused',
-                    'fields': {'status': 'completed', 'when': None, 'title': 'New', 'tags': []}})
+                    'fields': {'status': 'completed', 'when': 'someday', 'title': 'New', 'tags': []}})
         self.assertEqual([(name, args.get('fields')) for name, args in self.calls], [
             ('update_task', {'project_id': 'Paused'}), ('update_task', {'title': 'New'}), ('update_task', {'tags': []}),
-            ('update_task', {'when': 'anytime'}), ('complete_task', None)])
+            ('update_task', {'when': 'someday'}), ('complete_task', None)])
         self.calls.clear()
         self.apply({'action': 'update', 'id': 'done', 'fields': {'title': 'Again', 'status': 'open'}})
         self.assertEqual([args['fields'] for _, args in self.calls], [{'status': 'open'}, {'title': 'Again'}])
@@ -321,7 +362,7 @@ class ChangeTests(Store):
         def text(step):
             return self.call('things_change', steps=[step])['changes'][0]['change']
         self.assertEqual(text({'action': 'delete', 'id': 'P'}),
-                         "Delete project \"Launch\", with 3 tasks and 1 heading inside (moves to Things' Trash)")
+                         "Delete project \"Launch\" in area \"Work\", with 3 tasks and 1 heading inside (moves to Things' Trash)")
         self.assertEqual(text({'action': 'update', 'id': 'P', 'fields': {'status': 'completed'}}),
                          'Complete project "Launch" with its 2 open tasks')
         self.assertIn('(on 1 task and 0 projects)', text({'action': 'update', 'id': 't-shop', 'fields': {'title': 'Store'}}))
@@ -377,7 +418,7 @@ class ChangeTests(Store):
     def test_a_new_project_shows_what_is_inside(self):
         text, = self.changes(create('project', 'Trip', items=[{'type': 'heading', 'title': 'Before'}, {
             'type': 'task', 'title': 'Book', 'deadline': SOON.isoformat(), 'tags': ['Hot']}]))
-        self.assertEqual(text, f'Create project "Trip" with 1 heading and 1 task: Before; Book (deadline {SOON.isoformat()}; tags Hot)')
+        self.assertEqual(text, f'Create project "Trip" with 1 heading and 1 task\n• Before: Book (deadline {said(SOON)}; tags Hot)')
 
     def test_one_change_to_many_items_lists_each(self):
         result = self.apply({'action': 'update', 'ids': ['inbox', 'today', 'due'], 'fields': {'add_tags': ['Shop']}})
@@ -395,6 +436,84 @@ class ChangeTests(Store):
         self.approver.approve = edit_meanwhile
         self.apply({'action': 'update', 'id': 'direct', 'fields': {'append_notes': 'And this', 'remove_tags': ['Shop']}})
         self.assertEqual([args['fields'] for _, args in self.calls], [{'notes': 'Edited in Things\nAnd this'}, {'tags': ['Hot']}])
+
+    def test_descriptions_give_old_and_new_values(self):
+        def text(id, **step):
+            return self.changes({'action': 'update', 'id': id, **step})[0].partition(': ')[2]
+        later = TODAY + timedelta(days=9)
+        self.assertEqual(text('under', fields={'deadline': later.isoformat()}), f'move deadline from {said(SOON)} to {said(later)}')
+        self.assertEqual(text('under', fields={'deadline': None}), f'clear deadline (was {said(SOON)})')
+        self.assertEqual(text('soon', fields={'when': later.isoformat()}), f'schedule for {said(later)} (was {said(SOON)})')
+        self.assertEqual(text('someday', fields={'when': 'today'}), 'move to Today (was Someday)')
+        self.assertEqual(text('direct', fields={'tags': ['Hot']}), 'set tags to Hot (was Shop)')
+        self.assertEqual(text('direct', fields={'notes': 'New'}), 'replace notes with "New"')
+        self.assertEqual(text('Paused', **{'in': 'Work'}), 'move to area "Work"')
+        self.assertEqual(text('P', **{'in': 'Home'}), 'move from area "Work" to area "Home"')
+        self.assertEqual(text('under', **{'in': 'Paused'}), 'move from heading "Later" in project "Launch" to project "Paused project"')
+        self.assertIn(f'(after its deadline, {said(PAST)})', text('due', fields={'when': SOON.isoformat()}))
+        self.assertEqual(self.changes(create('task', 'x', **{'in': 'H'})), ['Create task "x" under heading "Later" in project "Launch"'])
+        self.assertEqual(self.changes(create('task', 'x', fields={'when': 'someday', 'checklist': ['a', 'b']})),
+                         ['Create task "x", not in a project or area (in Someday; checklist: a, b)'])
+
+    def test_what_is_already_so_is_said_and_not_written(self):
+        result = self.apply({'action': 'update', 'ids': ['direct', 'inbox'], 'fields': {'add_tags': ['Hot']}},
+                            {'action': 'update', 'id': 'P', 'in': 'Work', 'fields': {'title': 'Launch', 'status': 'open', 'deadline': None}})
+        self.assertEqual([args['id'] for _, args in self.calls], ['direct'])
+        self.assertEqual([r['outcome'] for r in result['results']], ['verified', 'unchanged', 'unchanged'])
+        self.assertEqual(result['results'][1]['change'], 'No change to task "Call plumber" [already tagged Hot]')
+        self.assertEqual(len(self.approver.prompts[0]['view']['rows']), 1, 'only real changes are put to the person')
+        self.calls.clear()
+        result = self.apply({'action': 'update', 'id': 'inbox', 'in': 'inbox'})
+        self.assertEqual((result['results'][0]['outcome'], self.calls), ('unchanged', []))
+        self.assertEqual(len(self.approver.prompts), 1)
+
+    def test_a_name_already_in_use_is_pointed_out(self):
+        self.assertEqual(self.changes(create('task', 'buy MILK!')),
+                         ['Create task "buy MILK!" in Inbox [an open task with this name already exists in area "Home"]'])
+        self.assertIn('already exists', self.changes(create('task', 'New'), create('task', 'new'))[1], 'also within one request')
+        self.assertNotIn('already', self.changes(create('task', 'Old win'))[0], 'finished ones do not count')
+        self.assertIn('[there is already an open task "Call plumber" in Inbox]', self.changes(create('task', 'Call the plumber'))[0])
+        self.assertNotIn('already', self.changes(create('task', 'Milk'))[0], 'one shared word is not enough')
+
+    def test_one_task_per_date(self):
+        days = [(TODAY + timedelta(days=n)).isoformat() for n in (1, 3)]
+        lines = self.changes(create('task', 'Italian', dates=days, **{'in': 'P'}))
+        self.assertEqual(lines, ['Create 2 separate tasks "Italian" in project "Launch" (one on each date below)\n• '
+                                 + '\n• '.join(said(date.fromisoformat(d)) for d in days)])
+        self.assertIn('not active yet', self.changes(create('task', 'Italian', dates=days, **{'in': 'Paused'}))[0])
+        result = self.apply(create('task', 'Italian', dates=days))
+        self.assertEqual([r['id'] for r in result['results']], ['new-1', 'new-2'])
+        self.assertEqual(len(self.approver.prompts[0]['view']['rows']), 1, 'one row that lists every date')
+        self.assertEqual([args['fields']['when'] for _, args in self.calls], days)
+        self.assertEqual(len(self.approver.prompts), 1)
+        for step in (create('project', 'x', dates=days), create('task', 'x', dates=days, ref='r'),
+                     create('task', 'x', fields={'when': 'today'}, dates=days), create('task', 'x', dates=['2020-01-01'])):
+            self.assertEqual(self.code('things_change', steps=[step]), 'INVALID_INPUT')
+
+    def test_reminders_on_new_tasks_only(self):
+        when = SOON.isoformat() + '@14:00'
+        self.assertEqual(self.changes(create('task', 'x', fields={'when': when})),
+                         [f'Create task "x", not in a project or area (starts {said(SOON)}, reminder at 14:00)'])
+        self.assertEqual(self.code('things_change', steps=[{'action': 'update', 'id': 'direct', 'fields': {'when': when}}]), 'UNSUPPORTED_FIELD')
+        for bad in ('someday@10:00', SOON.isoformat() + '@25:00', SOON.isoformat() + '@9:00', 'today@00:00'):
+            self.assertEqual(self.code('things_change', steps=[create('task', 'x', fields={'when': bad})]), 'INVALID_INPUT', bad)
+
+    def test_asking_for_a_repeat_says_what_to_do_instead(self):
+        body, _ = dispatch(self.service, 'things_change', {'steps': [create('task', 'x', fields={'repeats': 'weekly'})]})
+        self.assertIn('Items > Repeat', body['error']['message'])
+        self.assertIn('"dates"', body['error']['message'])
+
+    def test_a_slow_check_is_asked_once_more(self):
+        asked = []
+
+        def slow(execution='preview', **_):
+            asked.append(execution)
+            if len(asked) == 1:
+                raise BridgeError('TIMEOUT', 'slow')
+            return {'outcome': 'preview', 'execution_blockers': []}
+        self.service.delete_task = slow
+        self.call('things_change', steps=[{'action': 'delete', 'id': 'inbox'}])
+        self.assertEqual(asked, ['preview', 'preview'])
 
     def test_a_blocked_step_stops_everything_before_approval(self):
         self.blockers['delete_project'] = ['REPEATING_CONTENTS']

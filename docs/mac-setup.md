@@ -264,7 +264,7 @@ this live adapter). A missing start-date field means unsupported, not unschedule
 | `notes` | Text, at most 20,000 characters. Replacement only; `""` explicitly clears. |
 | `tags` | Up to 25 distinct existing names, each at most 80 characters. Updates replace the task's tags, and `[]` clears them. |
 | `deadline` | A local date in `YYYY-MM-DD`. On update, `null` clears the due date. |
-| `when` | On update, schedule an open task without a reminder for a local date in `YYYY-MM-DD`. On creation, also `evening`, and dates from today on. |
+| `when` | On update, schedule an open task without a reminder for a local date in `YYYY-MM-DD`. On creation, also `evening`, dates from today on, and a reminder time (`2030-05-01@14:00`). |
 | `checklist` | On creation only: 1–100 item titles in order. |
 | `status` | Use `canceled` or `completed` on an open task and `open` on a completed or canceled task. |
 | `project_id` | Move an open task into an open ordinary project, in an Area or not. It keeps its start, dates and checklist. Supply the exact destination ID. |
