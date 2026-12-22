@@ -57,7 +57,8 @@ def installed(app_path=None):
 
 def database_path():
     group = Path.home() / "Library/Group Containers/JLMPQHK86H.com.culturedcode.ThingsMac"
-    files = list(group.glob("ThingsData-*/Things Database.thingsdatabase/main.sqlite"))
+    from .native_observer import _answered
+    files = _answered(lambda: list(group.glob("ThingsData-*/Things Database.thingsdatabase/main.sqlite")))
     if len(files) != 1:
         raise BridgeError("NATIVE_EVIDENCE_UNAVAILABLE", "Exactly one local Things database was not found.")
     return files[0]

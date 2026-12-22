@@ -461,11 +461,26 @@ class TransportTests(unittest.TestCase):
             transport.create([{'type': 'to-do', 'attributes': {'title': 'x'}}], 'create_tasks', lambda: None)
         self.assertEqual((caught.exception.code, len(sent)), ('WRITE_UNCERTAIN', 1))
 
-    def test_opener_accepts_json_links_only_besides_add(self):
+    def test_opener_accepts_only_the_links_the_bridge_builds(self):
         opener = Path(jc.__file__).with_name('open_add_url.applescript').read_text()
         self.assertIn('"things:///json?"', opener)
         self.assertIn('"things:///add?"', opener)
-        self.assertNotIn('things:///update', opener)
+        from things3_everywhere import link_edits
+        self.assertEqual(opener.count('"things:///'), 4)
+        for command in link_edits.COMMANDS:
+            self.assertIn(f'"things:///{command}?"', opener)
+
+    def test_token_links_are_checked_and_never_shown(self):
+        from things3_everywhere import link_edits
+        data = {'command': 'json', 'parameters': {'auth-token': 'synthetic-token', 'data': '[]'}}
+        prepared = link_edits.prepare_link(data, ADDRESS)
+        self.assertNotIn('synthetic-token', repr(prepared))
+        link_edits.LinkAttempt(prepared, ttl=60)
+        other = link_edits.prepare_link({**data, 'command': 'update'}, ADDRESS)
+        with self.assertRaises(BridgeError):
+            link_edits.LinkAttempt(link_edits.PreparedLink(prepared.data_json, ADDRESS, other.url), ttl=60)
+        with self.assertRaises(BridgeError):
+            link_edits.prepare_link({**data, 'command': 'add'}, ADDRESS)
 
 
 if __name__ == '__main__':

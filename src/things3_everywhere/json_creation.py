@@ -176,6 +176,8 @@ class JSONAttempt(AddAttempt):
 
 class JSONTransport(ProjectURLTransport):
     """One json-link dispatch with a correlated callback; returns the top-level item's ID."""
+    attempt_class = JSONAttempt
+    prepare = staticmethod(prepare_json)
 
     def create(self, data, capability, check, *, execution='execute'):
         """check() re-validates targets just before dispatch; it must raise to stop."""
@@ -184,8 +186,8 @@ class JSONTransport(ProjectURLTransport):
         try:
             check()
             with self._receiver() as receiver:
-                prepared = prepare_json(data, receiver.address(self.nonce_factory()))
-                attempt = JSONAttempt(prepared, self.policy, ttl=60, clock=self.clock)
+                prepared = self.prepare(data, receiver.address(self.nonce_factory()))
+                attempt = self.attempt_class(prepared, self.policy, ttl=60, clock=self.clock)
                 receiver.attach(attempt)
                 check()
                 attempt.dispatch_once(lambda url: self._send_json(prepared, capability, execution, attempt.deadline),
@@ -219,7 +221,7 @@ class JSONTransport(ProjectURLTransport):
     def _send_json(self, prepared, capability, execution, deadline):
         import subprocess
         self.policy.require(execution)
-        if prepare_json(json.loads(prepared.data_json), prepared.callbacks).url != prepared.url:
+        if self.prepare(json.loads(prepared.data_json), prepared.callbacks).url != prepared.url:
             v.invalid('Prepared URL differs from the validated request.')
         remaining = deadline - self.clock()
         if remaining <= 0:

@@ -53,7 +53,7 @@ A window on the Mac shows the changes and waits up to about 4 minutes, so tell t
 to look at their Mac. To check the changes without making them, add `"preview": true`
 beside `steps`.
 
-- `action` is create, update, delete or restore. `type` (task, project, area, tag) is
+- `action` is create, update, copy, delete or restore. `type` (task, project, area, tag) is
   only for create.
 - `in` is where an item goes: a project, area or heading ID, a parent tag, or `inbox`.
   On an update it moves the item; `null` takes it out of its area.
@@ -61,8 +61,14 @@ beside `steps`.
 - `ids` in place of `id` does the same to up to 100 items.
 - `fields`: title, notes, tags, deadline, when, status, checklist. notes and tags
   replace what is there; use `append_notes`, `add_tags` and `remove_tags` to keep the rest.
-- `when` is when to start (`today`, `evening`, `anytime`, `someday` or a date). On a
-  new task, add a reminder time like this: `2030-05-01@14:00` or `today@18:00`.
+- `when` is when to start (`today`, `evening`, `anytime`, `someday` or a date), with an
+  optional reminder time: `2030-05-01@14:00` or `evening@18:00`. Moving to a later date
+  keeps the reminder; moving to a list drops it.
+- `checklist` is the whole list, in order. To change part of one, use `add_checklist`, or
+  `edit_checklist`: `[{"item": "Passport", "status": "completed"}]` ticks one item, and
+  `title` or `remove` renames or removes it.
+- `copy` duplicates a task, or a project with everything in it, then applies `fields` and
+  `in` to the copy. What was completed stays completed.
 - `deadline` is when it is due.
 - `dates` in place of `when` on a new task makes one separate task per date.
 - A new project can take `items`: headings (`{"type": "heading", "title": ...}`) and
@@ -81,11 +87,13 @@ Things does not let anything else create a repeating task. For a fixed run, use 
 Otherwise create one task and ask the person to select it in Things and choose
 Items > Repeat.
 
-Things or the bridge does not allow: ticking or changing the checklist of an existing task,
-adding headings to an existing project, moving a task under a heading, moving an
-existing item to This Evening, changing repeating tasks, reminders on existing items, deleting
-areas or tags, and taking a tag out of its parent. Tell the person to do those in
-Things.
+Things or the bridge does not allow: adding headings to an existing project, putting
+items in a different order, changing repeating items, deleting areas or tags, and taking a
+tag out of its parent. Tell the person to do those in Things.
+
+If the answer is `TOKEN_MISSING`, the change needs the Things link token. The person adds
+it themselves, once, with `things3-everywhere token set` in their own terminal. Never ask
+for the token or handle it.
 
 ## Rules
 

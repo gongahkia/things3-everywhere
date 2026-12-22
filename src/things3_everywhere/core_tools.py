@@ -13,7 +13,7 @@ from jsonschema.exceptions import best_match
 from . import find as f
 from .changes import ACTIONS, MAX_DATES, MAX_ITEMS, MAX_STEPS
 from .errors import BridgeError
-from .tools import CHECKLIST, ID, TASK_WHEN, TOOL_DEFINITIONS, definition, object_schema
+from .tools import ID, TASK_WHEN, TOOL_DEFINITIONS, definition, object_schema
 
 
 DATE = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
@@ -63,16 +63,18 @@ GET = definition(
 ITEM = {'type': 'object', 'required': ['type', 'title'], 'properties': {'type': {'enum': ['heading', 'task']}},
         'description': 'A heading {type, title} or a task {type, title, notes, tags, deadline, when, checklist}. '
                        'A task goes under the heading before it.'}
+LINE = {'type': 'string', 'minLength': 1, 'maxLength': 500}
+ENTRY = {'anyOf': [LINE, object_schema({'title': LINE, 'status': {'enum': list(f.STATUSES)}}, ['title'])]}
 STEP = object_schema({
     'action': {'enum': list(ACTIONS)},
     'type': {'enum': ['task', 'project', 'area', 'tag'], 'description': 'For create.'},
-    'id': {**TARGET, 'description': 'For update, delete, restore: an item ID, or "$name" from an earlier ref.'},
+    'id': {**TARGET, 'description': 'For update, copy, delete, restore: an item ID, or "$name" from an earlier ref.'},
     'ids': {'type': 'array', 'minItems': 1, 'maxItems': MAX_ITEMS, 'uniqueItems': True, 'items': TARGET,
             'description': 'Instead of id: do the same to each of these.'},
     'ref': {'type': 'string', 'pattern': '^[A-Za-z][A-Za-z0-9_-]{0,39}$',
-            'description': 'For create: a name later steps can use as "$name".'},
+            'description': 'For create and copy: a name later steps can use as "$name".'},
     'in': {'anyOf': [TARGET, {'type': 'null'}],
-           'description': 'Where to create it or move it: a project, area, heading (create only) or parent tag ID, '
+           'description': 'Where to create it or move it: a project, area, heading or parent tag ID, '
                           '"$name", or "inbox" (also takes a task out of a project). null takes an item out of its area.'},
     'fields': {'type': 'object', 'additionalProperties': False, 'minProperties': 1, 'properties': {
         'title': {'type': 'string', 'minLength': 1, 'maxLength': 500},
@@ -85,9 +87,17 @@ STEP = object_schema({
         'deadline': {'anyOf': [{'type': 'string', 'pattern': DATE}, {'type': 'null'}], 'description': 'null clears.'},
         'when': {'anyOf': [{'type': 'string', 'pattern': TASK_WHEN},
                            {'type': 'null'}],
-                 'description': 'Start date or list, with an optional reminder time: "2030-05-01@14:00", "today@18:00". evening and reminders: new tasks only. null clears the date; an Inbox task moves to Anytime.'},
+                 'description': 'Start date or list, with an optional reminder time: "2030-05-01@14:00", "evening@18:00". A later date without a time keeps the reminder; '
+                                'any list drops it. null clears the date; an Inbox task moves to Anytime.'},
         'status': {'enum': list(f.STATUSES), 'description': 'Update only. Closing a project closes its open tasks.'},
-        'checklist': {**CHECKLIST, 'description': 'New tasks only: item titles in order.'}}},
+        'checklist': {'anyOf': [{'type': 'array', 'maxItems': 100, 'items': ENTRY}, {'type': 'null'}],
+                      'description': 'The whole checklist of a task, in order: this is also how to reorder it. A plain title keeps the tick of '
+                                     'the existing item with that title. [] or null clears.'},
+        'add_checklist': {'type': 'array', 'minItems': 1, 'maxItems': 100, 'items': ENTRY, 'description': 'Update only: add these at the end.'},
+        'edit_checklist': {'type': 'array', 'minItems': 1, 'maxItems': 100, 'items': object_schema({
+            'item': {**LINE, 'description': 'Exact title now.'}, 'title': LINE, 'status': {'enum': list(f.STATUSES)},
+            'remove': {'type': 'boolean'}}, ['item']),
+            'description': 'Update only: tick, untick, rename or remove these, leaving the others: [{"item":"Socks","status":"completed"}].'}}},
     'dates': {'type': 'array', 'minItems': 1, 'maxItems': MAX_DATES, 'uniqueItems': True,
               'items': {'type': 'string', 'pattern': '^[0-9]{4}-[0-9]{2}-[0-9]{2}(@([01][0-9]|2[0-3]):[0-5][0-9])?$'},
               'description': 'For a new task, instead of fields.when: makes one separate task starting on each date.'},
@@ -102,8 +112,9 @@ CHANGE = definition(
     'yet, because it depends on an earlier step. Put related changes in one call. Each change is read back from '
     'Things; it stops at the first problem and reports what was done. If an outcome is uncertain, look with '
     'things_get before trying again. delete moves to the Trash and restore puts it back. '
-    'Not possible here, so tell the person to do it in Things: changing repeating items, reminders on existing items, '
-    "reordering, ticking or changing an existing task's checklist, adding or changing headings in an existing project, moving a task under a heading, deleting areas or tags. "
+    'Not possible here, so tell the person to do it in Things: changing repeating items, '
+    'reordering items, adding or changing headings in an existing project, deleting areas or tags. '
+    'copy duplicates a task, or a project with everything in it, including what is already completed, then applies fields and in to the copy. '
     'Things lets nobody else create a repeating task: either use dates for a fixed run of separate tasks, or create one task, '
     'and ask the person to select it in Things and choose Items > Repeat (things_show_item, where you have it, opens it for them). '
     'Example: [{"action":"create","type":"project","ref":"trip","fields":{"title":"Trip"}},'
@@ -158,7 +169,7 @@ def validate(name, arguments):
             raise BridgeError('UNSUPPORTED_FIELD', 'Things does not let others create or change repeating items. Use "dates" for one task '
                               'per date, or create one task and ask the person to choose Items > Repeat in Things.')
         if any(re.search('remind|alarm|time', k, re.I) for k in extra):
-            raise BridgeError('INVALID_INPUT', 'Add a reminder time to "when" on a new task, as in "2030-05-01@14:00".')
+            raise BridgeError('INVALID_INPUT', 'Add a reminder time to "when", as in "2030-05-01@14:00".')
         place = '.'.join(map(str, error.absolute_path))
         raise BridgeError('INVALID_INPUT', (f'{place}: ' if place else '') + f'{", ".join(named) or "a name used here"} is not an option. '
                           + (f'Did you mean {" or ".join(near)}?' if near else f'Options: {", ".join(known)}.'))

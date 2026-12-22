@@ -8,7 +8,8 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 import plistlib
 import sqlite3
-from threading import Lock
+import json
+from threading import Lock, RLock
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -17,7 +18,7 @@ import anyio
 from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import ElicitResult
 
-from things3_everywhere import assistant, server
+from things3_everywhere import assistant, link_edits, link_token, server
 from things3_everywhere.core_tools import CORE_DEFINITIONS
 from things3_everywhere.errors import BridgeError
 from things3_everywhere.find import COLUMNS
@@ -76,7 +77,71 @@ class Store(unittest.TestCase):
         patcher = patch.object(NativeObserver, 'local', classmethod(lambda cls, app=None: NativeObserver(self.path)))
         patcher.start()
         self.addCleanup(patcher.stop)
+        for target, name, stand_in in ((link_token, 'saved', lambda: True), (link_edits, 'send', self.things_link), (link_edits, 'PAUSE', 0)):
+            patcher = patch.object(target, name, stand_in)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.links, self.sabotage = [], None
         self.service = self.make_service()
+
+    def things_link(self, service, command, parameters, capability, check):
+        """What Things did with each link when tried on a reviewed build."""
+        check()
+        service.policy.dispatch(capability)
+        self.links.append((command, parameters))
+        if self.sabotage:
+            return self.sabotage(parameters)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.row_factory = sqlite3.Row
+            if parameters.get('duplicate'):
+                self.duplicate(db, parameters['id'])
+            else:
+                item, = json.loads(parameters['data'])
+                self.edit_row(db, item['id'], item['attributes'])
+            db.commit()
+
+    def edit_row(self, db, id, attributes):
+        row = db.execute('SELECT * FROM TMTask WHERE uuid=?', (id,)).fetchone()
+        new = {}
+        if 'when' in attributes:
+            base, _, time = attributes['when'].partition('@')
+            today = TODAY.isoformat()
+            day = {'today': today, 'evening': today, 'anytime': None, 'someday': None}.get(base, base)
+            later = bool(day) and day > today
+            packed_time = (int(time[:2]) << 26 | int(time[3:]) << 20) if time else row['reminderTime'] if later else None
+            new = {'start': 2 if base == 'someday' or later else 1, 'startDate': packed(date.fromisoformat(day)) if day else None,
+                   'startBucket': int(base == 'evening'), 'reminderTime': packed_time}
+        for key in ('checklist-items', 'append-checklist-items'):
+            if key in attributes:
+                if key == 'checklist-items':
+                    db.execute('DELETE FROM TMChecklistItem WHERE task=?', (id,))
+                for entry in attributes[key]:
+                    entry, count = entry['attributes'], db.execute('SELECT COUNT(*) FROM TMChecklistItem').fetchone()[0]
+                    db.execute('INSERT INTO TMChecklistItem VALUES (?, ?, ?, ?, ?)', (
+                        f'n{len(self.links)}-{count}', id, entry['title'], 3 if entry['completed'] else 2 if entry['canceled'] else 0, count + 10))
+        total, still_open = db.execute('SELECT COUNT(*), COALESCE(SUM(status = 0), 0) FROM TMChecklistItem WHERE task=?', (id,)).fetchone()
+        new.update(checklistItemsCount=total, openChecklistItemsCount=still_open)
+        if 'heading-id' in attributes:
+            new.update(heading=attributes['heading-id'], project=None, area=None)
+        elif 'list-id' in attributes:
+            area = db.execute('SELECT 1 FROM TMArea WHERE uuid=?', (attributes['list-id'],)).fetchone()
+            new.update(heading=None, project=None if area else attributes['list-id'], area=attributes['list-id'] if area else None)
+        if ('heading-id' in attributes or 'list-id' in attributes) and row['start'] == 0:
+            new['start'] = 1
+        for key, value in new.items():
+            db.execute(f'UPDATE TMTask SET {key}=? WHERE uuid=?', (value, id))
+
+    def duplicate(self, db, id):
+        rows = db.execute('SELECT * FROM TMTask WHERE uuid=? OR (trashed=0 AND (project=? OR heading IN '
+                          '(SELECT uuid FROM TMTask WHERE project=?)))', (id, id, id)).fetchall()
+        names = {row['uuid']: f'copy{len(self.links)}-{row["uuid"]}' for row in rows}
+        for row in rows:
+            values = {**dict(row), **{key: names.get(row[key], row[key]) for key in ('uuid', 'project', 'heading')}}
+            columns = ', '.join(f'"{key}"' for key in values)
+            db.execute(f'INSERT INTO TMTask ({columns}) VALUES ({", ".join("?" * len(values))})', tuple(values.values()))
+            db.execute('INSERT INTO TMTaskTag SELECT ?, tags FROM TMTaskTag WHERE tasks=?', (names[row['uuid']], row['uuid']))
+            db.execute('INSERT INTO TMChecklistItem SELECT ? || uuid, ?, title, status, "index" FROM TMChecklistItem WHERE task=?',
+                       (names[row['uuid']], names[row['uuid']], row['uuid']))
 
     def sql(self, *statements):
         with closing(sqlite3.connect(self.path)) as db:
@@ -112,7 +177,7 @@ class Store(unittest.TestCase):
         names = ('create_task', 'create_task_under_heading', 'create_project', 'create_project_with_headings', 'create_area',
                  'create_tag', 'update_task', 'update_project', 'update_area', 'update_tag', 'complete_task', 'delete_task',
                  'delete_project', 'restore_task', 'restore_project')
-        return SimpleNamespace(policy=policy, _native=lambda: NativeObserver(self.path), _approval_gate=Lock(),
+        return SimpleNamespace(policy=policy, adapter=SimpleNamespace(), _writes=RLock(), _native=lambda: NativeObserver(self.path), _approval_gate=Lock(),
                                get_selected_tasks=lambda: {'tasks': [{'id': 'inbox'}]}, **{name: tool(name) for name in names})
 
     def call(self, name, **arguments):
@@ -371,9 +436,11 @@ class ChangeTests(Store):
     def test_impossible_steps_are_refused_with_the_reason(self):
         for step, code in (
                 (create('heading', 'x'), 'INVALID_INPUT'), (create('task', 'x', **{'in': 't-hot'}), 'UNSUPPORTED_OPERATION'),
-                ({'action': 'update', 'id': 'direct', 'in': 'H'}, 'UNSUPPORTED_OPERATION'),
-                ({'action': 'update', 'id': 'direct', 'fields': {'checklist': ['a']}}, 'UNSUPPORTED_FIELD'),
-                ({'action': 'update', 'id': 'direct', 'fields': {'when': 'evening'}}, 'UNSUPPORTED_FIELD'),
+                ({'action': 'update', 'id': 'P', 'in': 'H'}, 'UNSUPPORTED_OPERATION'),
+                ({'action': 'update', 'id': 'P', 'fields': {'checklist': ['a']}}, 'UNSUPPORTED_FIELD'),
+                ({'action': 'update', 'id': 'direct', 'fields': {'checklist': ['a'], 'add_checklist': ['b']}}, 'INVALID_INPUT'),
+                ({'action': 'copy', 'id': 'repeat'}, 'RECURRENCE_UNSAFE'), ({'action': 'copy', 'id': 'Home'}, 'UNSUPPORTED_OPERATION'),
+                ({'action': 'copy', 'ids': ['direct']}, 'INVALID_INPUT'), ({'action': 'copy', 'id': 'bin'}, 'IN_TRASH'),
                 ({'action': 'delete', 'id': 'Home'}, 'UNSUPPORTED_OPERATION'), ({'action': 'delete', 'id': 'nope'}, 'ITEM_NOT_FOUND'),
                 ({'action': 'update', 'id': 'direct'}, 'INVALID_INPUT'), ({'action': 'delete', 'id': 'P', 'fields': {'title': 'x'}}, 'INVALID_INPUT'),
                 (create('task', 'x', **{'in': '$later'}), 'INVALID_INPUT'), (create('task', 'x', id='P'), 'INVALID_INPUT'),
@@ -490,13 +557,151 @@ class ChangeTests(Store):
                      create('task', 'x', fields={'when': 'today'}, dates=days), create('task', 'x', dates=['2020-01-01'])):
             self.assertEqual(self.code('things_change', steps=[step]), 'INVALID_INPUT')
 
-    def test_reminders_on_new_tasks_only(self):
+    def test_reminders_on_new_tasks(self):
         when = SOON.isoformat() + '@14:00'
         self.assertEqual(self.changes(create('task', 'x', fields={'when': when})),
                          [f'Create task "x", not in a project or area (starts {said(SOON)}, reminder at 14:00)'])
-        self.assertEqual(self.code('things_change', steps=[{'action': 'update', 'id': 'direct', 'fields': {'when': when}}]), 'UNSUPPORTED_FIELD')
         for bad in ('someday@10:00', SOON.isoformat() + '@25:00', SOON.isoformat() + '@9:00', 'today@00:00'):
             self.assertEqual(self.code('things_change', steps=[create('task', 'x', fields={'when': bad})]), 'INVALID_INPUT', bad)
+
+    # edits through Things' links -----------------------------------------------
+
+    def one(self, id):
+        return self.call('things_get', ids=[id])['items'][0]
+
+    def edit(self, id, fields=None, **step):
+        result = self.apply({'action': 'update', 'id': id, **({'fields': fields} if fields else {}), **step})
+        self.assertEqual(result['outcome'], 'completed', result)
+        return self.one(id)
+
+    def test_an_existing_item_takes_any_start_a_new_one_does(self):
+        day, later = SOON.isoformat(), (SOON + timedelta(days=2)).isoformat()
+        for id in ('direct', 'P'):
+            for when, expected in ((day + '@14:30', (day, '14:30', None)), (later, (later, '14:30', None)), ('evening', (TODAY.isoformat(), None, True)),
+                                   ('evening@23:59', (TODAY.isoformat(), '23:59', True)), ('today', (TODAY.isoformat(), None, None)),
+                                   (day + '@09:05', (day, '09:05', None)), ('someday', (None, None, None))):
+                with self.subTest(id=id, when=when):
+                    item = self.edit(id, {'when': when})
+                    self.assertEqual((item.get('when'), item.get('reminder'), item.get('evening')), expected)
+
+    def test_what_happens_to_a_reminder_is_said(self):
+        day, later = SOON.isoformat(), (SOON + timedelta(days=2)).isoformat()
+        self.sql(f"UPDATE TMTask SET reminderTime={14 << 26 | 30 << 20} WHERE uuid='soon'")
+
+        def text(when):
+            return self.changes({'action': 'update', 'id': 'soon', 'fields': {'when': when}})[0].partition(': ')[2]
+        self.assertTrue(text(later).endswith('keeping its 14:30 reminder'))
+        self.assertTrue(text('anytime').endswith('dropping its 14:30 reminder'))
+        self.assertTrue(text(day + '@15:00').endswith('(its reminder was at 14:30)'))
+        self.assertIn('[already scheduled for', self.changes({'action': 'update', 'id': 'soon', 'fields': {'when': day + '@14:30'}})[0])
+
+    def test_checklists_can_be_edited_in_part_or_whole(self):
+        def state(item):
+            return [(c['title'], c['status']) for c in item.get('checklist', ())]
+        self.assertEqual(state(self.edit('direct', {'checklist': ['a', {'title': 'b', 'status': 'completed'}, 'c']})),
+                         [('a', 'open'), ('b', 'completed'), ('c', 'open')])
+        item = self.edit('direct', {'edit_checklist': [{'item': 'a', 'status': 'completed'}, {'item': 'c', 'title': 'C2'}], 'add_checklist': ['d']})
+        self.assertEqual(state(item), [('a', 'completed'), ('b', 'completed'), ('C2', 'open'), ('d', 'open')])
+        self.assertEqual(state(self.edit('direct', {'checklist': ['d', 'b']})), [('d', 'open'), ('b', 'completed')], 'reordering keeps ticks')
+        self.assertIn('append-checklist-items', str(self.edit('direct', {'add_checklist': ['e']}) and self.links[-1]), 'adding leaves the rest alone')
+        self.assertEqual(state(self.edit('direct', {'edit_checklist': [{'item': 'd', 'remove': True}]})), [('b', 'completed'), ('e', 'open')])
+        self.edit('direct', {'checklist': None})
+        self.assertEqual(self.code('things_change', steps=[{'action': 'update', 'id': 'direct', 'fields': {
+            'edit_checklist': [{'item': 'nope', 'status': 'completed'}]}}]), 'CHECKLIST_ITEM_NOT_FOUND')
+        self.edit('direct', {'checklist': ['same', 'same']})
+        self.assertEqual(self.code('things_change', steps=[{'action': 'update', 'id': 'direct', 'fields': {
+            'edit_checklist': [{'item': 'same', 'status': 'completed'}]}}]), 'CHECKLIST_ITEM_AMBIGUOUS')
+
+    def test_checklist_changes_read_plainly(self):
+        self.sql("INSERT INTO TMChecklistItem VALUES ('c1', 'under', 'Paper', 3, 1), ('c2', 'under', 'Ink', 0, 2)")
+
+        def text(**fields):
+            return self.changes({'action': 'update', 'id': 'under', 'fields': fields})[0].partition(': ')[2]
+        self.assertEqual(text(edit_checklist=[{'item': 'Ink', 'status': 'completed'}], add_checklist=['Glue']),
+                         'tick checklist item "Ink", add to checklist: Glue')
+        self.assertEqual(text(checklist=['Ink']), 'replace checklist: \u2610 Ink (takes out Paper)')
+        self.assertIn('[already with that checklist]', self.changes({'action': 'update', 'id': 'under', 'fields': {'checklist': ['Paper', 'Ink']}})[0])
+
+    def test_a_partial_checklist_edit_uses_what_is_there_when_it_runs(self):
+        self.sql("INSERT INTO TMChecklistItem VALUES ('c1', 'under', 'Paper', 0, 1)")
+        steps = [{'action': 'update', 'id': 'inbox', 'fields': {'when': 'evening'}},
+                 {'action': 'update', 'id': 'under', 'fields': {'add_checklist': ['Ink']}}]
+        original = self.edit_row
+
+        def also_added_by_hand(db, id, attributes):
+            original(db, id, attributes)
+            if id == 'inbox':
+                db.execute("INSERT INTO TMChecklistItem VALUES ('c9', 'under', 'By hand', 3, 2)")
+        with patch.object(self, 'edit_row', also_added_by_hand):
+            self.assertEqual(self.apply(*steps)['outcome'], 'completed')
+        with NativeObserver(self.path).snapshot() as db:
+            self.assertEqual([(c['title'], c['status']) for c in db.checklist('under')], [('Paper', 0), ('By hand', 3), ('Ink', 0)])
+
+    def test_moves_that_scripting_cannot_make(self):
+        self.sql(f"UPDATE TMTask SET reminderTime={9 << 26} WHERE uuid='soon'")
+        for id, place, expected in (('inbox', 'H', ('H', 'P', 'Work')), ('direct', 'H', ('H', 'P', 'Work')), ('under', 'Paused', (None, 'Paused', None)),
+                                    ('soon', 'H', ('H', 'P', 'Work')), ('soon', 'Home', (None, None, 'Home'))):
+            with self.subTest(id=id, place=place):
+                item = self.edit(id, **{'in': place})
+                self.assertEqual(tuple(item.get(key, {}).get('id') for key in ('heading', 'project', 'area')), expected)
+        self.assertEqual(self.one('soon')['reminder'], '09:00', 'a move keeps the date and reminder')
+        self.assertIn('already in heading', self.changes({'action': 'update', 'id': 'inbox', 'in': 'H'})[0])
+
+    def test_copy_then_change_works_for_tasks_and_projects(self):
+        self.sql("INSERT INTO TMChecklistItem VALUES ('c1', 'under', 'Paper', 3, 1)")
+        text, _ = self.changes({'action': 'copy', 'id': 'P', 'ref': 'c', 'fields': {'title': 'Relaunch', 'when': 'evening'}},
+                               create('task', 'Extra', **{'in': '$c'}))
+        self.assertEqual(text, 'Copy project "Launch" in area "Work", with 3 tasks (1 already closed) and 1 heading inside; '
+                               'then on the copy: rename to "Relaunch", move to This Evening (was Anytime)')
+        result = self.apply({'action': 'copy', 'id': 'P', 'ref': 'c', 'fields': {'when': 'evening'}}, create('task', 'Extra', **{'in': '$c'}))
+        self.assertEqual(result['outcome'], 'completed', result)
+        id = result['results'][0]['id']
+        self.assertNotEqual(id, 'P')
+        self.assertTrue(self.one(id)['evening'])
+        self.assertNotIn('evening', self.one('P'))
+        self.assertEqual(self.calls[-1][1]['destination'], {'kind': 'project', 'id': id})
+        self.calls.clear()
+        result = self.apply({'action': 'copy', 'id': 'under', 'in': 'Paused', 'fields': {'add_checklist': ['Ink']}})
+        self.assertEqual(self.one(result['results'][0]['id'])['project']['id'], 'Paused')
+        self.assertEqual(self.one('under')['project']['id'], 'P')
+
+    def test_renaming_a_copy_does_not_warn_about_its_original(self):
+        text, = self.changes({'action': 'copy', 'id': 'P', 'fields': {'title': 'Launch two'}})
+        self.assertNotIn('already', text.partition('then on the copy')[2])
+
+    def test_a_link_that_does_something_else_is_never_called_done(self):
+        when = {'action': 'update', 'id': 'direct', 'fields': {'when': 'evening'}}
+        for sabotage in (lambda p: None, lambda p: self.sql("UPDATE TMTask SET start=1, startBucket=1, startDate=%d, title='other' "
+                                                            "WHERE uuid='direct'" % packed(TODAY))):
+            self.sabotage = sabotage
+            result = self.apply(when, {'action': 'delete', 'id': 'inbox'})
+            self.assertEqual((result['outcome'], result['results'][0]['error']['code'], result['results'][1]['outcome']),
+                             ('stopped', 'WRITE_UNVERIFIED', 'not_attempted'))
+        for sabotage in (lambda p: None, lambda p: self.sql("INSERT INTO TMTask (uuid, type, status, trashed, title) VALUES ('odd', 0, 0, 0, 'x')")):
+            self.sabotage = sabotage
+            result = self.apply({'action': 'copy', 'id': 'inbox'})
+            self.assertEqual(result['results'][0]['error']['code'], 'WRITE_UNVERIFIED')
+        self.assertNotIn('delete_task', [name for name, _ in self.calls])
+
+    def test_without_the_token_nothing_is_written_and_the_rest_still_works(self):
+        with patch.object(link_token, 'saved', lambda: False):
+            plain = {'action': 'update', 'id': 'inbox', 'fields': {'title': 'New name'}}
+            body, _ = dispatch(self.service, 'things_change', {'steps': [plain, {'action': 'update', 'id': 'direct', 'fields': {'when': 'evening'}}]})
+            self.assertEqual(body['error']['code'], 'TOKEN_MISSING')
+            self.assertIn('Step 2', body['error']['message'])
+            self.assertEqual(self.apply(plain)['outcome'], 'completed')
+        self.assertEqual(self.links, [])
+
+    def test_new_items_can_start_ticked_and_projects_in_the_evening(self):
+        steps = [create('task', 'x', fields={'checklist': ['a', {'title': 'b', 'status': 'completed'}]}),
+                 create('project', 'y', fields={'when': 'evening'}, items=[{'type': 'task', 'title': 'z'}])]
+        self.assertIn('checklist: \u2610 a, \u2611 b', self.changes(*steps)[0])
+        body = self.call('things_change', steps=steps)
+        self.assertEqual(body['capabilities'], ['create_projects', 'create_tasks', 'edit_projects', 'edit_tasks'])
+
+    def test_duplicate_names_within_one_request_are_all_noticed(self):
+        lines = self.changes(create('task', 'Same thing'), create('task', 'Other'), create('task', 'Same thing'))
+        self.assertIn('already exists', lines[2])
 
     def test_asking_for_a_repeat_says_what_to_do_instead(self):
         body, _ = dispatch(self.service, 'things_change', {'steps': [create('task', 'x', fields={'repeats': 'weekly'})]})

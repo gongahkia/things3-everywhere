@@ -8,6 +8,20 @@ from things3_everywhere.errors import BridgeError
 from things3_everywhere.native_observer import NativeObserver, CHECKLIST_TYPES, ORDINARY_MARKERS, TASK_TYPES
 
 
+class HeldUpTests(unittest.TestCase):
+    def test_a_read_macos_holds_up_ends_with_what_to_do(self):
+        from threading import Event
+        from things3_everywhere.native_observer import _answered
+        held = Event()
+        self.addCleanup(held.set)
+        with self.assertRaises(BridgeError) as caught:
+            _answered(held.wait, 0.05)
+        self.assertEqual((caught.exception.code, caught.exception.outcome), ('DATA_ACCESS_WAITING', 'not_attempted'))
+        self.assertEqual(_answered(lambda: 7, 5), 7)
+        with self.assertRaises(OSError):
+            _answered(lambda: (_ for _ in ()).throw(OSError()), 5)
+
+
 class NativeObserverTests(unittest.TestCase):
     def test_exact_id_and_scope_queries_use_a_consistent_read_only_wal_snapshot(self):
         with tempfile.TemporaryDirectory() as folder:

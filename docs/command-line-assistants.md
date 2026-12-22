@@ -115,7 +115,7 @@ heading of an open project (`create_tasks`), through a Things link, and checks
 afterwards that the task is linked to that heading. It takes the same fields as
 `things_create_task`, including `when` and a checklist. Creating new headings in an
 existing project, or moving a task to a heading, would need Things' separate
-link token, so the bridge does not do it.
+link token, so these single-purpose tools do not do it.
 
 Start lists: `when` on `things_update_task` and `things_update_project` also
 takes `today`, `anytime` or `someday`, which moves the item to that list
@@ -149,6 +149,11 @@ the project's exact ID.
 `things_get_checklist` reads a task's checklist items in order. Existing checklists are
 read-only through the bridge: Things offers no scripting for them, and its
 link scheme can only replace a whole checklist using a separate Things token.
+
+The limits above are those of the single-purpose tools. In a plan, the general step
+format also moves existing items to This Evening, sets reminders, edits checklists,
+moves tasks under headings and copies items, [with the Things
+token](general-tools.md#edits-that-need-the-things-token).
 
 ## What this protects against, and what it does not
 

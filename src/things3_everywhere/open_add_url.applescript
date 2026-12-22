@@ -11,7 +11,7 @@ on run
         if ((request's objectForKey:"execution") as text) is not "execute" then error number 7101
         set targetURL to (request's objectForKey:"url") as text
         considering case
-            if targetURL does not start with "things:///add?" and targetURL does not start with "things:///json?" then error number 7200
+            if targetURL does not start with "things:///add?" and targetURL does not start with "things:///json?" and targetURL does not start with "things:///update?" and targetURL does not start with "things:///update-project?" then error number 7200
         end considering
         open location targetURL
         return "dispatched"

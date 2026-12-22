@@ -213,6 +213,8 @@ def main():
     session_commands.add_parser("end")
     approval = subcommands.add_parser("approval", help="Set up or inspect Touch ID approval.")
     approval.add_argument("approval_action", choices=("setup", "status"))
+    token = subcommands.add_parser("token", help="Store the Things link token, which some edits of existing items need.")
+    token.add_argument("token_action", choices=("set", "status", "remove"))
     subcommands.add_parser("guide", help="Print instructions for command-line assistants.")
     watch = subcommands.add_parser("watch", help="Answer request files in one folder, for assistants that cannot run commands.")
     watch.add_argument("folder", help="An existing folder made only for the assistant.")
@@ -239,6 +241,10 @@ def main():
             result["health_error"] = checked.get("error", {}).get("code")
         elif args.command == "doctor":
             result, failed = doctor()
+        elif args.command == "token":
+            from . import link_token
+            result, failed = {"set": link_token.save, "remove": link_token.remove,
+                              "status": lambda: {"token": "saved" if link_token.saved() else "not_saved"}}[args.token_action](), False
         elif args.command == "review-build":
             result, failed = review_build(args.live, args.accept)
         elif args.command == "watch":

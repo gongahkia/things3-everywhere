@@ -59,6 +59,12 @@ def _interval(rule):
     return True
 
 
+def packed_date(value):
+    """A YYYY-MM-DD day the way Things stores it."""
+    day = date.fromisoformat(value)
+    return day.year << 16 | day.month << 12 | day.day << 7
+
+
 class Library:
     """Every item's short facts from one snapshot, with parents and tags resolved."""
 
@@ -83,6 +89,7 @@ class Library:
         self.rules = {row['uuid']: _interval(row['rule']) for row in self.db.execute(
             'SELECT uuid, rt1_recurrenceRule AS rule FROM main.TMTask WHERE rt1_recurrenceRule IS NOT NULL')}
         self.links, self._open, self._active = {}, None, None
+        self.planned_checklists = {}
         for table, column in (('TMTaskTag', 'tasks'), ('TMAreaTag', 'areas')):
             for row in self.db.execute(f'SELECT {column} AS item, tags FROM main.{table}'):
                 if row['tags'] in self.tags:
@@ -246,6 +253,13 @@ class Library:
         for row in self.db.execute('SELECT task, title FROM main.TMChecklistItem WHERE title IS NOT NULL'):
             found.setdefault(row['task'], []).append(row['title'])
         return {task: '\n'.join(titles) for task, titles in found.items()}
+
+    def checklist(self, id):
+        """[{title, status}] in order; a change being planned may already have replaced it."""
+        if id not in self.planned_checklists:
+            rows = self.db.execute('SELECT title, status FROM main.TMChecklistItem WHERE task = ? ORDER BY "index", uuid', (id,))
+            return [{'title': row['title'] or '', 'status': CHECKLIST_STATUS.get(row['status'], 'open')} for row in rows]
+        return self.planned_checklists[id]
 
     def contents(self, record):
         """Direct and nested untrashed items of a project, heading, area or tag, in Things' order."""

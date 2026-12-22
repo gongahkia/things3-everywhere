@@ -36,11 +36,43 @@ they make still runs. In order:
 
 `"$name"` is replaced only with the ID Things returned for a verified step, and
 only where an ID belongs. In a title or note it is plain text. `append_notes`,
-`add_tags` and `remove_tags` are worked out again just before writing, so an edit
+`add_tags`, `remove_tags`, `add_checklist` and `edit_checklist` are worked out again just before writing, so an edit
 made while the approval was open is kept.
 
 A step marked `when_it_runs` depends on an earlier one, so Things can confirm it
 only at that point.
+
+## Edits that need the Things token
+
+An existing item takes the same fields as a new one. Things' scripting cannot do all of
+that, so these go through its links instead:
+
+- This Evening, reminder times, and any new start for an item that has a reminder
+- changing a checklist, whole or in part
+- moving a task to a heading, out of one, with a reminder, or from a project to an area
+- `copy`, which duplicates a task or a whole project and then changes the copy
+
+Things asks for a token before a link may change an existing item. Copy it from
+Things > Settings > General > Enable Things URLs > Manage, then run this in your own
+terminal and paste it at the hidden prompt:
+
+```bash
+things3-everywhere token set
+```
+
+`token status` says whether one is saved and `token remove` deletes it. Everything else
+works without it.
+
+The token is kept in your login Keychain. The bridge reads it just before sending a link
+and never puts it in a result, an error or a command's arguments. A program that can run
+commands as you could still read it there. The bridge's own approval still applies to
+every change.
+
+After each link the item is read back. The asked part must be right and the rest
+unchanged, or the change is reported as unconfirmed. A copy must match its original.
+
+Things keeps a reminder when an item moves to a later date, and drops it when the item
+moves to Today, This Evening, Anytime or Someday. The description says which.
 
 ## What the descriptions say
 
@@ -73,13 +105,9 @@ up to 200 rows at a time; pages are separate reads, so a change in between can s
 them. Each item is checked in Things on its own, about
 a second or two each, so a hundred items take a few minutes. Both need a [reviewed Things build](build-review.md).
 
-A reminder time can be set only on a new task: `"when": "2030-05-01@14:00"`.
-
-These are not possible: ticking or editing the checklist of an existing task, adding or
-changing headings in an existing project, moving a task under a heading, moving an
-existing item to This Evening, reordering, reminders on existing items, changing repeating
-items, deleting areas or tags, and taking a tag out of its parent. Some of them
-need the Things link token, which the bridge does not use.
+These are not possible: adding or changing headings in an existing project, reordering
+items, changing repeating items, deleting areas or tags, and taking a tag out of its
+parent.
 
 ## The older tools
 

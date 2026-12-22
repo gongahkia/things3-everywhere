@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 import plistlib
 import sqlite3
+from threading import Thread
 from time import monotonic
 
 from .errors import BridgeError
@@ -60,6 +61,28 @@ def _checked_schema(db):
 
 # A read normally takes milliseconds; the allowance is for a busy Mac.
 SNAPSHOT_SECONDS = 10
+FOLDER_SECONDS = 8
+
+
+def _answered(look, seconds=None):
+    """look(), or a clear error if macOS holds it up, as it does while a privacy question is on screen."""
+    found = []
+
+    def run():
+        try:
+            found.append((look(), None))
+        except Exception as error:
+            found.append((None, error))
+    waiting = Thread(target=run, daemon=True)  # a held-up read cannot be stopped, only left behind
+    waiting.start()
+    waiting.join(FOLDER_SECONDS if seconds is None else seconds)
+    if not found:
+        raise BridgeError('DATA_ACCESS_WAITING', 'macOS is not letting this app read Things yet. The person should look for a question '
+                          'on their Mac about accessing data from other apps, and answer it. Then try again.')
+    result, error = found[0]
+    if error is not None:
+        raise error
+    return result
 
 
 class NativeObserver:
@@ -72,7 +95,7 @@ class NativeObserver:
             with (find_app(app_path) / "Contents/Info.plist").open("rb") as stream:
                 build = plistlib.load(stream).get("CFBundleVersion")
             group = Path.home() / "Library/Group Containers" / GROUP
-            files = list(group.glob("ThingsData-*/Things Database.thingsdatabase/main.sqlite"))
+            files = _answered(lambda: list(group.glob("ThingsData-*/Things Database.thingsdatabase/main.sqlite")))
             if build not in REVIEWED_BUILDS or len(files) != 1 or not files[0].is_file():
                 raise _unavailable()
             return cls(files[0])

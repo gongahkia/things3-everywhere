@@ -171,4 +171,4 @@ MCP clients see [six general tools](./docs/general-tools.md) by default. Underne
 
 Writes default to a preview. To run them, approve each change, or a short session, with [Touch ID](./docs/permissions.md#touch-id-approval) or your client’s [approval form](./docs/permissions.md). If the outcome is uncertain, [check the exact task ID in Things](./docs/mac-setup.md#write-safety) before retrying.
 
-You can create, edit, schedule, complete, delete and put back tasks and projects. Edits check the local Things database first, refuse repeating tasks, and run only on a [reviewed Things build](./docs/build-review.md). Deleting moves items to Things’ Trash.
+You can create, edit, schedule, copy, complete, delete and put back tasks and projects. Some edits, such as ticking a checklist item, need [your Things token](./docs/general-tools.md#edits-that-need-the-things-token). Edits check the local Things database first, refuse repeating tasks, and run only on a [reviewed Things build](./docs/build-review.md). Deleting moves items to Things’ Trash.

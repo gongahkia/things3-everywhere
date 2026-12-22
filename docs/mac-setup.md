@@ -271,7 +271,8 @@ this live adapter). A missing start-date field means unsupported, not unschedule
 | `destination` | Move an unheaded, open, unscheduled project task to Inbox with `{"kind":"builtin","id":"Inbox"}`. |
 
 Executed updates take one field at a time and verify the exposed unchanged
-fields. Reminder, existing-checklist, heading and recurrence changes are unavailable.
+fields. These single-purpose tools do not change reminders, existing checklists or headings;
+`things_change` does, [with the Things token](general-tools.md#edits-that-need-the-things-token). Recurrence changes are unavailable.
 Destination is a separate top-level creation
 argument. Project notes are capped at 10,000 characters, retaining the 20,000
 Inbox limit. One combined project request passed live acceptance. Direct areas

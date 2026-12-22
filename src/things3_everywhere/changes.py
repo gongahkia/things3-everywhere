@@ -12,23 +12,26 @@ import hashlib
 import json
 import re
 
-from . import validation as v
+from . import link_edits, link_token, validation as v
 from .errors import BridgeError
 from .find import COLUMNS, Library
 from .permissions import Permit, SessionPolicy, mutation_capability
 from .tools import dispatch, validate_call
 
 
-ACTIONS = ('create', 'update', 'delete', 'restore')
+ACTIONS = ('create', 'update', 'copy', 'delete', 'restore')
 MAX_STEPS = 25
 MAX_ITEMS = 100
 MAX_DATES = 60
 MAX_CALLS = 200
 RUN_SECONDS = 600
 FIELDS = ('title', 'notes', 'tags', 'deadline', 'when', 'status', 'checklist')
-PARTIAL = ('append_notes', 'add_tags', 'remove_tags')
+CHECKLIST_EDITS = ('add_checklist', 'edit_checklist')
+PARTIAL = ('append_notes', 'add_tags', 'remove_tags', *CHECKLIST_EDITS)
 REPEATS = 'it repeats, or is left over from an item that did, so it can only be changed in Things'
 BLOCKED = {'RECURRENCE_UNSAFE': REPEATS, 'TAG_NAME_EXISTS': 'a tag with that name already exists',
+           'DESTINATION_INELIGIBLE': 'the destination must be open, and only a task that is in a project, not under a heading and without '
+                                     'a start date can go to the Inbox',
            'TASK_STATE_INELIGIBLE': 'it is not open, or already has that status; reopen it first',
            'PROJECT_STATE_INELIGIBLE': 'it is not open, or already has that status; reopen it first'}
 REF = re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,39}')
@@ -54,7 +57,7 @@ def is_change(steps):
 def _slots(arguments):
     """The only places that hold item IDs; a "$name" in a title or note stays plain text."""
     fields = arguments.get('fields') if isinstance(arguments.get('fields'), dict) else {}
-    for holder, keys in ((arguments, ('id', 'heading_id', 'area_id')), (fields, ('project_id', 'area_id', 'parent_id')),
+    for holder, keys in ((arguments, ('id', 'heading_id', 'area_id')), (fields, ('project_id', 'area_id', 'parent_id', 'in')),
                          (arguments.get('destination') or {}, ('id',))):
         for key in keys:
             if isinstance(holder.get(key), str) and holder[key].startswith('$'):
@@ -112,6 +115,54 @@ def _details(fields):
     return f" ({'; '.join(parts)})" if parts else ''
 
 
+def _packed_time(time):
+    from .json_creation import reminder_value
+    return reminder_value(time)
+
+
+def _clock(record):
+    packed = record.get('reminderTime')
+    return None if packed is None else f'{packed >> 26:02d}:{packed >> 20 & 63:02d}'
+
+
+def _reminder_after(record, when, today):
+    """The reminder time a new start leaves: a day ahead keeps the old one, anything else drops it."""
+    base, _, time = when.partition('@')
+    return time or (_clock(record) if base[:1].isdigit() and base > today else None)
+
+
+MARKS = {'open': '☐ ', 'completed': '☑ ', 'canceled': '☒ '}
+
+
+def _checklist_words(old, new, edits):
+    if 'checklist' in edits:
+        if not new:
+            return 'clear the checklist'
+        kept = [item['title'] for item in new]
+        gone = [_short(item['title']) for item in old if item['title'] not in kept]
+        return ('replace' if old else 'set') + ' checklist: ' + ', '.join(MARKS[item['status']] + _short(item['title']) for item in new) + (
+            f' (takes out {", ".join(gone)})' if gone else '')
+    words = []
+    for edit in edits.get('edit_checklist', ()):
+        name = f'checklist item "{_short(edit["item"])}"'
+        if edit.get('remove'):
+            words.append('remove ' + name)
+            continue
+        if 'status' in edit:
+            words.append({'open': 'untick ', 'completed': 'tick ', 'canceled': 'cancel '}[edit['status']] + name)
+        if 'title' in edit:
+            words.append(f'rename {name} to "{_short(edit["title"])}"')
+    added = [entry if isinstance(entry, str) else MARKS[entry.get('status', 'open')] + entry['title'] for entry in edits.get('add_checklist', ())]
+    if added:
+        words.append('add to checklist: ' + ', '.join(map(_short, added)))
+    return ', '.join(words)
+
+
+def _run(service, tool, arguments):
+    """One preview or write: through Things' links for what scripting cannot do, else one of the older tools."""
+    return link_edits.run(service, tool, arguments) if tool in link_edits.TOOLS else dispatch(service, tool, arguments)
+
+
 def _words(title):
     return ''.join(c if c.isalnum() else ' ' for c in (title or '').casefold().replace("'", '').replace('\u2019', '')).split()
 
@@ -131,6 +182,8 @@ def _fail(index, message, code='INVALID_INPUT'):
 
 def amended(library, id, amend):
     """The full new value for a partial edit, from the item's current one."""
+    if 'checklist' in amend:
+        return {'checklist': link_edits.new_checklist(library.checklist(id), amend['checklist'])}
     if 'append_notes' in amend:
         old = library.notes([id]).get(id, '')
         return {'notes': old + ('\n' if old and not old.endswith('\n') else '') + amend['append_notes']}
@@ -149,6 +202,7 @@ class Compiler:
         self.refs = set()
         self.touched = set()  # IDs an earlier step changes, so a check against today's state could mislead
         self.new_tags = set()
+        self.originals = {}  # copy -> what it was made from
         self.series = None  # inside on_dates: tasks this same step made on other dates
 
     def item(self, index, target):
@@ -216,7 +270,7 @@ class Compiler:
             base, _, time = fields['when'].partition('@')
             day = self.library.today if base in ('today', 'evening') else None if base in ('anytime', 'someday') else base
             record.update(startDate=_packed(day) if day else None, startBucket=int(base == 'evening'),
-                          start=2 if base == 'someday' or (day and day > self.library.today) else 1, reminderTime=1 if time else None)
+                          start=2 if base == 'someday' or (day and day > self.library.today) else 1, reminderTime=_packed_time(time or None))
 
     def now_in(self, record):
         """Where an item is, in words: its heading, project or area, else its list."""
@@ -262,22 +316,25 @@ class Compiler:
             return self.each(index, step)
         if 'dates' in step:
             return self.on_dates(index, step)
-        allowed = {'create': {'type', 'fields', 'in', 'ref', 'items'}, 'update': {'id', 'ids', 'fields', 'in'}}.get(action, {'id', 'ids'})
+        allowed = {'create': {'type', 'fields', 'in', 'ref', 'items'}, 'update': {'id', 'ids', 'fields', 'in'},
+                   'copy': {'id', 'ref', 'fields', 'in'}}.get(action, {'id', 'ids'})
         if set(step) - allowed - {'action'}:
             _fail(index, f'{action} takes only {", ".join(sorted(allowed))}.')
         fields = step.get('fields', {})
-        options = FIELDS + (PARTIAL if action == 'update' else ())
+        options = FIELDS + (PARTIAL if action in ('update', 'copy') else ())
         if type(fields) is not dict or set(fields) - set(options):
             _fail(index, f'fields may hold {", ".join(options)}.', 'UNSUPPORTED_FIELD')
-        for key in ('tags', 'add_tags', 'remove_tags'):
-            self.tag_names(index, fields.get(key))
+        for name in ('tags', 'add_tags', 'remove_tags'):
+            self.tag_names(index, fields.get(name))
         self.not_past(index, fields.get('when'))
         if action == 'create':
             calls, summary = self.create(index, step, dict(fields), key or str(index))
         else:
             kind, title, new = self.item(index, step.get('id'))
             self.usable(index, self.library.record(step['id']), restoring=action == 'restore')
-            if action == 'update':
+            if action == 'copy':
+                calls, summary = self.copy(index, step, dict(fields), kind, title, key or str(index))
+            elif action == 'update':
                 calls, summary = self.update(index, step, dict(fields), kind, title)
             else:
                 if kind not in ('task', 'project'):
@@ -288,7 +345,8 @@ class Compiler:
                 self.library.record(step['id'])['trashed'] = int(action == 'delete')
             for call in calls:
                 call.later = call.later or new or step['id'] in self.touched
-            self.touched.add(step['id'])
+            if action != 'copy':
+                self.touched.add(step['id'])
         names = {str(tag) for key in ('tags', 'add_tags', 'remove_tags') if isinstance(fields.get(key), list) for tag in fields[key]}
         names |= {str(tag) for item in step.get('items', ()) for tag in item.get('tags', ())}
         for call in calls:
@@ -297,11 +355,12 @@ class Compiler:
             self.new_tags.add(fields['title'])
         for call in calls:
             arguments = filled(call.arguments, lambda name: PLACEHOLDER)
+            linked = call.tool in link_edits.TOOLS
             try:
-                validate_call(call.tool, arguments)
+                (link_edits.validate if linked else validate_call)(call.tool, arguments)
             except BridgeError as error:
                 _fail(index, error.message, error.code)
-            call.capability = mutation_capability(call.tool, arguments)
+            call.capability = (link_edits.capability if linked else mutation_capability)(call.tool, arguments)
         return [{'step': index, 'summary': summary, 'calls': calls, 'ref': step.get('ref'), 'id': step.get('id')}]
 
     def on_dates(self, index, step):
@@ -323,7 +382,7 @@ class Compiler:
 
     def each(self, index, step):
         ids = step['ids']
-        if 'id' in step or step['action'] == 'create' or not isinstance(ids, list) or not 1 <= len(ids) <= MAX_ITEMS:
+        if 'id' in step or step['action'] in ('create', 'copy') or not isinstance(ids, list) or not 1 <= len(ids) <= MAX_ITEMS:
             _fail(index, f'"ids" is 1-{MAX_ITEMS} IDs in place of "id", for update, delete or restore.')
         shared = {key: value for key, value in step.items() if key != 'ids'}
         return [entry for id in ids for entry in self.step(index, {**shared, 'id': id})]
@@ -343,6 +402,14 @@ class Compiler:
             _fail(index, 'a new item is always open; complete it in a later step.', 'UNSUPPORTED_FIELD')
         if 'checklist' in fields and kind != 'task':
             _fail(index, 'only tasks have a checklist.', 'UNSUPPORTED_FIELD')
+        # creation makes open checklist items; ones that start ticked are a second write.
+        ticked, extra_when = None, None
+        if isinstance(fields.get('checklist'), list) and any(isinstance(entry, dict) for entry in fields['checklist']):
+            ticked = [entry if isinstance(entry, dict) else {'title': entry} for entry in fields['checklist']]
+            fields['checklist'] = [entry['title'] for entry in ticked]
+            ticked = ticked if any(entry.get('status', 'open') != 'open' for entry in ticked) else None
+        if kind == 'project' and isinstance(fields.get('when'), str) and (fields['when'] == 'evening' or '@' in fields['when']):
+            extra_when = fields['when']  # creation cannot set these on a project; an edit right after can.
         if 'items' in step and kind != 'project':
             _fail(index, 'only a project takes "items".')
         place, place_title, _ = self.place(index, step) if step.get('in') is not None else (None, '', False)
@@ -370,14 +437,14 @@ class Compiler:
                 calls = [Call('things_create_task', arguments)]
         elif kind == 'project' and step.get('items'):
             calls = [Call('things_create_project_with_headings', {
-                'fields': fields, 'items': step['items'], **({'area_id': target} if place else {})})]
+                'fields': {k: fields[k] for k in fields if k != 'when' or not extra_when}, 'items': step['items'], **({'area_id': target} if place else {})})]
         elif kind == 'project':
             # one Things link sets all but these; the rest are separate verified edits of the new project.
             together = ('title',) if place else ('title', 'notes', 'tags', 'deadline')
             calls = [Call('things_create_project', {'fields': {k: fields[k] for k in fields if k in together},
                                                     **({'area_id': target} if place else {})})]
             calls += [Call('things_update_project', {'id': fresh, 'fields': {k: fields[k]}}, later=True)
-                      for k in ('notes', 'tags', 'deadline', 'when') if k in fields and k not in together]
+                      for k in ('notes', 'tags', 'deadline', 'when') if k in fields and k not in together and not (k == 'when' and extra_when)]
         else:
             extra = {'area': ('tags',), 'tag': ()}[kind]
             if set(fields) - {'title', *extra}:
@@ -387,11 +454,12 @@ class Compiler:
                 calls.append(Call('things_update_area', {'id': fresh, 'fields': {'tags': fields['tags']}}, later=True))
             if place == 'tag':
                 calls.append(Call('things_update_tag', {'id': fresh, 'fields': {'parent_id': target}}, later=True))
-        ref = step.get('ref')
-        if ref is not None:
-            if not isinstance(ref, str) or not REF.fullmatch(ref) or ref in self.refs or ref == 'new':
-                _fail(index, '"ref" is a new short name: letters, digits, "-" or "_", starting with a letter, not "new".')
-            self.refs.add(ref)
+        if ticked:
+            calls.append(Call(link_edits.EDIT, {'id': fresh, 'kind': 'task', 'fields': {'checklist': [
+                {'title': entry['title'], 'status': entry.get('status', 'open')} for entry in ticked]}}, later=True))
+        if extra_when:
+            calls.append(Call(link_edits.EDIT, {'id': fresh, 'kind': 'project', 'fields': {'when': extra_when}}, later=True))
+        ref = self.named(index, step)
         twin = self.twin(kind, fields['title'], self.series or ()) if kind in ('task', 'project') else ''
         if kind == 'tag':
             self.new_tags.add(fields['title'])
@@ -409,7 +477,7 @@ class Compiler:
             summary += ' with ' + ' and '.join(counts)
         # malformed fields are refused by validation just after this, whatever the wording.
         try:
-            summary += _details(fields)
+            summary += _details({**fields, 'checklist': [MARKS[entry.get('status', 'open')] + entry['title'] for entry in ticked]} if ticked else fields)
             groups = [['', []]]
             for item in items:
                 if item.get('type') == 'heading':
@@ -427,6 +495,51 @@ class Compiler:
             twin += ' [this project is not active yet: it is in Someday or Upcoming]'
         return calls, summary + twin
 
+    def named(self, index, step):
+        ref = step.get('ref')
+        if ref is not None:
+            if not isinstance(ref, str) or not REF.fullmatch(ref) or ref in self.refs or ref == 'new':
+                _fail(index, '"ref" is a new short name: letters, digits, "-" or "_", starting with a letter, not "new".')
+            self.refs.add(ref)
+        return ref
+
+    def copy(self, index, step, fields, kind, title, key):
+        """Things' own duplicate, then the usual update of the copy."""
+        from .assistant import _count, _quote
+        library, source = self.library, self.library.record(step['id'])
+        if kind not in ('task', 'project'):
+            _fail(index, 'only tasks and projects can be copied.', 'UNSUPPORTED_OPERATION')
+        inside = library.contents(source) if kind == 'project' else []
+        if library.has(source, 'repeats') or any(library.has(record, 'repeats') for record in inside):
+            _fail(index, 'Things does not copy repeating items this way; duplicate it in Things.', 'RECURRENCE_UNSAFE')
+        ref = self.named(index, step)
+        id = f'${ref or key}'
+        self.originals[id] = source['uuid']
+        copies = {source['uuid']: id, **{record['uuid']: f'{id}.{n}' for n, record in enumerate(inside)}}
+        for old, new in copies.items():
+            record = library.items[old]
+            library.items[new] = {**record, 'uuid': new, **{k: copies.get(record[k], record[k]) for k in ('project', 'heading')}}
+            library.links[new] = set(library.links.get(old, ()))
+        if kind == 'task':
+            library.planned_checklists[id] = [dict(item) for item in library.checklist(step['id'])]
+        kinds = [record['kind'] for record in inside]
+        where = self.now_in(source)
+        summary = f'Copy {kind} {_quote(title)}' + (f' in {where}' if where else '')
+        if kinds:
+            done = sum(record['kind'] == 'task' and record['status'] != 0 for record in inside)
+            summary += (f', with {_count(kinds.count("task"), "task")}' + (f' ({done} already closed)' if done else '')
+                        + f' and {_count(kinds.count("heading"), "heading")} inside')
+        calls = [Call(link_edits.COPY, {'id': step['id'], 'kind': kind})]
+        if fields or 'in' in step:
+            more, text = self.update(index, {'id': id, **({'in': step['in']} if 'in' in step else {})}, fields, kind, title)
+            for call in more:
+                call.arguments['id'], call.later = '$new', True
+            prefix = f'Update {kind} {_quote(title)}: '
+            if more:
+                summary += '; then on the copy: ' + (text[len(prefix):] if text.startswith(prefix) else text[:1].lower() + text[1:])
+            calls += more
+        return calls, summary
+
     def remember(self, id, kind, step, fields):
         """Add the new item to the private copy, so later steps see it."""
         blank = {**dict.fromkeys(COLUMNS), 'uuid': id, 'kind': kind, 'title': fields['title'], 'index': 0, 'status': 0,
@@ -443,6 +556,7 @@ class Compiler:
             if kind == 'task' and step.get('in') in (None, 'inbox') and not fields.get('when'):
                 record['start'] = 0
             self.set_content(record, fields)
+            library.planned_checklists[id] = link_edits.new_checklist([], {'checklist': fields.get('checklist')})
         if isinstance(fields.get('tags'), list) and kind != 'tag':
             self.set_tags(id, fields['tags'])
         for number, item in enumerate(step.get('items', ())):
@@ -456,8 +570,11 @@ class Compiler:
         from .assistant import _count, _quote
         if not fields and 'in' not in step:
             _fail(index, 'an update needs fields or "in".')
-        if 'checklist' in fields:
-            _fail(index, 'a checklist can only be set when creating a task.', 'UNSUPPORTED_FIELD')
+        edits = {key: fields.pop(key) for key in ('checklist', *CHECKLIST_EDITS) if key in fields}
+        if edits and kind != 'task':
+            _fail(index, 'only tasks have a checklist.', 'UNSUPPORTED_FIELD')
+        if 'checklist' in edits and len(edits) > 1:
+            _fail(index, 'either give the whole checklist, or edit and add to it, not both.')
         if kind == 'heading':
             _fail(index, 'headings can only be changed in Things.', 'UNSUPPORTED_OPERATION')
         id, tool = step['id'], 'things_update_' + kind
@@ -473,13 +590,18 @@ class Compiler:
                      ('task', 'inbox'): {'destination': {'kind': 'builtin', 'id': 'Inbox'}}, ('task', None): {'area_id': None},
                      ('project', 'area'): {'area_id': step['in']}, ('project', None): {'area_id': None},
                      ('tag', 'tag'): {'parent_id': step['in']}}
+            if kind == 'task' and place in ('project', 'area', 'heading') and (
+                    place == 'heading' or now.get('heading') or now.get('reminderTime') is not None
+                    or (place == 'area' and now.get('project'))):
+                moves[(kind, place)] = {'in': step['in']}  # a move only Things' links make; they keep the date and reminder.
             moved = moves.get((kind, place))
             if moved is None:
                 _fail(index, f'Things cannot move a {kind} ' + ('out of its parent this way.' if place is None else
                       f'to {"the Inbox" if place == "inbox" else "a " + place} through this bridge.'), 'UNSUPPORTED_OPERATION')
             here = self.now_in(now)
-            there = 'its area' if place is None else 'Inbox' if place == 'inbox' else f'{place} {_quote(place_title)}'
-            if here == there:
+            there = 'its area' if place is None else 'Inbox' if place == 'inbox' else self.named_place(step['in'])
+            parents = self.library.ancestors(now)
+            if (here == 'Inbox') if place == 'inbox' else bool(place and parents and parents[0]['uuid'] == step['in']):
                 moved = None
                 same.append(f'in {here}')
             else:
@@ -487,8 +609,6 @@ class Compiler:
                                 f'move from {here} to {there}' if here else f'move to {there}'))
         if 'when' in fields and fields['when'] is None:
             fields['when'] = 'anytime'
-        if isinstance(fields.get('when'), str) and '@' in fields['when']:
-            _fail(index, 'a reminder time can only be set when creating a task; set it in Things for an existing item.', 'UNSUPPORTED_FIELD')
         status = fields.pop('status', None)
         partial = {key: fields.pop(key) for key in PARTIAL if key in fields}
         if ('append_notes' in partial and 'notes' in fields) or ('tags' in fields and set(partial) & {'add_tags', 'remove_tags'}):
@@ -510,7 +630,7 @@ class Compiler:
                 used = self.snapshot.tag_usage(id) if kind == 'tag' and known else None
                 text = f'rename to {_quote(value)}' + (
                     f' (on {_count(used["tasks"], "task")} and {_count(used["projects"], "project")})' if used else '')
-                text += self.twin(kind, value, {id}) if kind in ('task', 'project') else ''
+                text += self.twin(kind, value, {id, self.originals.get(id)}) if kind in ('task', 'project') else ''
             elif key == 'notes':
                 had = bool(now.get('note_length'))
                 was = 'without notes' if not value and not had else None
@@ -546,6 +666,18 @@ class Compiler:
                     words.append(verb + ', '.join(todo))
                 else:
                     del partial[key]
+        if edits:
+            old_list = self.library.checklist(id)
+            try:
+                new_list = link_edits.new_checklist(old_list, edits)
+            except BridgeError as error:
+                _fail(index, error.message, error.code)
+            if new_list == old_list:
+                same.append('with that checklist' if new_list else 'without a checklist')
+                edits = {}
+            else:
+                words.append(_checklist_words(old_list, new_list, edits))
+                self.library.planned_checklists[id] = new_list
         if status is not None and now.get('status') == {'open': 0, 'canceled': 2}.get(status, 3):
             same.append(status)
             status = None
@@ -556,8 +688,15 @@ class Compiler:
         parts = [{'status': 'open'}] if status == 'open' else []
         parts += [moved] if moved else []
         parts += [{key: fields[key]} for key in ('title', 'notes', 'tags', 'deadline', 'when') if key in fields]
-        calls = [Call(tool, {'id': id, 'fields': part}) for part in parts]
+        linked = {'in'}
+        if isinstance(fields.get('when'), str) and kind in ('task', 'project') and (
+                fields['when'] == 'evening' or '@' in fields['when'] or now['reminderTime'] is not None):
+            linked.add('when')
+        calls = [Call(link_edits.EDIT, {'id': id, 'kind': kind, 'fields': part}) if set(part) & linked else
+                 Call(tool, {'id': id, 'fields': part}) for part in parts]
         calls += [Call(tool, {'id': id, 'fields': amended(self.library, id, amend)}, amend=amend) for amend in amends]
+        if edits:
+            calls.append(Call(link_edits.EDIT, {'id': id, 'kind': kind, 'fields': {'checklist': new_list}}, amend={'checklist': edits}))
         if status not in (None, 'open'):
             calls.append(Call('things_complete_task', {'id': id}) if (kind, status) == ('task', 'completed')
                          else Call(tool, {'id': id, 'fields': {'status': status}}))
@@ -582,6 +721,12 @@ class Compiler:
             return calls, f'{changes[0].split(" ")[0].capitalize()} {kind} {_quote(title)}{changes[0][len(verb):]}{already}'
         return calls, f'Update {kind} {_quote(title)}: ' + ', '.join(changes) + already
 
+    def named_place(self, target):
+        from .assistant import _quote
+        record = self.library.record(target)
+        project = self.library.ancestors(record)[:1] if record['kind'] == 'heading' else ()
+        return f"{record['kind']} {_quote(record['title'] or '')}" + (f" in project {_quote(project[0]['title'] or '')}" if project else '')
+
     @staticmethod
     def day(value):
         return _day(value) if _iso(value) else str(value)  # a malformed date is refused by validation next.
@@ -592,13 +737,22 @@ class Compiler:
         lists = self.library.lists({**now, 'status': 0}) if 'status' in now else ()
         name = next((n for n in lists if n != 'upcoming'), '')
         current = _day(old) if old else name.capitalize()
-        so = {'today': old == self.library.today and now['start'] == 1 and not now['startBucket'],
-              'anytime': now['start'] == 1 and not old, 'someday': now['start'] == 2 and not old}.get(value, value == old)
-        if so and now['reminderTime'] is None:
-            return ('in ' + _day(value) if value in ('today', 'anytime', 'someday') else f'scheduled for {_day(old)}'), ''
-        was = f' (was {current})' if current else ''
-        return None, ('move to ' if value in ('today', 'evening', 'anytime', 'someday') else 'schedule for ') + (
-            _day(value) if value in ('today', 'evening', 'anytime', 'someday') else self.day(value)) + was
+        base = value.partition('@')[0] if isinstance(value, str) else value
+        if 'status' not in now or not (base in ('today', 'evening', 'anytime', 'someday') or _iso(base)):
+            return None, f'schedule for {value}'  # refused by validation next
+        had, then = _clock(now), _reminder_after(now, value, self.library.today)
+        in_today = old == self.library.today and now['start'] == 1
+        so = {'today': in_today and not now['startBucket'], 'evening': in_today and bool(now['startBucket']),
+              'anytime': now['start'] == 1 and not old, 'someday': now['start'] == 2 and not old}.get(base, base == old)
+        listed = base in ('today', 'evening', 'anytime', 'someday')
+        if so and had == then:
+            return ('in ' if listed else 'scheduled for ') + _day(base) + (f' with a reminder at {then}' if then else ''), ''
+        if had and '@' not in value:
+            note = f', keeping its {had} reminder' if then else f', dropping its {had} reminder'
+        else:
+            note = f' (its reminder was at {had})' if had and had != then else ''
+        was = f' (was {current})' if current and not so else ''
+        return None, ('move to ' if listed else 'schedule for ') + _day(value) + was + note
 
     def simulate(self, id, kind, step, fields, partial):
         record = self.library.record(id)
@@ -637,16 +791,20 @@ def prepare(service, steps):
         raise BridgeError('INVALID_INPUT', f'These steps change more than {MAX_ITEMS} items. Split them.')
     if sum(len(step['calls']) for step in prepared) > MAX_CALLS:
         raise BridgeError('INVALID_INPUT', f'These steps need more than {MAX_CALLS} separate writes. Split them.')
+    if any(call.tool in link_edits.TOOLS for step in prepared for call in step['calls']) and not link_token.saved():
+        needs = next(step for step in prepared if any(call.tool in link_edits.TOOLS for call in step['calls']))
+        raise BridgeError('TOKEN_MISSING', f"Step {needs['step']}: Things allows this change only with its link token. The person can add it "
+                          'once, by running "things3-everywhere token set" in their own terminal. Never ask them to tell you the token.')
     for step in prepared:
         step['checked'] = 'now'
         for call in step['calls']:
             if call.later:
                 step['checked'] = 'when_it_runs' if len(step['calls']) == 1 or step['calls'][0].later else 'partly_now'
                 continue
-            preview, failed = dispatch(service, call.tool, {**call.arguments, 'execution': 'preview'})
+            preview, failed = _run(service, call.tool, {**call.arguments, 'execution': 'preview'})
             if failed and preview.get('error', {}).get('code') == 'TIMEOUT':
                 # a preview only reads, so asking a busy Things once more is safe; writes are never retried.
-                preview, failed = dispatch(service, call.tool, {**call.arguments, 'execution': 'preview'})
+                preview, failed = _run(service, call.tool, {**call.arguments, 'execution': 'preview'})
             if failed:
                 error = preview.get('error', {})
                 raise BridgeError(error.get('code', 'PLAN_INVALID'), f"Step {step['step']}: {error.get('message', 'preview failed')}")
@@ -708,7 +866,7 @@ def execute(service, prepared, permit_for):
                     with service._native().snapshot() as snapshot:
                         arguments['fields'] = amended(Library(snapshot), arguments['id'], call.amend)
                 with service.policy.use(permit_for(call.capability)):
-                    body, failed = dispatch(service, call.tool, {**arguments, 'execution': 'execute'})
+                    body, failed = _run(service, call.tool, {**arguments, 'execution': 'execute'})
             except BridgeError as error:
                 body, failed = {'error': error.public()}, True
             if not failed and body.get('outcome') != 'verified':
@@ -720,7 +878,7 @@ def execute(service, prepared, permit_for):
                 stopped = True
                 break
             done += 1
-            if new is None and call.tool.startswith('things_create_'):
+            if new is None and (call.tool.startswith('things_create_') or call.tool == link_edits.COPY):
                 new = body.get('id')
         if new is not None:
             entry['id'] = new
