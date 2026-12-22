@@ -29,6 +29,7 @@ async def check_session(session):
     second = await call(session, 'things_server_info', {})
     require(first['schema_version'] == second['schema_version'] == SCHEMA_VERSION)
     require(first['writes_enabled'] is second['writes_enabled'] is False)
+    require(first['approved_creation']['enabled'] is second['approved_creation']['enabled'] is False)
     require(first['instance_id'] == second['instance_id'] and first['started_at'] == second['started_at'])
     require(first['capabilities'] == second['capabilities'])
     model = first['capabilities']['operation_capabilities']
@@ -37,7 +38,12 @@ async def check_session(session):
     require(ops['create.project']['implementation'] == 'supported')
     require(ops['create.project']['execution_blockers'] == ['READ_ONLY'])
     require(ops['create.area_optional']['implementation'] == 'preview_only')
-    require(ops['create.area_title']['acceptance'] == 'implemented_live_unverified')
+    require(first['capabilities']['creation_acceptance']['area'] == ops['create.area_title']['evidence_scope'])
+    for name in model['tools']['things_create_task_approved']:
+        require(ops[name]['execution_blockers'] == ['APPROVAL_INTEGRATION_DISABLED'])
+    for name in ('create.area_title', 'create.project_container_area', 'create.area', 'create.tag'):
+        require(ops[name]['acceptance'] == 'live_verified')
+        require(ops[name]['execution_blockers'] == ['READ_ONLY'])
     require(ops['manual.reveal']['authorization'] == 'explicit_user_action')
     require(len(ops) == 74)
     require(ops['create.project_container_fields']['implementation'] == 'supported')

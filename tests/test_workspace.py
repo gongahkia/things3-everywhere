@@ -227,7 +227,6 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn('include_notes', json.loads(run.call_args.kwargs['input']))
         self.assertEqual(a.workspace_notes(SCOPE, ['task-a']), {})
 
-    @unittest.skipUnless(sys.platform == 'darwin', 'AppleScript helper tests require macOS')
     def test_read_script_bounded_project_exclusion_and_summary_has_no_notes(self):
         source = Path('src/things3_everywhere/workspace.applescript').read_text()
         summary = source.split('on summaryRow(t)')[1].split('end summaryRow')[0]
@@ -243,6 +242,108 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn('properties of', source)
         for command in ('make new', 'delete ', 'show ', 'schedule ', 'do shell script', '_private_'):
             self.assertNotIn(command, source)
+        guard = source.split('on bulkEligible(')[1].split('end bulkEligible')[0]
+        for check in ('my activeTaskID(itemID)', 'exists project id itemID', 'taskCandidate(class of activeReference'):
+            self.assertIn(check, guard)
+        for field in ('name of', 'notes of', 'tags of', 'due date', '«property actd»'):
+            self.assertNotIn(field, guard)
+        self.assertLess(source.index('if candidateCount > 500'), source.index('set candidateIDs to id of scopeCandidates'))
+        self.assertLess(source.index('if my bulkEligible('), source.index('set allTitles to'))
+        self.assertLess(bulk.index('if allIDs is not checkedIDs'), bulk.index('set allTitles to'))
+        self.assertLess(bulk.index('set allDates to'), bulk.index('set allTitles to'))
+        for column in ('id', 'id of project', 'id of area', 'modification date', 'class'):
+            self.assertIn(f'if ({column} of scopeCandidates) is not', bulk)
+
+    def test_project_benchmark_tracks_both_projection_paths_without_native_access(self):
+        from scripts.benchmark_projects import instrument, SCRIPT
+        source = SCRIPT.read_text()
+        for summary in (True, False):
+            profiled = instrument(source, summary=summary)
+            self.assertEqual(profiled.count('my recordTime("task_enumeration"'), 1)
+            self.assertEqual(profiled.count('my recordTime("bulk_properties"'), 1)
+            self.assertEqual(profiled.count('my recordTime("task_properties"'), 1)
+            membership = profiled.split('on activeTaskID(targetID)')[1].split('end activeTaskID')[0]
+            label = 'count_active_membership' if summary else 'active_membership'
+            self.assertIn(f'my recordTime("{label}"', membership)
+
+    def test_project_measurements_release_only_their_own_cursors(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import local
+        from scripts.benchmark_projects import measured_query
+
+        class Projects:
+            def workspace_scan(self, request):
+                project = request['scope']['id']
+                return checked_rows({'rows': [[f'{project}-{i}', 'PRIVATE', 'open', [], None, project, None, i]
+                                              for i in range(2)]}, 'task')
+
+        service = ThingsService(Projects())
+        service._measurements = local()
+        scope = {'kind': 'project', 'id': 'unrelated'}
+        other = service.query_tasks(scope, page_size=1)['next_cursor']
+        projects = [{'id': f'project-{i}'} for i in range(2 * WorkspaceReads.CAPACITY)]
+        for workers in (1, 7):
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                results = list(pool.map(lambda project: measured_query(service, project), projects))
+            self.assertEqual([r['open_count'] for r in results], [2] * len(projects))
+            self.assertEqual(list(service.workspace._cursors), [other])
+            for private in ('PRIVATE', 'project-', 'p1.'):
+                self.assertNotIn(private, json.dumps(results))
+        self.assertFalse(service.query_tasks(scope, page_size=1, cursor=other)['has_more'])
+
+    def test_benchmark_compares_project_ids_even_when_counts_match(self):
+        from threading import local
+        from scripts.benchmark_projects import measured_summary
+
+        service = ThingsService(WorkspaceFixture(0))
+        service._measurements = local()
+        expected = [('project-a', 0), ('project-b', 0)]
+        report = measured_summary(service, expected_projects=expected)
+        self.assertEqual(report['open_counts'], [0, 0])
+        self.assertNotIn('project-a', json.dumps(report))
+        for changed in ([('PRIVATE', 0), expected[1]], [('project-a', 1), expected[1]], expected[:1]):
+            with self.assertRaisesRegex(RuntimeError, 'comparison rejected') as caught:
+                measured_summary(service, expected_projects=changed)
+            self.assertNotIn('PRIVATE', str(caught.exception))
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'AppleScript helper tests require macOS')
+    def test_bulk_guard_rejects_inactive_children_wrappers_and_conflicting_identity(self):
+        source = Path('src/things3_everywhere/workspace.applescript').read_text()
+        guard = source[source.index('on bulkEligible('):source.index('end bulkEligible') + len('end bulkEligible')]
+        guard = guard.replace('tell application id "com.culturedcode.ThingsMac"', '').replace('end tell', '')
+        guard = guard.replace('exists project id itemID', 'itemID is "wrapper"')
+        guard = guard.replace('class of activeReference', 'activeReference')
+        self.assertNotIn('application id', guard)
+        script = app_free_handlers(source, 'taskCandidate') + guard + '''
+on activeTaskID(itemID)
+    if itemID is "absent" then return missing value
+    if itemID is "wrong-kind" then return «class tspt»
+    if itemID is "duplicate" then error number 7112
+    return «class tstk»
+end activeTaskID
+on run
+    if not my bulkEligible({"a", "b"}, 2) then error "ordinary children rejected"
+    if my bulkEligible({"a", "absent"}, 2) then error "inactive accepted"
+    if my bulkEligible({"wrapper", "b"}, 2) then error "wrapper accepted"
+    repeat with example in {{"wrong-kind", 2, 7104}, {"duplicate", 2, 7112}, {"b", 3, 7114}}
+        set observed to 0
+        try
+            my bulkEligible({"a", item 1 of example}, item 2 of example)
+        on error number code
+            set observed to code
+        end try
+        if observed is not (item 3 of example) then error "missing identity guard"
+    end repeat
+    return "PASS"
+end run
+'''
+        result = subprocess.run(['/usr/bin/osascript', '-'], input=script, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'PASS')
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'AppleScript helper tests require macOS')
+    def test_builtin_names_and_project_exclusion(self):
+        source = Path('src/things3_everywhere/workspace.applescript').read_text()
         # Execute only the guards called by this synthetic probe.
         helpers = app_free_handlers(source, 'requireBuiltinNames', 'taskCandidate')
         synthetic = helpers + '''

@@ -1,7 +1,5 @@
 # Scheduling observations and creation contract (Tranches 24A–24B)
 
-> Current source: `tranche37d.0`, 34 tools / 74 descriptors. Since the accepted `tranche34.0` candidate, the source added approved task creation, delete and Put Back through Things' Trash, project edits, checklist reads, and Touch ID approval; fresh registered acceptance is pending. Historical evidence below does not cover these. See [permissions](permissions.md) and [command-line assistants](command-line-assistants.md).
-
 `activation_date` means the observed value of Things' public AppleScript
 `activation date` property. It is **not an authoritative UI Start/When date**.
 `deadline` continues to mean the local calendar deadline returned by `due date`.

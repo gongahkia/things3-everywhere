@@ -29,7 +29,7 @@ async def check(enabled=False, failure=''):
                 require(len(tools)== 34)
                 require(any(t.name=='things_create_project' for t in tools))
                 info=await call(session,'things_server_info',{})
-                require(info['schema_version']==SCHEMA_VERSION=='tranche37d.0')
+                require(info['schema_version']==SCHEMA_VERSION)
                 require(len(info['capabilities']['operation_capabilities']['operations'])== 74)
                 arguments={'fields': {'title':'Synthetic project'}}
                 preview=await call(session,'things_create_project',arguments)

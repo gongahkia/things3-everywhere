@@ -9,9 +9,19 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import AsyncMock, patch
 
-from scripts.check_mcp import CheckFailed, LIMIT, call, check_session
-from things3_everywhere.tools import TOOL_DEFINITIONS
+import anyio
+from mcp import StdioServerParameters
+
+from fake_server import FailOnWriteAdapter
+from scripts import check_mcp
+from scripts.check_mcp import CheckFailed, LIMIT, PageSamples, call, check_session, read_check_args
+from test_service import sample
+from things3_everywhere.server import tool_result
+from things3_everywhere.service import ThingsService
+from things3_everywhere.tools import TOOL_DEFINITIONS, dispatch
+from things3_everywhere.workspace import WorkspaceReads
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,7 +36,7 @@ class SyntheticSession:
         return SimpleNamespace(serverInfo=SimpleNamespace(name="things3-everywhere"))
 
     async def list_tools(self):
-        return SimpleNamespace(tools=[SimpleNamespace(name=t["name"]) for t in TOOL_DEFINITIONS])
+        return SimpleNamespace(tools=[SimpleNamespace(**t) for t in TOOL_DEFINITIONS])
 
     async def call_tool(self, name, arguments):
         if name not in {"things_today", "things_inbox", "things_search", "things_get_task", "things_server_info"}:
@@ -39,7 +49,82 @@ class SyntheticSession:
                                content=[SimpleNamespace(type="text", text=json.dumps(body))])
 
 
+class RecordingSession(SyntheticSession):
+    """Exercise the live checker branches against an in-memory, synthetic service."""
+    def __init__(self):
+        super().__init__()
+        self.service = ThingsService(FailOnWriteAdapter([sample()], enabled=False))
+
+    async def call_tool(self, name, arguments):
+        self.calls.append((name, deepcopy(arguments)))
+        return tool_result(*dispatch(self.service, name, arguments))
+
+
 class McpCheckUnitTests(unittest.IsolatedAsyncioTestCase):
+    def test_live_note_reads_require_an_explicit_flag(self):
+        self.assertEqual(read_check_args("", ["--live"]), (False, False))
+        self.assertEqual(read_check_args("", ["--live", "--include-notes"]), (False, True))
+        self.assertEqual(read_check_args("", ["--fake"]), (True, True))
+        for flags in (["--live", "--include"], ["--include-notes"], ["--fake", "--include-notes"]):
+            with patch("sys.stderr"), self.assertRaises(SystemExit) as error:
+                read_check_args("", flags)
+            self.assertEqual(error.exception.code, 2)
+
+    async def test_checker_requests_and_reports_respect_note_selection(self):
+        with patch.dict(sys.modules, {"check_mcp": check_mcp}):
+            from scripts import check_batch, check_projections, check_workspace
+        for checker, options, expected in (
+            (check_session, {}, {"things_get_task"}),
+            (check_workspace.check_workspace, {"fake": False}, {"things_query_tasks", "things_get_collection"}),
+            (check_batch.check_session, {"fake": False}, {"things_get_task", "things_get_tasks"}),
+            (check_projections.check_session, {}, {"things_today", "things_inbox", "things_search",
+                                                    "things_get_task", "things_get_collection"}),
+        ):
+            for notes in (False, True):
+                with self.subTest(checker=checker.__module__, notes=notes), patch("things3_everywhere.diagnostics.find_app"):
+                    session, checks = RecordingSession(), {}
+                    extra = AsyncMock(side_effect=AssertionError("Unexpected extra sample session"))
+                    kwargs = dict(options)
+                    if checker is check_workspace.check_workspace:
+                        kwargs["pages"] = PageSamples(session, extra, checks)
+                    await checker(session, checks, include_notes=notes, **kwargs)
+                    requested = {name for name, args in session.calls
+                                 if args.get("include_notes", name == "things_get_task")}
+                    self.assertEqual(requested, expected if notes else set())
+                    self.assertFalse(any("notes_contains" in args.get("filters", {}) for _, args in session.calls))
+                    self.assertEqual(session.service.adapter.mutation_attempts, 0)
+                    if not notes and checker in (check_batch.check_session, check_projections.check_session):
+                        self.assertEqual(checks["note_comparisons"]["status"], "SKIPPED")
+                    for secret in ("Original notes", "Explicit notes", "Synthetic project notes", "synthetic-a", "task-0000"):
+                        self.assertNotIn(secret, json.dumps(checks))
+
+    async def test_busy_checkers_keep_continuations_on_their_original_stdio_session(self):
+        params = StdioServerParameters(
+            command=sys.executable, args=[str(ROOT / "tests/fake_server.py")], cwd=str(ROOT),
+            env={"THINGS_ALLOW_WRITES": "false", "TEST_ENABLE_FAKE_WRITES": "false"})
+        checks = {}
+        args = {"scope": {"kind": "builtin", "id": "Inbox"}, "page_size": 1}
+        with anyio.fail_after(30), open(os.devnull, "w") as stderr:
+            async with check_mcp.sampling_session(params, stderr, checks) as (session, pages):
+                await session.initialize()
+                initial = [await pages.read("things_query_tasks", args) for _ in range(WorkspaceReads.CAPACITY)]
+                self.assertIsNone(pages.extra)
+                additional = await pages.read("things_query_tasks", args)
+                self.assertEqual(checks, {"sampling": {"read_only_sessions": 2}})
+                for page in (initial[0], additional):
+                    next_page = await pages.read("things_query_tasks", {**args, "cursor": page["next_cursor"]})
+                    self.assertEqual(next_page["tasks"][0]["id"], "task-0001")
+
+    async def test_extra_session_must_be_read_only_before_it_can_sample(self):
+        primary, extra = RecordingSession(), RecordingSession()
+        extra.service.approved_creation = True
+        pages = PageSamples(primary, AsyncMock(return_value=extra), {})
+        with patch("things3_everywhere.diagnostics.find_app"), patch.object(WorkspaceReads, "CAPACITY", 1):
+            await pages.read("things_list_collections", {"kind": "builtin", "page_size": 1})
+            with self.assertRaises(CheckFailed):
+                await pages.read("things_list_collections", {"kind": "tag", "page_size": 1})
+        self.assertEqual(extra.calls, [("things_server_info", {"compact": True})])
+
     async def test_empty_results_skip_lookup_and_format_digest_without_mutation(self):
         session, checks = SyntheticSession(), {}
         await check_session(session, checks)
@@ -49,7 +134,7 @@ class McpCheckUnitTests(unittest.IsolatedAsyncioTestCase):
                          ["things_server_info", "things_server_info", "things_today", "things_inbox", "things_search"])
         for name, arguments in session.calls:
             if name == "things_server_info":
-                self.assertEqual(arguments, {})
+                self.assertEqual(arguments, {"compact": True})
                 continue
             self.assertEqual(arguments["limit"], 3)
             self.assertFalse(arguments["include_notes"])
@@ -96,6 +181,7 @@ class McpCheckCliTests(unittest.TestCase):
         self.assertEqual(body["status"], "PASS")
         self.assertEqual(body["checks"]["things_today"]["count"], 2)
         self.assertEqual(body["checks"]["things_get_task"]["status"], "PASS")
+        self.assertTrue(body["checks"]["things_get_task"]["notes_requested"])
         self.assertFalse(body["writes_enabled"])
         for private in ("synthetic-a", "Duplicate title", "Original notes", "PRIVATE_LOG_SENTINEL"):
             self.assertNotIn(private, result.stdout + result.stderr)

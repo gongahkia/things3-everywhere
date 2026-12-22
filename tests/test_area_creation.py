@@ -278,7 +278,8 @@ class AreaCreationTests(unittest.TestCase):
             area = model['operations']['create.area']
             self.assertEqual(area['execution_blockers'], [] if enabled else ['READ_ONLY'])
             self.assertTrue(area['preview_supported'])
-            self.assertEqual(area['acceptance'], 'synthetically_tested_only')
+            self.assertEqual(area['acceptance'], 'live_verified')
+            self.assertEqual(area['evidence_scope'], 'tranche32_empty_area')
             self.assertEqual(model['operations']['create.area_optional']['execution_blockers'],
                 ( [] if enabled else ['READ_ONLY']) + ['AREA_FIELDS_UNVERIFIED'])
             self.assertEqual(model['operations']['create.project_container_area']['constraints']['optional_fields_blocker'],

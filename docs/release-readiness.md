@@ -1,10 +1,12 @@
 # Native MCP release verification
 
-> Current source: `tranche37d.0`, 34 tools / 74 descriptors. Since the accepted `tranche34.0` candidate, the source added approved task creation, delete and Put Back through Things' Trash, project edits, checklist reads, and Touch ID approval; fresh registered acceptance is pending. Historical evidence below does not cover these. See [permissions](permissions.md) and [command-line assistants](command-line-assistants.md).
+For the current checkout, see [operations](operations.md) and
+[permissions](permissions.md). Fresh acceptance in a registered client is
+pending. Since the accepted `tranche34.0` candidate, the source added Touch ID approval, guarded task and project edits, delete and Put Back through Things' Trash, checklist and heading reads, start lists, and projects with headings. Historical evidence does not cover these. See [permissions](permissions.md) and [command-line assistants](command-line-assistants.md).
 
-Tranche 35 hardens installation and verification. The public contract remains
-`tranche34.0`: 22 tools and 60 operation descriptors. Package version remains
-`0.1.0`; no release has been published. Persistent MCP writes stay disabled.
+The historical Tranche 35 candidate used `tranche34.0`, 22 tools and
+60 operation descriptors. Both it and this checkout have package version
+`0.1.0`. Check the schema and manifest to distinguish them.
 The owner selected MIT for project-owned material and accepted Classification B
 evidence equivalence for this v0.1.0 candidate. The [release-gate record](v0.1.0-release-gate.md)
 is the current decision record; the Tranche 35 report and acceptance prompt remain
@@ -12,14 +14,21 @@ historical evidence. See [license scope and dependencies](license-dependencies.m
 
 ## Requirements and installation
 
-The verified local baseline is macOS 26.5.2 arm64, Things 3.24.1, CPython 3.11.16,
+The historical Mac baseline was macOS 26.5.2 arm64, Things 3.24.1, CPython 3.11.16,
 uv 0.9.21 and Codex CLI 0.170.0. The installed Things bundle declares macOS 13.3
 as its minimum. Treat macOS 13.3+ with compatible Things as the deployment target,
 not a claim of testing every OS release. Intel Macs, other macOS releases and
 Python 3.12–3.14 have not been exercised in this tranche. Package metadata permits
-Python >=3.11; bootstrap accepts Python 3.x >=3.11. Use the pinned 3.11.16 runtime
+Python >=3.11; bootstrap accepts Python 3.x >=3.11. Use the pinned 3.11.18 runtime
 for reproducible installation and release verification. Live access requires macOS;
 portable synthetic checks do not establish native or live compatibility.
+
+With uv 0.13.12 and the pinned Python, a cross-platform resolution targeting
+macOS 13.3 found wheels for all 29 runtime dependencies on Apple Silicon.
+For Intel, [cryptography 50.0.2](https://pypi.org/project/cryptography/50.0.2/#files)
+has no compatible wheel. The same lock resolves with source builds allowed.
+The [build prerequisites](https://cryptography.io/en/50.0.2/installation/)
+then apply. An Intel build and native execution remain unverified.
 
 Run from the complete checkout:
 
@@ -38,9 +47,9 @@ Inherited uv project selectors cannot redirect the installation. uv may download
 the pinned interpreter and dependencies and use its normal cache; no sudo or
 global Python installation is required. No lock regeneration occurs.
 
-`--apply --live` is retained for compatibility, but explicitly accesses bounded
-live task data, including an exact task's notes when available. It is not needed
-for setup. Use the acceptance prompt for notes-free registered checks instead.
+`--apply --live` adds an optional bounded check of real tasks without notes.
+To exercise a note projection separately, use
+`scripts/check_mcp.py --live --include-notes` with the checkout Python.
 Health reads app metadata and the public scripting dictionary, not task content;
 it does not activate Things or test Automation consent. Missing Things makes
 health fail even if dependency installation succeeded.
@@ -171,12 +180,10 @@ from MCP and not reachable through MCP dispatch; it is not a setup dependency.
 No Shortcuts modules, CLI route, server, Cloud tokens or private DB are reachable
 from native MCP startup and supported operations.
 
-MCP annotations are advisory. `readOnlyHint` is not user authorization;
-`idempotentHint` does not promise unchanged read results across time. Stateful
-handoffs and cursor-bearing reads use non-idempotent hints. The older manual
-reveal declaration describes no task-data mutation but explicitly requires user
-UI approval; its hint must not be used as permission to navigate. UI navigation
-remains independently restricted. No historical declaration assertion is removed.
+MCP annotations are advisory. Stateful handoffs and cursor-bearing reads use
+non-idempotent hints. Both `things_reveal_manual_change` and `things_show_item`
+declare `readOnlyHint=false`. They can change focus or selection. Neither
+changes task data. Each UI action needs explicit user intent.
 
 ## Reproducible verification
 
@@ -192,15 +199,15 @@ uv build --out-dir .local/release-v0.1.0/dist
   --output .local/release-v0.1.0/installation.json
 ```
 
-The release verifier runs the full suite, all 15 synthetic MCP checkers, Python
-compilation, all 12 AppleScript compilations on macOS, shell syntax, docs, diff
-whitespace, frozen environment and source/standalone declaration comparisons.
-Native tests require macOS and the installed Things scripting dictionary even
-when every Things event is replaced by synthetic handlers. Run local native
-verification with the ordinary access needed to resolve that dictionary.
-Five newly added native-only test classes now explicitly skip on non-macOS;
-their complete assertions still run on macOS. Portable CI runs on Ubuntu; it is
-not native acceptance. CI has not been run remotely in this tranche.
+The release verifier runs the full suite, all 18 synthetic MCP checkers,
+compilation, shell syntax, documentation, diff and frozen environment checks.
+It also compares source declarations with two new standalone processes.
+AppleScript compilation requires macOS and the Things dictionary. On Linux,
+skipped platform requirements leave the overall status `INCOMPLETE`.
+
+The CI matrix runs offline tests on Ubuntu and macOS. The Mac job exercises
+app-free AppleScript handlers and skips tests that need a missing Things
+dictionary. A passing matrix alone cannot establish live compatibility.
 
 The installation checker starts with new virtual environments and an empty uv
 dependency cache, downloads frozen dependencies, checks repeated setup and wheel

@@ -145,7 +145,7 @@ def prepare():
                             str(python), '-I', '-B', '-c',
                             'import json,hashlib,select,time,os,socket,subprocess\n'
                             'assert "SYNTHETIC_SECRET_SENTINEL" not in os.environ\n'
-                            f'try:\n open({str(ROOT / "pyproject.toml")!r}).read(1)\n'
+                            f'try:\n open({str(ROOT / "README.md")!r}).read(1)\n'
                             'except PermissionError:\n pass\nelse:\n raise SystemExit("repository readable")\n'
                             'try:\n socket.socket(socket.AF_INET, socket.SOCK_STREAM).connect(("127.0.0.1", 9))\n'
                             'except PermissionError:\n pass\nelse:\n raise SystemExit("network available")\n'

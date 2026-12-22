@@ -105,7 +105,7 @@ def prepare():
         {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list', 'params': {}}]),
         capture_output=True, text=True, timeout=15)
     rows = [json.loads(line) for line in smoke.stdout.splitlines()]
-    if smoke.returncode or len(rows) != 2 or len(rows[-1]['result']['tools']) != 24:
+    if smoke.returncode or len(rows) != 2 or len(rows[-1]['result']['tools']) != 34:
         raise RuntimeError('Synthetic production fixture failed startup; do not launch')
     events.rename(folder / 'preflight-events.jsonl')
     events.touch(mode=0o600)

@@ -9,6 +9,11 @@ from .safety import WritePolicy
 from .tools import METHODS, dispatch
 from .transport import dictionary_summary, find_app
 from .briefing import briefing
+from .validation import MAX_RESULTS
+from .workspace import MAX_BYTES, SCAN_CAP
+
+
+PAGE_ITEMS = {"things_query_tasks": "tasks", "things_list_collections": "collections", "things_tag_usage": "items"}
 
 
 class PrivateArgumentParser(argparse.ArgumentParser):
@@ -33,22 +38,91 @@ def doctor():
         return result, True
 
 
+def _scalars(record, *keys):
+    return {key: record[key] for key in keys if key in record and type(record[key]) in (str, int, bool)}
+
+
 def summarize(result):
+    # allowlist each response shape so new fields and nested receipts stay private by default.
     if "error" in result:
-        return {"error": {k: value for k, value in result["error"].items() if k != "id"}}
-    if result.get('tag_semantics') == 'observed_native_tag_set':
-        return {key: result[key] for key in ('observations', 'coverage', 'notes_state', 'consistency')}
-    if result.get('ui_dependent'):
-        return {key: result[key] for key in ('count', 'selection_state', 'notes_state', 'consistency')}
-    if 'target' in result and 'ui_action_attempted' in result:
-        return {key: result[key] for key in ('outcome', 'mutated', 'ui_action_attempted', 'retry_safe')}
-    if "tasks" in result:
-        return {key: result[key] for key in ("count", "limit", "has_more")}
-    if "task" in result:
-        return {"count": 1, "outcome": result.get("outcome", "read")}
+        return {"error": _scalars(result["error"], "code", "outcome", "retry_safe", "verification_stage",
+                                  "verification_code", "creation_acknowledged", "content_verified", "destination_verified")}
+    if result.get("tag_semantics") == "observed_native_tag_set":
+        observed = result["observations"]
+        counts = _scalars(observed, "candidate_tasks", "observed_tag_matches", "matching_tasks", "returned_items")
+        if "matching_by_status" in observed:
+            counts["matching_by_status"] = _scalars(observed["matching_by_status"], "open", "completed", "canceled")
+        coverage = _scalars(result["coverage"], "scope_complete", "candidate_scan_complete", "global_complete",
+                            "selection", "area_tasks", "logbook", "builtin_views")
+        return {"observations": counts, "coverage": coverage, **_scalars(result, "notes_state", "consistency", "pages_read")}
+    if result.get("ui_dependent"):
+        return _scalars(result, "count", "selection_state", "notes_state", "consistency")
+    if isinstance(result.get("tasks"), list) or "collections" in result or "pages_read" in result:
+        return _scalars(result, "count", "limit", "page_size", "has_more", "matched_count", "scanned_count", "pages_read")
+    if "task" in result or "collection" in result:
+        return {"count": 1, "outcome": "read", **_scalars(result, "outcome")}
     if "results" in result:
-        return {key: result[key] for key in ('requested_count', 'found_count', 'consistency')}
-    return {key: value for key, value in result.items() if key not in {"id", "title", "current", "fields", "proposed", "session_id", "destination", "normalized_request", "default_properties"}}
+        return _scalars(result, "requested_count", "found_count", "consistency")
+    return _scalars(result, "outcome", "reason", "mutated", "ui_action_attempted", "retry_safe",
+                    "requested_count", "attempted_count", "verified_count", "writes_enabled", "schema_version", "count")
+
+
+def _all_pages(tool, arguments, *, counts_only):
+    field = PAGE_ITEMS.get(tool)
+    if field is None:
+        raise BridgeError("INVALID_INPUT", "--all-pages requires a workspace query, collection list or tag item query.")
+    if type(arguments) is not dict or "cursor" in arguments:
+        raise BridgeError("INVALID_INPUT", "--all-pages requires a JSON object without a starting cursor.")
+    if field == "items" and arguments.get("include_items") is not True:
+        raise BridgeError("INVALID_INPUT", "Tag usage requires include_items=true with --all-pages.")
+
+    # each continuation rescans the scope, so default to the largest supported page.
+    request = {"page_size": MAX_RESULTS, **arguments}
+    service = live_service(read_only=True)
+    records, seen_ids, cursors = [], set(), set()
+    cursor = totals = None
+    record_bytes = 0
+    try:
+        while True:
+            page, failed = dispatch(service, tool, {**request, "cursor": cursor} if cursor else request)
+            if failed:
+                return page, True
+            cursor = page["next_cursor"]
+            rows = page.pop(field)
+            matched, scanned = page["matched_count"], page["scanned_count"]
+            if totals is None:
+                totals = matched, scanned
+            previous = len(seen_ids)
+            seen_ids.update(row["id"] for row in rows)
+            if (not 0 <= matched <= scanned <= SCAN_CAP or (matched, scanned) != totals or page["truncated"]
+                    or page["page_size"] != request["page_size"] or page["count"] != len(rows)
+                    or len(rows) != min(request["page_size"], matched - previous)
+                    or len(seen_ids) != previous + len(rows)):
+                raise BridgeError("INVALID_RESPONSE", "Inconsistent pagination. No partial results returned.")
+            more = len(seen_ids) < matched
+            if (page["has_more"] is not more or (more and (not isinstance(cursor, str) or not cursor))
+                    or (not more and cursor is not None) or cursor in cursors):
+                raise BridgeError("INVALID_RESPONSE", "Invalid continuation. No partial results returned.")
+            if not counts_only:
+                # with default JSON separators, replacing "][" with ", " preserves the byte count.
+                record_bytes += len(json.dumps(rows, ensure_ascii=True))
+                if record_bytes > MAX_BYTES:
+                    raise BridgeError("SNAPSHOT_LIMIT", "Combined results are too large. Narrow the scope or omit notes.")
+                records.extend(rows)
+            if not cursor:
+                break
+            cursors.add(cursor)
+    finally:
+        if isinstance(cursor, str) and cursor:
+            service.workspace.discard_cursor(cursor)
+
+    # only returned row counts are page-local. Scope totals already cover all matches.
+    page.update(count=len(seen_ids), pages_read=len(cursors) + 1)
+    if field == "items":
+        page["observations"]["returned_items"] = len(seen_ids)
+    if not counts_only:
+        page[field] = records
+    return page, False
 
 
 def read_json():
@@ -119,11 +193,14 @@ def review_build(live, accept):
 def main():
     parser = PrivateArgumentParser(description="Local Things bridge; call arguments are JSON on stdin.")
     subcommands = parser.add_subparsers(dest="command", required=True)
-    subcommands.add_parser("health", help="Read task-free runtime metadata and check dictionary compatibility.")
+    health = subcommands.add_parser("health", help="Read task-free runtime metadata and check dictionary compatibility.")
+    health.add_argument("--compact", action="store_true", help="Omit the capability catalog.")
     subcommands.add_parser("doctor", help="Check app and scripting dictionary without reading tasks.")
     call = subcommands.add_parser("call", help="Call one tool with a JSON object on stdin (default {}).")
     call.add_argument("tool", choices=METHODS)
     call.add_argument("--summary", action="store_true", help="Print counts/outcomes without task content or IDs.")
+    call.add_argument("--all-pages", action="store_true",
+                      help="Collect a complete bounded query, collection list or tag item list in one read-only process.")
     subcommands.add_parser("plan", help="Preview a batch of changes from JSON on stdin; writes nothing.")
     apply = subcommands.add_parser("apply", help="Apply a plan after Touch ID (or inside an active session).")
     apply.add_argument("plan_id")
@@ -152,8 +229,9 @@ def main():
         raise SystemExit(0)
     try:
         if args.command == "health":
-            result = live_service(read_only=True).server_info()
+            result = live_service(read_only=True).server_info(compact=args.compact)
             checked, failed = doctor()
+            result["configured_writes_enabled"] = checked["writes_enabled"]
             result["dictionary"] = checked.get("dictionary")
             result["health_error"] = checked.get("error", {}).get("code")
         elif args.command == "doctor":
@@ -168,7 +246,9 @@ def main():
         else:
             arguments = read_json()
             from .assistant import WRITE_TOOLS, execute_call
-            if args.tool in WRITE_TOOLS and isinstance(arguments, dict) and arguments.get("execution") == "execute":
+            if args.all_pages:
+                result, failed = _all_pages(args.tool, arguments, counts_only=args.summary)
+            elif args.tool in WRITE_TOOLS and isinstance(arguments, dict) and arguments.get("execution") == "execute":
                 # command-line writes always need Touch ID: a plan, or an active session.
                 result, failed = execute_call(live_service(mcp=True), args.tool, arguments)
             else:
@@ -180,12 +260,14 @@ def main():
                     # previews run read-only here; executing needs Touch ID (a plan or a session), not a config change.
                     result["execution_blockers"] = ["APPROVAL_REQUIRED" if code == "READ_ONLY" else code
                                                     for code in result["execution_blockers"]]
-            if args.summary:
+            if args.summary and not failed:
                 result = summarize(result)
     except BridgeError as error:
         result, failed = {"error": error.public()}, True
     except Exception:
         result, failed = {"error": unexpected_error().public()}, True
+    if args.command == "call" and args.summary and failed:
+        result = summarize(result)
     print(json.dumps(result, ensure_ascii=True, indent=2))
     return_code = 1 if failed else 0
     raise SystemExit(return_code)

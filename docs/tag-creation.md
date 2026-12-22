@@ -1,14 +1,11 @@
 # Native tags — Tranche 33
 
-> Current source: `tranche37d.0`, 34 tools / 74 descriptors. Since the accepted `tranche34.0` candidate, the source added approved task creation, delete and Put Back through Things' Trash, project edits, checklist reads, and Touch ID approval; fresh registered acceptance is pending. Historical evidence below does not cover these. See [permissions](permissions.md) and [command-line assistants](command-line-assistants.md).
-
 Source `tranche33.0` adds `things_create_tag`: **21 public tools, 59 operation
 descriptors**. `create.tag` replaces `unsupported.create_tag`. Tag hierarchy stays
 within `discover.collections`; no redundant exact-ID public getter is added.
 Registered Tranche 33 acceptance and one separately approved native tag creation
 subsequently passed on 2026-11-19, with production and independent verification.
-Current source is `tranche34.0`, 22 tools / 60 descriptors; its new read-only
-[tag usage](tag-usage.md) does not change this creation contract. Persistent registration stays read-only; no helper setup is needed.
+Read-only [tag usage](tag-usage.md) does not change this creation contract. Persistent registration stays read-only; no helper setup is needed.
 
 ## Native objects and observed names
 

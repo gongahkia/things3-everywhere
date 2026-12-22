@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 import subprocess
 import unicodedata
+from unittest.mock import Mock
 
 from things3_everywhere.adapter import ThingsAppleScriptAdapter
 from things3_everywhere.safety import WritePolicy
@@ -25,6 +26,8 @@ class TagFixture:
         self.transport = AppleScriptTransport(self.policy, run=self.native,
             preflight=lambda: {'tag_creation_present': True})
         self.adapter = ThingsAppleScriptAdapter(self.policy, transport=self.transport)
+        # the subprocess is synthetic, so its availability must be synthetic too.
+        self.adapter.check_tag_backend = Mock()
 
     def native(self, command, **options):
         assert command[0] == '/usr/bin/osascript' and command[1].endswith('/tag_creation.applescript')

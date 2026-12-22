@@ -102,10 +102,25 @@ class InstallationTests(unittest.TestCase):
         actual, details = anyio.run(runtime_manifest, str(ROOT / 'scripts/run_mcp.sh'))
         self.assertEqual(actual, manifest())
         self.assertTrue(details['raw_annotations_observed'])
+        self.assertFalse(details['writes_enabled'])
+        self.assertFalse(details['approved_creation_enabled'])
         tag = next(t for t in actual['tools'] if t['name'] == 'things_tag_usage')
         self.assertTrue(tag['annotations']['readOnlyHint'])
         self.assertFalse(tag['annotations']['destructiveHint'])
         self.assertEqual(actual, manifest(list(reversed(actual['tools']))))
+
+    def test_current_guides_match_declarations_and_interpreter_pin(self):
+        source = manifest()
+        tools = {tool['name'] for tool in source['tools']}
+        operations = source['operation_capabilities']['operations']
+        for name in ('README.md', 'docs/operations.md'):
+            guide = ' '.join((ROOT / name).read_text().split())
+            self.assertIn(source['schema_version'], guide)
+            self.assertIn(f'{len(tools)} tools and {len(operations)} operation descriptors', guide)
+        mac = (ROOT / 'docs/mac-setup.md').read_text()
+        documented = {line.split('`')[1] for line in mac.splitlines() if line.startswith('| `things_')}
+        self.assertEqual(documented, tools)
+        self.assertIn((ROOT / '.python-version').read_text().strip(), mac)
 
 
 class CallbackBoundaryTests(unittest.TestCase):

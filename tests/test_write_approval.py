@@ -120,7 +120,11 @@ class WriteApprovalTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         body = json.loads(result.stdout)
         self.assertEqual(body['status'], 'PASS')
-        self.assertEqual(body['tool_calls'], 10)
+        self.assertEqual(len(body['calls']), 10)
+        self.assertEqual(body['tool_calls'], 12)
+        self.assertFalse(body['ordinary_writes_enabled'])
+        self.assertFalse(body['form_route_enabled'])
+        self.assertEqual(body['approved_execution'], 'APPROVAL_INTEGRATION_DISABLED')
         self.assertEqual(body['things_mutations'], 0)
 
 

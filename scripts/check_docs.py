@@ -27,7 +27,9 @@ for name in sorted(set(names)):
         checked += 1
         if text.count(chr(96) * 3) % 2:
             errors.append(f"{name}: unbalanced fenced code")
-        for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", text):
+        targets = re.findall(r"\[[^\]]*\]\(([^)]+)\)", text)
+        targets.extend(re.findall(r"""<img\b[^>]*?\bsrc=["']([^"']+)["']""", text, re.I))
+        for target in targets:
             if "://" in target or target.startswith("#"):
                 continue
             target = unquote(target.split("#", 1)[0])

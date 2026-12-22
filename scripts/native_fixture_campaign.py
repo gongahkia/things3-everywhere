@@ -17,7 +17,7 @@ from mcp.client.stdio import stdio_client
 
 from things3_everywhere.adapter import ThingsAppleScriptAdapter
 from things3_everywhere.errors import BridgeError
-from things3_everywhere.fixture_ledger import FixtureLedger, REMOVE
+from things3_everywhere.fixture_ledger import CALLBACK_METHOD, CAMPAIGN_SOURCE, READBACK_METHOD, REMOVE, FixtureLedger
 from things3_everywhere.native_observer import NativeObserver
 from things3_everywhere.observation import ObservationSource
 from things3_everywhere.project_creation import ProjectContainerURLTransport
@@ -29,11 +29,16 @@ from things3_everywhere.url_creation import ProjectURLTransport
 SCRIPT = Path(__file__).with_name("native_fixture_control.applescript")
 
 
+def require(condition, step):
+    if not condition:
+        raise ValueError(f"Native fixture verification failed at {step}.")
+
+
 class FixtureRun:
     def __init__(self, ledger):
         self.ledger = ledger
         self.info = ledger.info()
-        if self.info["mode"] != "personal" or self.info["source"]["source_id"] != "local-campaign":
+        if self.info["mode"] != "personal" or self.info["source"]["source_id"] != CAMPAIGN_SOURCE:
             raise ValueError("Expected a dedicated local-campaign ledger.")
         run = self.info["run_id"]
         self.fields = {
@@ -43,20 +48,27 @@ class FixtureRun:
             "B": {"title": f'{run} Duplicate "雪"'},
         }
 
-    def reserve(self, kind, fields, parent_id):
+    def label(self, kind, fields):
         allowed = ("P", "D") if kind == "project" else ("A", "B")
         label = next((key for key in allowed if fields == self.fields[key]), None)
+        if not label:
+            raise BridgeError("FIXTURE_SCOPE", "Creation differs from the authorized fixture fields.")
+        return label
+
+    def reserve(self, kind, fields, parent_id):
+        label = self.label(kind, fields)
         parent = None if kind == "project" else self.ledger.owned("P")[0]
-        if (not label or parent_id != (parent["native_id"] if parent else None)
+        if (parent_id != (parent["native_id"] if parent else None)
                 or (parent is not None and parent["kind"] != "project")):
             raise BridgeError("FIXTURE_SCOPE", "Creation is outside the exact authorized fixture request.")
         # A prepared intent, including a crash gap, prevents a second native dispatch.
         self.ledger.prepare(label, kind, parent=parent)
         return label
 
-    def receipt(self, key, kind, ref):
-        self.ledger.receipt(key, "confirmed", {
-            "method": "correlated_things_url_callback",
+    def acknowledge(self, kind, fields, ref):
+        # retain the recovery ID across crashes without granting cleanup authority.
+        self.ledger.receipt(self.label(kind, fields), "ambiguous", {
+            "method": CALLBACK_METHOD,
             "time": datetime.now(timezone.utc).isoformat(),
         }, ref={"kind": kind, "native_id": ref})
 
@@ -76,6 +88,22 @@ class FixtureRun:
             json.dump(payload, stream)
             stream.flush()
             os.fsync(stream.fileno())
+
+    def confirm(self, kind, fields, result):
+        label = self.label(kind, fields)
+        fixture = next(f for f in self.ledger.records()["fixtures"] if f["label"] == label)
+        ref = {"kind": kind, "native_id": result["id"]}
+        receipts = fixture["receipts"]
+        verified = ("creation_acknowledged", "content_verified", "destination_verified")
+        if (fixture["state"] != "pending" or len(receipts) != 1 or receipts[0]["outcome"] != "ambiguous"
+                or receipts[0]["evidence"].get("method") != CALLBACK_METHOD
+                or receipts[0]["ref"] != ref or result["outcome"] != "verified" or result[kind]["id"] != result["id"]
+                or not all(result.get(key) is True for key in verified)):
+            raise ValueError("Fixture callback and creation readback disagree.")
+        self.ledger.receipt(label, "confirmed", {
+            "method": READBACK_METHOD, "time": datetime.now(timezone.utc).isoformat(),
+        }, ref=ref)
+        self.ledger.owned(label)
 
     def native(self, label, operation, *args, capture=None, review=None):
         ref, parent = self.ledger.owned(label)
@@ -167,7 +195,7 @@ class FixtureRun:
 
     def capture(self, *, moved_parent=None):
         items = []
-        owned = [f for f in self.ledger.records()["fixtures"] if f["state"] == "owned"]
+        owned = self.ledger.records(owned_only=True)["fixtures"]
         for fixture in owned:
             label = fixture["label"]
             ref, row = self.observed(label)
@@ -261,14 +289,12 @@ class FixtureAdapter(ThingsAppleScriptAdapter):
         if not destination or destination.get("kind") != "project" or destination.get("id") != self.fixture_run.ledger.owned("P")[0]["native_id"]:
             raise BridgeError("FIXTURE_SCOPE", "Only the owned project can receive test tasks.")
         ref = super().create_task(fields, execution=execution, destination=destination)
-        label = "A" if fields == self.fixture_run.fields["A"] else "B"
-        self.fixture_run.receipt(label, "task", ref)
+        self.fixture_run.acknowledge("task", fields, ref)
         return ref
 
     def create_project(self, fields, *, area_id=None, execution="preview"):
         ref = super().create_project(fields, area_id=area_id, execution=execution)
-        label = "D" if fields == self.fixture_run.fields["D"] else "P"
-        self.fixture_run.receipt(label, "project", ref)
+        self.fixture_run.acknowledge("project", fields, ref)
         return ref
 
     def create_area(self, *args, **kwargs):
@@ -280,6 +306,17 @@ class FixtureAdapter(ThingsAppleScriptAdapter):
 
 class FixtureService(ThingsService):
     """Exercise the ordinary update contract against the one owned deadline control."""
+
+    def _create_and_verify(self, fields, destination, backend):
+        result = super()._create_and_verify(fields, destination, backend)
+        self.adapter.fixture_run.confirm("task", fields, result)
+        return result
+
+    def create_project(self, fields, execution="preview", area_id=None):
+        result = super().create_project(fields, execution, area_id)
+        if execution == "execute":
+            self.adapter.fixture_run.confirm("project", fields, result)
+        return result
 
     def update_task(self, id, fields, execution="preview"):
         if execution == "preview":
@@ -340,52 +377,57 @@ async def exercise(run, deadline_probe=False, move_probe=False, ordinary_probe=F
             for label in ("A", "B"):
                 await call("things_create_task", {"fields": run.fields[label], "destination": destination, "execution": "execute"})
             first, second = (run.ledger.owned(label)[0]["native_id"] for label in ("A", "B"))
-            assert first != second
+            require(first != second, "distinct task IDs")
             await call("things_get_collection", {"kind": "project", "id": project})
             page = await call("things_query_tasks", {"scope": destination, "page_size": 1})
             next_page = await call("things_query_tasks", {"scope": destination, "page_size": 1, "cursor": page["next_cursor"]})
-            assert {page["tasks"][0]["id"], next_page["tasks"][0]["id"]} == {first, second}
+            require({page["tasks"][0]["id"], next_page["tasks"][0]["id"]} == {first, second}, "project pagination")
             await call("things_get_task", {"id": f"{run.info['run_id']}-miss", "include_notes": False}, error="NOT_FOUND")
             await call("things_create_task", {"fields": run.fields["A"], "destination": destination, "execution": "preview"})
 
             async def read(statuses):
                 args = {"ids": [first, second], "include_notes": True, "include_parent": True, "include_activation_date": True}
                 batch = await call("things_get_tasks", args)
-                assert batch["found_count"] == 2
-                assert all(result["parent_context"]["project_id"] == project for result in batch["results"])
+                require(batch["found_count"] == 2, "batch identity")
+                require(all(result["parent_context"]["project_id"] == project for result in batch["results"]),
+                        "batch placement")
                 tasks = [result["task"] for result in batch["results"]]
-                assert [task["status"] for task in tasks] == statuses
+                require([task["status"] for task in tasks] == statuses, "batch statuses")
                 return tasks
 
             baseline = await read(["open", "open"])
-            assert baseline[0]["title"] == baseline[1]["title"] and baseline[0]["notes"] == run.fields["A"]["notes"]
-            assert baseline[0]["deadline"] == "2030-02-03"
+            require(baseline[0]["title"] == baseline[1]["title"] and baseline[0]["notes"] == run.fields["A"]["notes"],
+                    "duplicate titles and notes")
+            require(baseline[0]["deadline"] == "2030-02-03", "initial deadline")
             for label in ("P", "A", "B"):
                 _, row = run.observed(label)
-                assert row is not None
+                require(row is not None, "observer identity")
                 print("exact observer", label, {key: row[key] for key in
                       ("type", "status", "trashed", "leavesTombstone", "has_rule", "has_repeater", "start", "startDate", "reminderTime")})
             run.native("A", "rename", run.fields["A"]["title"] + " edited")
             renamed = await read(["open", "open"])
-            assert renamed == [{**baseline[0], "title": run.fields["A"]["title"] + " edited"}, baseline[1]]
+            require(renamed == [{**baseline[0], "title": run.fields["A"]["title"] + " edited"}, baseline[1]],
+                    "rename")
             run.native("A", "notes", "edited\n雪")
             edited_notes = await read(["open", "open"])
-            assert edited_notes == [{**renamed[0], "notes": "edited\n雪"}, renamed[1]]
+            require(edited_notes == [{**renamed[0], "notes": "edited\n雪"}, renamed[1]], "notes edit")
             try:
                 run.native("A", "clear_deadline")
             except RuntimeError as error:
                 print(str(error))
-                assert await read(["open", "open"]) == edited_notes
+                require(await read(["open", "open"]) == edited_notes, "failed deadline clear")
                 deadline = edited_notes[0]["deadline"]
             else:
                 deadline = None
-                assert await read(["open", "open"]) == [{**edited_notes[0], "deadline": deadline}, edited_notes[1]]
+                require(await read(["open", "open"]) == [{**edited_notes[0], "deadline": deadline}, edited_notes[1]],
+                        "deadline clear")
             when = date.today() + timedelta(days=3)
             run.native("A", "schedule", str(when.year), str(when.month), str(when.day))
             edited = await read(["open", "open"])
-            assert edited[0]["title"].endswith(" edited") and edited[0]["notes"] == "edited\n雪" and edited[0]["deadline"] == deadline
-            assert edited[1] == baseline[1]
-            assert edited[0]["activation_date"].startswith(when.isoformat())
+            require(edited[0]["title"].endswith(" edited") and edited[0]["notes"] == "edited\n雪" and edited[0]["deadline"] == deadline,
+                    "schedule preservation")
+            require(edited[1] == baseline[1], "unchanged control")
+            require(edited[0]["activation_date"].startswith(when.isoformat()), "activation date")
             print("schedule observed", when, "store value", run.observed("A")[1]["startDate"])
             run.native("A", "complete")
             await read(["completed", "open"])
@@ -405,15 +447,15 @@ async def check_deadline(run, call, project):
     target = run.ledger.owned("A")[0]["native_id"]
     args = {"id": target, "include_notes": True, "include_parent": True, "include_activation_date": True}
     before = await call("things_get_task", args)
-    assert before["parent_context"]["project_id"] == project
-    assert before["task"]["id"] == target and before["task"]["deadline"] == "2030-02-03"
+    require(before["parent_context"]["project_id"] == project, "deadline parent")
+    require(before["task"]["id"] == target and before["task"]["deadline"] == "2030-02-03", "deadline baseline")
     receipt = await call("things_update_task", {"id": target, "fields": {"deadline": "2030-02-04"}, "execution": "execute"})
-    assert receipt["outcome"] == "verified" and receipt["id"] == target
+    require(receipt["outcome"] == "verified" and receipt["id"] == target, "deadline update receipt")
     updated = await call("things_get_task", args)
-    assert updated == {**before, "task": {**before["task"], "deadline": "2030-02-04"}}
+    require(updated == {**before, "task": {**before["task"], "deadline": "2030-02-04"}}, "deadline update")
     run.native("A", "clear_deadline")
     after = await call("things_get_task", args)
-    assert after == {**before, "task": {**before["task"], "deadline": None}}
+    require(after == {**before, "task": {**before["task"], "deadline": None}}, "deadline removal")
     print("deadline cleared with verified exact ID, parent, activation, notes, title, tags and status")
 
 
@@ -483,19 +525,20 @@ async def check_move(run, call, source_id):
     target = run.ledger.owned("A")[0]["native_id"]
     args = {"id": target, "include_notes": True, "include_parent": True, "include_activation_date": True}
     before = await call("things_get_task", args)
-    assert before["parent_context"]["project_id"] == source_id
+    require(before["parent_context"]["project_id"] == source_id, "move source")
     plan = await call("things_prepare_manual_change", {
         "id": target, "operation": "move", "destination": {"kind": "project", "id": dest_id},
     })
-    assert plan["outcome"] == "prepared" and plan["id"] == target
+    require(plan["outcome"] == "prepared" and plan["id"] == target, "movement plan")
     capture = run.capture()
     run.native("A", "move_project", dest_id)
     after = await call("things_get_task", args)
-    assert after["parent_context"] == {"project_id": dest_id, "area_id": None}
+    require(after["parent_context"] == {"project_id": dest_id, "area_id": None}, "move destination")
     run.ledger.record_verified_project_move("A", capture, run.capture(moved_parent=dest))
-    assert before["task"] == after["task"]
+    require(before["task"] == after["task"], "move field preservation")
     receipt = await call("things_verify_manual_change", {"session_id": plan["session_id"]})
-    assert receipt["outcome"] == "verified" and receipt["placement_verified"] and receipt["content_fields_preserved"]
+    require(receipt["outcome"] == "verified" and receipt["placement_verified"] and receipt["content_fields_preserved"],
+            "manual move receipt")
     print("project movement verified in the production manual handoff and independent readback")
 
 
@@ -523,7 +566,7 @@ def main():
         print("cleanup preview", remaining)
     else:
         NativeObserver.local()
-        ledger = FixtureLedger.create(args.run, ObservationSource("local-personal", "local-campaign", "manual-1"), "personal")
+        ledger = FixtureLedger.create(args.run, ObservationSource("local-personal", CAMPAIGN_SOURCE, "manual-1"), "personal")
         run = FixtureRun(ledger)
         print("ledger", ledger.path, flush=True)
         try:

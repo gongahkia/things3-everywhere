@@ -139,7 +139,10 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(project['acceptance'], 'live_verified')
         self.assertIn('one_combined_fields', project['evidence_scope'])
         self.assertIn('callback_stable_id', project['constraints']['verification'])
-        self.assertEqual(self.ops['create.area_title']['acceptance'], 'implemented_live_unverified')
+        for name in ('create.area_title', 'create.project_container_area'):
+            self.assertEqual(self.ops[name]['acceptance'], 'live_verified')
+            self.assertEqual(self.ops[name]['evidence_scope'], 'tranche32_title_only')
+            self.assertEqual(self.ops[name]['execution_blockers'], ['READ_ONLY'])
         self.assertEqual(self.ops['create.area_optional']['implementation'], 'preview_only')
 
     def test_all_existing_edit_previews_and_recurrence_blocks_with_both_policies(self):
@@ -208,6 +211,9 @@ class CapabilityTests(unittest.TestCase):
         self.assertTrue(resolved_constraints(self.ops, 'existing.cancel')['eligibility_blocker_is_conditional'])
 
     def test_manual_reveal_requires_explicit_action_and_never_claims_auto_edit(self):
+        hints = {tool['name']: tool['annotations'] for tool in TOOL_DEFINITIONS}
+        self.assertEqual(hints['things_reveal_manual_change'], hints['things_show_item'])
+        self.assertFalse(hints['things_reveal_manual_change']['readOnlyHint'])
         self.assertEqual(self.ops['manual.reveal']['authorization'], 'explicit_user_action')
         for step in ('prepare', 'reveal', 'verify'):
             constraints = self.ops['manual.' + step]['constraints']
@@ -284,6 +290,12 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(self.ops['read.area']['constraints']['notes'], 'unsupported')
         self.assertEqual(self.ops['discover.collections']['constraints']['empty_result'], 'valid_data_not_unsupported')
 
+    def test_tag_usage_history_is_limited_to_zero_match_controls(self):
+        usage = self.ops['read.tag_usage']
+        self.assertEqual(usage['acceptance'], 'live_verified')
+        self.assertEqual(usage['evidence_scope'], 'registered_empty_inbox_and_project_zero_matches')
+        self.assertFalse(usage['constraints']['global_complete'])
+
     def test_experiment_is_descriptive_only_not_installed(self):
         descriptor = self.ops['experimental.recurrence_inspector']
         self.assertEqual(descriptor['implementation'], 'experimental_not_installed')
@@ -302,6 +314,19 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(present['capabilities'], absent['capabilities'])
         self.assertFalse(absent['things']['detected'])
         self.assertIn('not_performed', self.model['backend_probe'])
+
+    def test_form_capabilities_follow_instance_without_enabling_legacy_writes(self):
+        for enabled in (False, True):
+            info = ThingsService(Mock(), approved_creation=enabled).server_info()
+            self.assertFalse(info['writes_enabled'])
+            self.assertIs(info['approved_creation']['enabled'], enabled)
+            model = info['capabilities']['operation_capabilities']
+            for name in model['tools']['things_create_task_approved']:
+                self.assertEqual(model['operations'][name]['execution_blockers'],
+                                 [] if enabled else ['APPROVAL_INTEGRATION_DISABLED'])
+            self.assertEqual(model['operations']['create.inbox']['execution_blockers'], ['READ_ONLY'])
+        self.assertIn('approved_creation.enabled=true', next(t['description'] for t in TOOL_DEFINITIONS
+                      if t['name'] == 'things_create_task_approved'))
 
     def test_repeated_diagnostics_are_stable_fresh_values_without_adapter_activity(self):
         adapter = Mock()

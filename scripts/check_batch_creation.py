@@ -25,7 +25,7 @@ async def check(enabled=False, failure=None):
             async with ClientSession(*streams) as session:
                 await session.initialize()
                 require(len((await session.list_tools()).tools) == 34)
-                info = await call(session, 'things_server_info', {})
+                info = await call(session, 'things_server_info', {'compact': True})
                 require(info['schema_version'] == SCHEMA_VERSION)
                 require(info['writes_enabled'] is enabled)
                 request = {'tasks': [

@@ -1,6 +1,6 @@
 # Workspace reads
 
-Current source `tranche36.0` adds opt-in project counts through
+Use opt-in project counts through
 `things_list_collections(kind="project", include_open_counts=true)`. Counts
 require no task notes, titles or tags, and fail without partial results above
 500 projects or 500 aggregate child candidates. Existing default discovery and
@@ -8,10 +8,8 @@ scoped-query contracts remain. See [project summaries](project-summaries.md)
 for active membership, coverage, pagination and non-atomic consistency.
 
 The local Codex CLI can browse Things through discovery, scoped queries and typed
-collection details. Existing input defaults remain unchanged. Package version
-remains 0.1.0; current source capability schema is `tranche24a.0`, with seventeen tools.
-Registered Tranche 23 acceptance passed on 2026-11-17; registered Tranche 24A
-acceptance requires a fresh client. See [UI context](ui-context.md). Known-ID retrieval supports [bounded batches](batch-reads.md) independently
+collection details. See the [current contract](operations.md) and
+[UI context](ui-context.md). Known-ID retrieval supports [bounded batches](batch-reads.md) independently
 of workspace discovery/pagination. Historical tranche sections below retain their
 original release evidence.
 
@@ -48,6 +46,23 @@ Pass this to `things_query_tasks`. A scope contains exactly `kind` and `id`:
   tasks with a project reference are excluded. Discover/query projects separately.
   Project/area children must also have exact-ID application-level to-do membership;
   logged-only or trashed children are excluded before reading their fields.
+
+For project and Area queries with multiple candidates, the reader checks the
+active ID, task class and project exclusion of every candidate before requesting
+bulk properties. It uses the individual reader if a candidate is ineligible.
+A changed ordered ID list, count or conflicting parent fails the query. These
+checks sample separate Apple Events and cannot provide an atomic snapshot.
+Notes projection and candidate limits are unchanged.
+
+To measure on a Mac with permission to read every discovered project, run
+`scripts/benchmark_projects.py` with the checkout Python and
+`--live-read-only --compare --profile --output <private-json-path>`.
+The benchmark accepts up to 100 discovered projects. It reads each scoped
+query's full match count, releases the unused cursor, and checks project IDs
+and counts against a single count discovery. It records timings for eligibility
+and property reads without writing project IDs. To measure a speed change, compare
+the same workload and library across revisions. Offline tests measure no
+native latency.
 
 Task collections are used as supported by Things. Built-in membership is not a
 computed start/deadline date. No global/history fallback is performed. Logbook
@@ -210,7 +225,32 @@ therefore appear on the first sorted page. All filters still combine with AND.
 
 ## Pagination and consistency
 
-Both tools accept page_size (default 25, maximum 100). Repeat **all original
+Use `call things_query_tasks --all-pages` or `call things_list_collections --all-pages`
+to collect every page in one CLI invocation. The same flag works with
+`things_tag_usage` when you explicitly set `include_items=true`. For example,
+
+```sh
+printf '%s\n' '{"scope":{"kind":"builtin","id":"Inbox"},"sort":"deadline_asc"}' |
+  .venv/bin/things3-everywhere call things_query_tasks --all-pages
+```
+
+The CLI starts one read-only service, rejects a starting `cursor` and defaults
+to 100 rows per page to reduce rescans. A supplied `page_size` takes precedence.
+It prints one JSON object with ordered rows, a combined `count`, `pages_read`,
+`has_more=false` and `next_cursor=null`. Scoped totals such as `matched_count`
+and `scanned_count` are reported once. Even an empty result takes one page.
+The collected row array is limited to 2,000,000 bytes of ASCII-escaped JSON
+before pretty-printing. With `--summary`, the CLI checks every page without
+buffering the row array, so this aggregate byte cap does not apply. Per-page
+limits remain in effect. Requested note reads and searches still occur.
+
+An expired or changed scope, limit violation or failed continuation returns
+an error and no partial list. A later CLI invocation cannot reuse the cursor.
+For manual paging, keep the same MCP connection. The original `things_today`,
+`things_inbox` and `things_search` calls have limits without cursors. Query
+the corresponding built-in scope for a pageable list.
+
+Ordinary calls accept `page_size` (default 25, maximum 100). Repeat **all original
 arguments**, adding `cursor` equal to the returned `next_cursor`. Page size,
 projection, scope, filters, notes-search budgets and selected sort are bound
 to the walk. Optional defaults may be omitted consistently; tags_all ordering is

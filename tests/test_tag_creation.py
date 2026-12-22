@@ -175,6 +175,15 @@ class TagCreationTests(unittest.TestCase):
         self.assertEqual(self.f.calls,[])
         self.assertEqual(self.service.create_tag(**REQUEST)['outcome'],'preview')
 
+    def test_missing_dispatcher_rejects_before_tag_preflight(self):
+        from things3_everywhere.adapter import ThingsAppleScriptAdapter
+        adapter = ThingsAppleScriptAdapter(self.f.policy, transport=self.f.transport)
+        service = ThingsService(adapter, self.f.policy)
+        for availability in ([False], [True, False]):
+            with self.subTest(availability=availability), patch('os.access', side_effect=availability):
+                self.code('SCRIPT_UNAVAILABLE', lambda: service.create_tag(**REQUEST, execution='execute'))
+        self.assertEqual(self.f.calls, [])
+
     def test_missing_native_interface_rejects_before_subprocess(self):
         f=TagFixture();f.transport.preflight=lambda:{}
         self.code('UNSUPPORTED_INTERFACE',lambda:ThingsService(f.adapter,f.policy).create_tag(**REQUEST))
@@ -202,7 +211,8 @@ class TagCreationTests(unittest.TestCase):
         ops=operation_capabilities(WritePolicy(False))['operations']
         self.assertEqual(len(ops),74)
         self.assertNotIn('unsupported.create_tag',ops)
-        self.assertEqual(ops['create.tag']['acceptance'],'synthetically_tested_only')
+        self.assertEqual(ops['create.tag']['acceptance'], 'live_verified')
+        self.assertEqual(ops['create.tag']['evidence_scope'], 'tranche33_top_level')
         self.assertEqual(ops['create.tag']['execution_blockers'],['READ_ONLY'])
         self.assertEqual(ops['create.tag']['constraints']['organization'],'unsupported')
         self.assertEqual(ops['discover.collections']['constraints']['tag_hierarchy'],'checked;live_roots')

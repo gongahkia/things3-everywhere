@@ -90,7 +90,9 @@ Unmodified identity guards and existing workflow regressions run separately.
 Live output comparisons alone do not establish source-level non-access.
 
 Run `THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_projections.py --fake`
-for SDK integration, or explicit `--live` for bounded existing-data comparisons.
+for SDK integration. With `--live`, list, detail, parent and project checks run
+without notes and note comparisons are marked `SKIPPED`. Only
+`--live --include-notes` compares both projections on existing data.
 The checker prints only counts, sizes, timings and status. A missing live positive
 control is `INCOMPLETE`; it never creates one. See the [Tranche 20 report](tranche-20-report.md)
 for actual evidence and limitations. Single-run timings are observations, not a

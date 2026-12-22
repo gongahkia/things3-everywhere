@@ -46,10 +46,11 @@ UPDATE_FIELDS = {**FIELDS, "properties": {**FIELDS["properties"],
                           {"type": "null", "description": "Take an open task out of its area; it stays in Anytime."}]}}}
 
 
-def definition(name, description, schema, *, writing=False):
+def definition(name, description, schema, *, writing=False, navigation=False):
+    read_only = not (writing or navigation)
     return {"name": name, "description": description, "inputSchema": schema,
-            "annotations": {"readOnlyHint": not writing, "destructiveHint": writing,
-                            "idempotentHint": not writing, "openWorldHint": False}}
+            "annotations": {"readOnlyHint": read_only, "destructiveHint": writing,
+                            "idempotentHint": read_only, "openWorldHint": False}}
 
 
 TOOL_DEFINITIONS = [
@@ -79,7 +80,7 @@ TOOL_DEFINITIONS.extend([
                            "then": {"required": ["destination"], "not": {"required": ["value"]}},
                            "else": {"not": {"required": ["destination"]}}}]}),
     definition("things_reveal_manual_change", "Explicit user-invoked UI reveal for a prepared handoff. Require user approval before calling. No task mutation. One reveal attempt; never retry automatically.",
-               object_schema(SESSION, ["session_id"])),
+               object_schema(SESSION, ["session_id"]), navigation=True),
     definition("things_verify_manual_change", "After the user edits manually, compare the same ID with the private snapshot. Consumes the session even on failure. Never edits or infers success from reveal.",
                object_schema(SESSION, ["session_id"])),
 ])
@@ -87,8 +88,8 @@ for tool in TOOL_DEFINITIONS[-3:]:
     tool["annotations"]["idempotentHint"] = False
 
 TOOL_DEFINITIONS.append(definition(
-    "things_server_info", "Read private-data-free runtime and lifecycle diagnostics; no task reads or UI actions.",
-    object_schema({})))
+    "things_server_info", "Read private-data-free runtime and lifecycle diagnostics; no task reads or UI actions. Use compact=true for routine checks.",
+    object_schema({"compact": {"type": "boolean", "default": False, "description": "Omit the capability catalog."}})))
 
 PAGE = {'page_size': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 25},
         'cursor': {'type': 'string', 'maxLength': 128}}
@@ -145,8 +146,7 @@ TOOL_DEFINITIONS.append(definition(
     'things_show_item',
     'Preview exact typed navigation to an existing task, project or area. Preview resolves identity without UI action or notes. execution=show requires an explicit user navigation request or separate approval: changes Things UI selection and may change foreground focus. No data modification or edit mode; no recurrence prerequisite or write opt-in. One show attempt; never retry automatically after failure or uncertainty. No title fallback. Preview is not authorization or a lock.',
     object_schema({'kind': {'enum': ['task', 'project', 'area']}, 'id': ID,
-                   'execution': {'enum': ['preview', 'show'], 'default': 'preview'}}, ['kind', 'id'])))
-TOOL_DEFINITIONS[-1]['annotations'].update(readOnlyHint=False, destructiveHint=False, idempotentHint=False)
+                   'execution': {'enum': ['preview', 'show'], 'default': 'preview'}}, ['kind', 'id']), navigation=True))
 
 TOOL_DEFINITIONS.append(definition(
     'things_get_selected_tasks',
@@ -195,18 +195,18 @@ PROJECT_FIELDS = object_schema({**FIELDS['properties'],
     'notes': {'type': 'string', 'maxLength': 10000}}, ['title'])
 TOOL_DEFINITIONS.append(definition(
     'things_create_project',
-    'Preview one new project container, not a task in a project. Title required; notes max 10000 Unicode characters, existing tags and date-only deadline supported in every unfiled subset. Exact area_id supports title-only execution; supplied optional area fields remain preview-only under PROJECT_AREA_UNVERIFIED. Scheduling, children and raw URL parameters are rejected. Exact existing project names in application projects/Logbook and ambiguous history name matches block execution; preflight is not a reservation. Separate exact-request approval, process-local write opt-in and explicit execute required. One add-project URL with bounded correlated callback; genuine typed project, content, exact direct area or unfiled absence and zero children verified by exact returned ID. Area placement also requires unique tsaa identity and one matching project in a bounded reverse membership scan. Never retry, fall back, compensate or reconstruct identity by title. Preview binds no callback and dispatches no creation. Area-project execution is synthetically tested; live acceptance remains pending. Historical unfiled live acceptance is preserved.',
+    'Preview one new project container, not a task in a project. Title required; notes max 10000 Unicode characters, existing tags and date-only deadline supported in every unfiled subset. Exact area_id supports title-only execution; supplied optional area fields remain preview-only under PROJECT_AREA_UNVERIFIED. Scheduling, children and raw URL parameters are rejected. Exact existing project names in application projects/Logbook and ambiguous history name matches block execution; preflight is not a reservation. Separate exact-request approval, process-local write opt-in and explicit execute required. One add-project URL with bounded correlated callback; genuine typed project, content, exact direct area or unfiled absence and zero children verified by exact returned ID. Area placement also requires unique tsaa identity and one matching project in a bounded reverse membership scan. Never retry, fall back, compensate or reconstruct identity by title. Preview binds no callback and dispatches no creation. Historical Mac checks verified unfiled projects and title-only Area placement.',
     object_schema({'fields': PROJECT_FIELDS, 'area_id': ID, 'execution': EXECUTION}, ['fields']), writing=True))
 METHODS['things_create_project'] = 'create_project'
 TOOL_DEFINITIONS.append(definition(
     'things_create_area',
-    'Preview one empty native area, distinct from a project or task. Required title maps to AppleScript name; no other fields, tags, children, projects, scheduling or raw parameters. Exact existing area names block execution. Zero areas is valid. Separate exact-request approval, process-local write opt-in and execution=execute are required. One make new area dispatch; capture its returned ID and verify unique typed tsaa application-area membership, exact name, empty observed tags, zero direct tasks and zero assigned projects. No callback, automatic retry, fallback, repair, deletion or title-based identity recovery. Preview never mutates or navigates. Execution is synthetically tested; live area creation remains unverified.',
+    'Preview one empty native area, distinct from a project or task. Required title maps to AppleScript name; no other fields, tags, children, projects, scheduling or raw parameters. Exact existing area names block execution. Zero areas is valid. Separate exact-request approval, process-local write opt-in and execution=execute are required. One make new area dispatch; capture its returned ID and verify unique typed tsaa application-area membership, exact name, empty observed tags, zero direct tasks and zero assigned projects. No callback, automatic retry, fallback, repair, deletion or title-based identity recovery. Preview never mutates or navigates. Historical Mac checks verified empty Area creation.',
     object_schema({'fields': object_schema({'title': {'type': 'string', 'minLength': 1, 'maxLength': 500}}, ['title']),
                    'execution': EXECUTION}, ['fields']), writing=True))
 METHODS['things_create_area'] = 'create_area'
 TOOL_DEFINITIONS.append(definition(
     'things_create_tag',
-    'Preview one new top-level native tag. Required title maps exactly to AppleScript name: 1–80 Unicode characters, nonblank, no comma, line break or surrounding whitespace. No parent, item assignment or raw parameters. A complete bounded typed application-tags scan rejects exact and case/Unicode-equivalent names; preflight is sequential, non-atomic and not a reservation. Separate exact-request approval, process-local write opt-in and explicit execute are required. One native make new tag; capture its returned ID and verify unique tstg membership, exact name and observed parent absence. No callbacks, navigation, automatic retry, fallback, repair, deletion or name-based identity recovery. Execution is synthetically tested; live tag creation remains unverified. No usage counts or direct/inherited tag provenance claims.',
+    'Preview one new top-level native tag. Required title maps exactly to AppleScript name: 1–80 Unicode characters, nonblank, no comma, line break or surrounding whitespace. No parent, item assignment or raw parameters. A complete bounded typed application-tags scan rejects exact and case/Unicode-equivalent names; preflight is sequential, non-atomic and not a reservation. Separate exact-request approval, process-local write opt-in and explicit execute are required. One native make new tag; capture its returned ID and verify unique tstg membership, exact name and observed parent absence. No callbacks, navigation, automatic retry, fallback, repair, deletion or name-based identity recovery. Historical Mac checks verified top-level tag creation. No usage counts or direct/inherited tag provenance claims.',
     object_schema({'fields': object_schema({'title': {'type': 'string', 'minLength': 1, 'maxLength': 80}}, ['title']),
                    'execution': EXECUTION}, ['fields']), writing=True))
 METHODS['things_create_tag'] = 'create_tag'
@@ -223,7 +223,7 @@ TOOL_DEFINITIONS[-1]['annotations']['idempotentHint'] = False
 METHODS['things_tag_usage'] = 'tag_usage'
 TOOL_DEFINITIONS.append(definition(
     'things_create_task_approved',
-    'Create ONE task after a server-initiated confirmation of the exact request in the trusted local Codex host. Use for natural requests to add a task. Omitted destination is Inbox; no Inbox discovery needed. True + Enter authorizes; False + Enter rejects; Esc cancels. Outer tool permission, chat approval and approval arguments do not authorize. Supported: title, optional notes, existing tags, date-only deadline in Inbox or exact existing project; direct Area title only. This confirmation applies only to the specified creation. Scheduled creation is preview-only. Requires supported form elicitation and activated integration; otherwise fails closed. No persistent write opt-in. Wait on the SAME running exec cell until the final result. Never retry or create a replacement after uncertainty.',
+    'Use only when things_server_info reports approved_creation.enabled=true. Otherwise use things_create_task for preview. Create ONE task after confirmation of the exact request in the trusted local Codex host. Omitted destination is Inbox; no Inbox discovery needed. True + Enter authorizes; False + Enter rejects; Esc cancels. Outer tool permission, chat approval and approval arguments do not authorize. Supported: title, optional notes, existing tags, date-only deadline in Inbox or exact existing project; direct Area title only. This confirmation applies only to the specified creation. Scheduled creation is preview-only. Requires supported form elicitation and activated integration; otherwise fails closed. No persistent write opt-in. Wait on the SAME running exec cell until the final result. Never retry or create a replacement after uncertainty.',
     object_schema({'fields': CREATE_FIELDS,
                    'destination': object_schema({'kind': {'enum': ['builtin', 'project', 'area']}, 'id': ID}, ['kind', 'id'])},
                   ['fields']), writing=True))

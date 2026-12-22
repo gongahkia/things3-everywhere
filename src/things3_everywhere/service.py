@@ -36,11 +36,11 @@ class ThingsService:
         self.handoffs = Handoffs(adapter)
         self.runtime_info = RuntimeInfo(self.handoffs, self.policy)
 
-    def server_info(self):
-        result = self.runtime_info.read()
+    def server_info(self, compact=False):
         managed = isinstance(self.policy, SessionPolicy)
-        result['approved_creation'] = {'enabled': self.approved_creation or (
-            managed and self.policy.form is True and self.policy.startup_profile != 'read-only')}
+        approved = self.approved_creation or (
+            managed and self.policy.form is True and self.policy.startup_profile != 'read-only')
+        result = self.runtime_info.read(approved_creation=approved, compact=compact)
         if managed:
             result['permissions'] = self.policy.status()
         callback_config = getattr(self.adapter, 'callback_config', None)

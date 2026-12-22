@@ -1,9 +1,8 @@
 # Destination-aware creation
 
-> Current source: `tranche37d.0`, 34 tools / 74 descriptors. Since the accepted `tranche34.0` candidate, the source added approved task creation, delete and Put Back through Things' Trash, project edits, checklist reads, and Touch ID approval; fresh registered acceptance is pending. Historical evidence below does not cover these. See [permissions](permissions.md) and [command-line assistants](command-line-assistants.md).
-
-Current source schema **`tranche32.1`** retains `things_create_task` and
-`things_create_tasks` for bounded sequential batches. New project containers use
+Use `things_create_task` for one task and `things_create_tasks` for a bounded
+sequential batch. Execution needs approval; see
+[permissions](permissions.md). New project containers use
 [`things_create_project`](project-creation.md), a distinct operation. The original singular tool
 definition and defaults are unchanged.
 The public arguments remain `fields`, optional top-level `destination`, and

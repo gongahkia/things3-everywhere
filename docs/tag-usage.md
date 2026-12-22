@@ -1,9 +1,6 @@
 # Bounded observed tag usage — Tranche 34
 
-> Current source: `tranche37d.0`, 34 tools / 74 descriptors. Since the accepted `tranche34.0` candidate, the source added approved task creation, delete and Put Back through Things' Trash, project edits, checklist reads, and Touch ID approval; fresh registered acceptance is pending. Historical evidence below does not cover these. See [permissions](permissions.md) and [command-line assistants](command-line-assistants.md).
-
-Source `tranche34.0` exposes **22 tools / 60 operation descriptors**. The existing
-21 public tool contracts remain unchanged. `things_tag_usage` is read-only and
+`things_tag_usage` is read-only and
 requires no write opt-in or recurrence classification. Historical registered
 Tranche 33/native tag creation acceptance is preserved. A fresh Tranche 34
 runtime subsequently passed bounded read controls; the owner accepts
@@ -131,6 +128,11 @@ transiently reads candidate titles, tags, dates and parent metadata internally;
 it reads no notes and returns none of those task contents for this tool. Task
 records are not persisted in cursor state or diagnostics. `--summary` also omits
 tag names and item IDs from CLI output.
+
+For a complete list of observed IDs and statuses in one CLI call, set
+`include_items=true` and pass [`--all-pages`](workspace-reads.md#pagination-and-consistency).
+The aggregate `count` and `observations.returned_items` cover the combined list.
+Omit both options when you only need the scope totals.
 
 ## Scope coverage and relationships
 

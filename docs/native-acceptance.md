@@ -63,6 +63,14 @@ observer reads the live SQLite store through a read-only WAL snapshot and uses
 only the known fixture IDs and their direct relationships. These observations
 provide no general recurrence classification or production write authority.
 
+The campaign records a correlated callback as a pending recovery ID. Only the
+same typed ID with verified content and placement receives a confirmed
+`verified_creation_readback` receipt. A crash, mismatch or missing readback
+leaves the attempt unresolved. Older callback-only receipts cannot authorize
+native controls or automatic Trash even if the old ledger says `owned`. Review
+the original evidence manually and leave uncertain objects untouched. These
+checks also run under optimized Python.
+
 Use `--cleanup <ledger-path>` to reconcile an interrupted campaign. A journaled,
 uncertain dispatch only receives fresh verification. The controller exits
 nonzero if any authorized fixture remains unresolved. Things Trash is retained.

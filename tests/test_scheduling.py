@@ -482,13 +482,18 @@ on run
 
 @unittest.skipUnless(sys.platform == 'darwin', 'AppleScript requires macOS')
 class NativeWorkspaceSchedulingTests(unittest.TestCase):
-    def native(self, body):
+    def native(self, body, *, changed_column=None):
         source = SCRIPT.with_name('workspace.applescript').read_text()
         branch = source.split('else if operation is "workspace_tasks" then\n', 1)[1].split(
             '\n                else\n                    repeat with candidate in candidates', 1)[0]
         branch = branch.replace('tell application id "com.culturedcode.ThingsMac" to set isProject to exists project id itemID',
                                 'set isProject to false')
         branch = branch.replace('tell application id "com.culturedcode.ThingsMac"', '').replace('                    end tell', '')
+        if changed_column:
+            marker = f'if ({changed_column} of scopeCandidates) is not'
+            self.assertEqual(branch.count(marker), 1)
+            changed = '{«class tslt», «class tslt»}' if changed_column == 'class' else '{"changed", missing value}'
+            branch = branch.replace(marker, f'if ({changed}) is not')
         replacements = {
             'id of scopeCandidates': '{"task-a", "task-b"}',
             'name of scopeCandidates': '{"First", "Second"}',
@@ -526,6 +531,7 @@ on run
     set activationValues to {d, missing value}
     set nullValue to current application's NSNull's |null|()
     set directArea to false
+    set checkedIDs to missing value
     set history to missing value
     set rows to current application's NSMutableArray's array()
 ''' + body.replace('NATIVE_BRANCH', branch) + '\nend run'
@@ -572,6 +578,41 @@ NATIVE_BRANCH
     if observed is not 7114 then error "changed activation accepted"
     return "PASS"
 ''')
+
+    def test_scoped_bulk_rejects_reordering_or_case_changes_before_property_reads(self):
+        self.native('''
+    set includeActivation to true
+    repeat with ids in {{"task-b", "task-a"}, {"Task-a", "task-b"}, {"task-a"}}
+        set checkedIDs to contents of ids
+        set observed to 0
+        try
+NATIVE_BRANCH
+        on error number code
+            set observed to code
+        end try
+        if observed is not 7114 or activationReads is not 0 then error "unverified scope projected"
+    end repeat
+    set checkedIDs to {"task-a", "task-b"}
+NATIVE_BRANCH
+    if (rows's |count|() as integer) is not 2 or activationReads is not 2 then error "missing projection"
+    return "PASS"
+''')
+
+    def test_scoped_bulk_rejects_relationship_and_kind_drift_after_projection(self):
+        for column in ('id of project', 'id of area', 'class'):
+            with self.subTest(column=column):
+                self.native('''
+    set checkedIDs to {"task-a", "task-b"}
+    set includeActivation to false
+    set observed to 0
+    try
+NATIVE_BRANCH
+    on error number code
+        set observed to code
+    end try
+    if observed is not 7114 then error "changed scope accepted"
+    return "PASS"
+''', changed_column=column)
 
     def test_bulk_misaligned_property_column_rejects_scan(self):
         self.native('''

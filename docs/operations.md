@@ -1,25 +1,42 @@
 # Installation and operations
 
 Things3Everywhere runs locally over stdio with Things 3 as the task store.
-The current source has 34 tools and 74 operation descriptors. New connections
-start Interactive. A deliberate read-only startup configuration stays locked.
-Reconnect when changing the checkout or startup configuration. [Mac setup](mac-setup.md) · [Architecture](architecture.md) · [Permissions](permissions.md)
+The checkout provides **34 tools and 74 operation descriptors** under schema
+`tranche39.1`. Inspect the actual client connection after each update. The
+historical v0.1.0 candidate used `tranche34.0`. Its [release evidence](v0.1.0-release-gate.md)
+covers that candidate only. Keep its artifacts separate from new builds.
+
+New connections start Interactive: reads and previews run freely, and each write
+needs Touch ID or a trusted client form. A deliberate read-only startup
+configuration stays locked. Neither chat nor outer tool permission authorizes a
+write. See [permissions](permissions.md), [Mac setup](mac-setup.md) and
+[architecture](architecture.md). Use [project summaries](project-summaries.md)
+for counts without fetching task content.
 
 Use macOS with Things 3 installed and open. Install Python >=3.11 and uv first;
 `python3 scripts/setup.py` validates these prerequisites without changes.
-`python3 scripts/setup.py --apply` runs `uv sync --frozen --python 3.11.16`, health
+`python3 scripts/setup.py --apply` runs `uv sync --frozen --python 3.11.18`, health
 and synthetic verification. uv may download the pinned interpreter/dependencies
 and changes only the checkout environment and normal uv caches. It does not
 register MCP, create services, enable writes or read tasks. It stops on failures.
 The lockfile is authoritative; do not regenerate it just to bypass an install error.
 
+Each uv release has its own [Python download catalog](https://docs.astral.sh/uv/concepts/python-versions/).
+The older Mac baseline used uv 0.9.21, whose catalog lacks Python 3.11.18.
+If setup cannot find the pinned interpreter, check `uv python list --all-versions`.
+CI uses uv 0.13.12 with downloads for both Apple Silicon and Intel Macs. For a
+Homebrew installation, use `brew upgrade uv` to refresh the catalog.
+
 Run `.venv/bin/things3-everywhere health` for task-free runtime metadata and app/
-dictionary compatibility. Detection alone does not test Automation consent.
+dictionary compatibility. This command always runs with `writes_enabled=false`.
+`configured_writes_enabled` reports what the environment requested. Neither
+field describes an already running client. Detection alone does not test
+Automation consent.
 macOS requests Automation permission for the launching app to control Things on
 first actual access. Ordinary reads require no database access. Existing-task
 writes use the local read-only observer. Explicit
 `python3 scripts/setup.py --apply --live` adds bounded
-production reads; alternatively use the live checker below. A missing Things app
+production reads without notes. A missing Things app
 blocks installation verification even if dependencies installed successfully.
 No data is deleted to repair failed installation.
 
@@ -73,6 +90,12 @@ See the [official MCP configuration guide](https://learn.chatgpt.com/docs/extend
 
 ## Runtime evidence and stale connections
 
+For routine checks use `things_server_info({"compact":true})` or
+`things3-everywhere health --compact`. These skip building and returning
+`capabilities` while retaining runtime identity, both write gates, app detection,
+source evidence and handoff counts. Health also checks the scripting dictionary.
+Use the full response when inspecting operations and their blockers.
+
 `things_server_info({})` reads no tasks and performs no UI action. It returns the
 installed package version, explicit bridge schema version, Python version,
 platform, non-secret instance ID, UTC service start time, monotonic uptime, write
@@ -95,10 +118,15 @@ Repeated calls on one retained service have the same instance ID. A fresh servic
 has a new ID. Compare IDs on the actual Codex connection; a standalone health
 command or checker creates a different process and cannot diagnose routing of a
 historical conversational call. Missing current tools or an older schema can
-indicate older code or cached discovery. Require 34 tools, 74 descriptors
-and schema `tranche37d.0`, then inspect the operation descriptors. Do not infer the old session-loss
-cause from this observation. No automatic reconnection or snapshot restoration
-is performed.
+indicate older code or cached discovery. On the actual connection check for
+the schema and inventory above, and that `permissions` reports the profile you
+expect. With `THINGS_ALLOW_WRITES=false`, `writes_enabled` and
+`approved_creation.enabled` are both false and the three `approved_create.*`
+entries list `APPROVAL_INTEGRATION_DISABLED`. Inspect the client-visible tool schemas
+for diagnostic `compact`, project `include_open_counts` and batch `include_membership`. Both manual
+reveal and show should have `readOnlyHint=false` because they can affect the UI.
+Record any unobservable declarations as unavailable. A restart loses cursors
+and handoffs.
 
 ## Recovery
 
@@ -136,7 +164,7 @@ Do not treat a successful standalone stdio checker as a Codex restart test.
 
 ```sh
 THINGS_ALLOW_WRITES=false .venv/bin/python scripts/test_offline.py -v
-THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_mcp.py --fake
+THINGS_ALLOW_WRITES=false .venv/bin/python scripts/test_offline.py --checkers
 .venv/bin/python -m compileall -q src tests scripts
 .venv/bin/python scripts/check_docs.py
 sh -n scripts/run_mcp.sh
@@ -150,14 +178,19 @@ THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_mcp.py --live
 ```
 
 It discovers 34 tools, checks repeated diagnostic identity and read-only
-policy, then reads at most three Today/Inbox/search records and one stable ID.
-Only counts and statuses are printed; task content remains in memory. A lookup
+policy, then reads at most three records per list or search and one exact ID.
+This check and the workspace, projection and batch checkers omit notes in
+`--live` mode. Add `--include-notes` to one of those commands to allow its
+note checks. For the command above, that requests notes on one task detail
+only. The `--fake` checks always exercise synthetic note projections.
+Only counts and statuses are printed. Task content remains in memory. A lookup
 may be explicitly skipped when bounded pages are empty. Health never reads tasks;
 the live checker does. Guarded Logbook lookup
 is separately read-only verified as recorded in the tranche report.
 
-GitHub Actions runs portable Ubuntu tests with Python 3.11.16 and frozen uv
-installation. The offline test launcher resolves imports from the checkout and
+The Ubuntu and macOS CI jobs use the interpreter in `.python-version` and the
+frozen uv lockfile. Both run the offline suite and 18 synthetic MCP checkers.
+The offline test launcher resolves imports from the checkout and
 accepts unittest discovery options such as `-k NativeAreaContractTests`. On macOS,
 app-free AppleScript helpers run without Things. The suite still discovers
 dictionary-dependent compile and synthetic-event controls and skips them with an
@@ -188,10 +221,22 @@ does not establish permission, dictionary or scope availability.
 
 Finish handoffs, reconnect the existing server after these schema changes, and
 call info twice on the registered connection. Require matching identities, writes
-disabled, `tranche34.0`, 22 tools and 60 descriptors. Check the operation capability model, `things_get_collection`, optional
+disabled and the [current runtime checks](#runtime-evidence-and-stale-connections). Check the operation capability model, `things_get_collection`, optional
 `things_get_task.include_parent` and `things_query_tasks.filters.notes_contains`. Then discover projects and query one
 by its returned stable ID. Do not alter global registration or enable writes.
 Standalone checker processes validate their own connection, not client discovery.
+
+The local CLI can [follow all pages](workspace-reads.md#pagination-and-consistency)
+in one read-only invocation. For example, to count the returned rows without
+printing task content, run
+
+```sh
+printf '%s\n' '{"scope":{"kind":"builtin","id":"Today"}}' |
+  .venv/bin/things3-everywhere call things_query_tasks --all-pages --summary
+```
+
+For just the number of matches, a single page's `matched_count` already
+covers the bounded scope. Each additional page rescans that scope.
 
 For notes search, follow the [bounded filter contract](workspace-reads.md#bounded-notes-content-search).
 Searching notes reads all summary-filtered candidates before pagination but does
@@ -205,11 +250,20 @@ THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_workspace.py --live
 ```
 
 The live workspace checker returns at most two records per scope and one
-continuation page, with explicit page notes for Today. It scans up to 500
+continuation page. With `--include-notes` it also requests notes for the
+Today pages and one available project. It scans up to 500
 summaries per selected scope without notes, discovers small container pages,
 selects one project and one area if present, and prints only counts, timings and
 validation outcomes. It never reveals or mutates. Notes requests additionally
 rescan summaries to detect changes during projection. Use synthetic mode in CI.
+
+The standalone workspace and scheduling checkers sample multiple scopes.
+If eight unfinished walks occupy the first process, the checker opens one
+additional read-only process for new samples. It checks the schema, source
+evidence and write gates and reports `checks.sampling.read_only_sessions=2`.
+Each continuation stays on its original connection. The checker closes both
+processes on exit. This does not change the registered client's cursor limit.
+
 Production scans above the cap fail; they are not reported as empty or truncated
 successes. Read failures do not trigger repair or retries. `PROPERTY_UNAVAILABLE`
 means a required workspace property failed; no absence value is fabricated.
@@ -248,8 +302,7 @@ new session, `/mcp` displays active servers, as documented in the
 [official MCP guide](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
 
 Perform the registered-client check there: inspect actual tool schemas; call
-`things_server_info` twice and require `tranche34.0`, 22 tools / 60 operations, matching instance identity
-and writes disabled. Inspect `filters.notes_contains` on the registered query tool,
+`things_server_info` twice and check the [runtime evidence](#runtime-evidence-and-stale-connections). Inspect `filters.notes_contains` on the registered query tool,
 then run bounded positive/negative queries using an existing known notes example.
 Tranche 16 registered acceptance is recorded in its
 [report](tranche-16-report.md#registered-client-acceptance). Registered Tranche 18
@@ -295,7 +348,8 @@ with default true. Lists fetch notes only when requested; task details can omit
 source notes, including with parents. Read the [projection contract](read-projections.md)
 and [Tranche 20 evidence](tranche-20-report.md). Run
 `THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_projections.py --fake`
-and explicitly `--live` for counts-only existing-data comparisons. Registered Tranche 20 acceptance subsequently passed. Source SDK checks do not
+or use `--live` for existing-data checks. Comparing the two note projections
+requires `--live --include-notes`. Registered Tranche 20 acceptance subsequently passed. Source SDK checks do not
 reload a retained registered process. The historical Tranche 21 gate required
 a fresh Codex client to inspect the actual schema before acceptance.
 Do not change persistent registration or write settings to satisfy acceptance.
@@ -310,7 +364,8 @@ source projections, error semantics, budgets and non-atomic consistency.
 
 Run `THINGS_ALLOW_WRITES=false .venv/bin/python scripts/check_batch.py --fake`
 for synthetic MCP verification. Explicit `--live` uses bounded existing workspace
-controls and prints only sanitized counts, timings and sizes. It never creates
+controls and prints only sanitized counts, timings and sizes. Add
+`--include-notes` for comparisons with notes enabled. It never creates
 a fixture. This is fresh-source SDK evidence, not registered-client acceptance.
 The historical Tranche 21 gate required fifteen tools, `tranche21.0`, stable
 repeated identity and disabled writes; current v0.1.0 requirements are above.
@@ -522,8 +577,7 @@ Contract, verifier stdin and recovery: [native tags](tag-creation.md).
 
 ## Scoped tag usage — Tranche 34
 
-Current source is `tranche34.0`, **22 tools / 60 descriptors**. A fresh registered
-runtime subsequently passed the bounded controls with writes disabled. The owner
+The historical registered `tranche34.0` runtime passed the bounded controls with writes disabled. The owner
 accepts Classification B evidence equivalence for v0.1.0; full raw declarations
 from the embedded connection remain inaccessible. Source CLI/SDK evidence remains
 separate from actual registered evidence. Keep persistent registration unchanged.

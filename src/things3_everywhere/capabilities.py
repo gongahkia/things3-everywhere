@@ -6,7 +6,7 @@ from .errors import BridgeError
 from .tools import TOOL_DEFINITIONS
 
 
-def operation_capabilities(policy):
+def operation_capabilities(policy, *, approved_creation=False):
     schemas = {tool['name']: tool['inputSchema']['properties'] for tool in TOOL_DEFINITIONS}
     tools = {name: [] for name in schemas}
     operations = {}
@@ -59,6 +59,7 @@ def operation_capabilities(policy):
         aggregate_response_bytes=b.MAX_BYTES, mcp_result_bytes=b.RESULT_BYTES,
         apple_event_timeout_seconds=15, subprocess_timeout_seconds=20,
         parent_context='optional_direct_ids_same_operation_no_parent_notes',
+        include_membership='application_logbook_top_level_trash',
         positive_live_direct_area=False,
         max_underlying_records=50, max_parent_reads=50,
         item_errors=list(b.ITEM_ERRORS),
@@ -193,10 +194,9 @@ def operation_capabilities(policy):
         add('things_create_task', 'create.' + label,
             implementation='preview_only' if blockers else 'supported',
             authorization='blocked_regardless_of_write_policy' if blockers else 'process_local_write_opt_in',
-            acceptance='synthetically_tested_only' if blockers else
-                'implemented_live_unverified' if kind == 'area' else 'live_verified',
+            acceptance='synthetically_tested_only' if blockers else 'live_verified',
             evidence_scope='optional_area_preview_only' if blockers else
-                'no_eligible_live_area' if kind == 'area' else
+                'tranche32_title_only' if kind == 'area' else
                 'one_title_only_and_one_combined_fields_project_request' if kind == 'project' else
                 'historical_inbox_creation',
             preview=True, blockers=write_blockers + blockers, backend=backend,
@@ -222,15 +222,15 @@ def operation_capabilities(policy):
             'shared_contract': 'create.inbox' if name == 'project' else 'create.project',
             **{key: value for key, value in current.items() if parent.get(key) != value}}
 
-    from .approved_creation import PRODUCTION_READY
+    from .approved_creation import DISPLAY_BYTES, TTL
     for label, kind, allowed in (('inbox', 'builtin', fields), ('project', 'project', fields),
                                  ('area_title', 'area', ['title'])):
         add('things_create_task_approved', 'approved_create.' + label,
             authorization='trusted_host_form_per_request', acceptance='synthetically_tested_only',
             evidence_scope='source_gate',
-            blockers=[] if PRODUCTION_READY else ['APPROVAL_INTEGRATION_DISABLED'],
+            blockers=[] if approved_creation else ['APPROVAL_INTEGRATION_DISABLED'],
             backend='applescript' if kind == 'builtin' else 'things_url',
-            fields=allowed, ttl_seconds=120, display_bytes=65536,
+            fields=allowed, ttl_seconds=TTL, display_bytes=DISPLAY_BYTES,
             approval='accept/confirm=true', dispatch='one_exact_native_call')
     base = operations['approved_create.inbox']['constraints']
     for name in ('project', 'area_title'):
@@ -273,7 +273,7 @@ def operation_capabilities(policy):
     operations['manual.prepare']['constraints']['move'] = 'project_only_mocked_non_atomic_tag_changes_inconclusive'
     add('things_server_info', 'diagnostics.server_info', evidence_scope='registered_stable_identity_and_task_free_reads',
         task_reads=False, ui_actions=False, private_database_access=False, mutation_dispatch=False,
-        disk_evidence='not_loaded_code_identity')
+        disk_evidence='not_loaded_code_identity', compact_omits='capabilities')
     from . import batch_creation as bc
     for operation in ('preview', 'sequential'):
         add('things_create_tasks', 'create.batch_' + operation,
@@ -322,20 +322,21 @@ def operation_capabilities(policy):
         shared_contract='create.project_container_title')
     add('things_create_project', 'create.project_container_area',
         authorization='process_local_write_opt_in',
-        acceptance='synthetically_tested_only', evidence_scope='offline',
+        acceptance='live_verified', evidence_scope='tranche32_title_only',
         preview=True, blockers=write_blockers,
         fields=['title'], optional_fields_blocker='PROJECT_AREA_UNVERIFIED')
     from . import area_creation as ac
     add('things_create_area', 'create.area', authorization='process_local_write_opt_in',
-        acceptance='synthetically_tested_only', evidence_scope='offline',
+        acceptance='live_verified', evidence_scope='tranche32_empty_area',
         preview=True, blockers=write_blockers, backend=ac.BACKEND)
     from . import tag_creation as tc
     add('things_create_tag', 'create.tag', authorization='process_local_write_opt_in',
-        acceptance='synthetically_tested_only', evidence_scope='offline',
+        acceptance='live_verified', evidence_scope='tranche33_top_level',
         preview=True, blockers=write_blockers, backend=tc.BACKEND, top_level=True,
         organization='unsupported')
     operations['discover.collections']['constraints']['tag_hierarchy'] = 'checked;live_roots'
-    add('things_tag_usage', 'read.tag_usage', acceptance='synthetically_tested_only', evidence_scope='offline',
+    add('things_tag_usage', 'read.tag_usage', acceptance='live_verified',
+        evidence_scope='registered_empty_inbox_and_project_zero_matches',
         identity='exact_unique_tstg_current_name', scope='one_explicit_builtin_project_or_direct_area',
         candidates=w.SCAN_CAP, summary_bytes=w.MAX_BYTES, response_bytes=w.MAX_BYTES,
         notes=False, items='opt_in_id_status_pages', matching='observed_names_no_inheritance_expansion',

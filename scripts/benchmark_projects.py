@@ -15,9 +15,8 @@ import sys
 from time import perf_counter
 from threading import local
 
-from mcp.types import CallToolResult, TextContent
-
 from things3_everywhere.runtime import live_service
+from things3_everywhere.server import tool_result
 from things3_everywhere.tools import dispatch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +60,7 @@ def timer(result, key):
         result[key] = result.get(key, 0) + perf_counter() - start
 
 
-def instrument(source):
+def instrument(source, *, summary=False):
     helpers = '''
 property timings : missing value
 on tick()
@@ -76,7 +75,7 @@ end recordTime
 '''
     source = source.replace('on run\n', helpers + '\non run\n    set timings to current application\'s NSMutableDictionary\'s dictionary()\n')
     for handler, label in [('scopedContainer(scope)', 'scope_identity'), ('activeTask(t)', 'active_membership'),
-                           ('activeTaskID(targetID)', 'count_active_membership'),
+                           ('activeTaskID(targetID)', 'count_active_membership' if summary else 'active_membership'),
                            ('projectCountRows(container, targetID, remainingCandidates)', 'count_projection'),
                            ('summaryRow(t)', 'task_properties')]:
         name = handler.split('(')[0]
@@ -93,8 +92,14 @@ end recordTime
         source = source[:start] + source[start:end].replace(target, 'my recordTime("' + label + '", measuredStart)\n        ' + target) + source[end:]
     selection = 'set scopeCandidates to my taskReferences(scopeContainer, history, logbookProject)'
     source = source.replace(selection, 'set enumerationStart to my tick()\n                    ' + selection)
-    source = source.replace('set candidates to my bounded(contents of scopeCandidates)',
-        'set candidates to my bounded(contents of scopeCandidates)\n                        my recordTime("task_enumeration", enumerationStart)')
+    counted = 'if candidateCount > 500 then error number 7111'
+    source = source.replace(counted, counted + '\n                        my recordTime("task_enumeration", enumerationStart)')
+    bulk = 'else if operation is "workspace_tasks" then\n'
+    end_bulk = '                else\n                    repeat with candidate in candidates'
+    if source.count(bulk) != 1 or source.count(end_bulk) != 1:
+        raise ValueError('Workspace projection markers changed.')
+    source = source.replace(bulk, bulk + '                    set bulkStart to my tick()\n')
+    source = source.replace(end_bulk, '                    my recordTime("bulk_properties", bulkStart)\n' + end_bulk)
     source = source.replace('response\'s setObject:rows forKey:"rows"',
         'response\'s setObject:timings forKey:"timings"\n        response\'s setObject:rows forKey:"rows"')
     return source
@@ -104,7 +109,7 @@ def native_profile(projects, *, summary=False):
     observations = []
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / 'profile.applescript'
-        path.write_text(instrument(SCRIPT.read_text()))
+        path.write_text(instrument(SCRIPT.read_text(), summary=summary))
         requests = [{'operation': 'workspace_collections', 'kind': 'project', 'include_open_counts': True}] if summary else [
             {'operation': 'workspace_tasks', 'scope': {'kind': 'project', 'id': p['id']}} for p in projects]
         for request in requests:
@@ -120,7 +125,7 @@ def native_profile(projects, *, summary=False):
     return observations
 
 
-def measured_summary(service):
+def measured_summary(service, *, expected_projects=None):
     service._measurements.metrics = {}
     start = perf_counter()
     body, failed = dispatch(service, 'things_list_collections', {
@@ -128,10 +133,12 @@ def measured_summary(service):
     wall = perf_counter() - start
     if failed or body['has_more'] or not body['open_counts']['complete']:
         raise RuntimeError('Read-only project summary failed; details suppressed')
+    projects = [(p['id'], p['open_task_count']) for p in body['collections']]
+    if expected_projects is not None and projects != expected_projects:
+        raise RuntimeError('Project comparison rejected because identities or counts changed.')
     start = perf_counter()
-    from things3_everywhere.server import tool_result
     encoded = tool_result(body, False).model_dump_json(by_alias=True, exclude_none=True).encode()
-    return {'wall_seconds': wall, 'open_counts': [p['open_task_count'] for p in body['collections']],
+    return {'wall_seconds': wall, 'open_counts': [count for _, count in projects],
             'result_bytes': len(encoded), 'serialization_seconds': perf_counter() - start,
             'layers_seconds': dict(service._measurements.metrics)}
 
@@ -202,13 +209,15 @@ def measured_query(service, project):
     if failed:
         raise RuntimeError('Read-only project query failed; details suppressed')
     query_wall = perf_counter() - start
+    layers = dict(service._measurements.metrics)
+    # matched_count covers the entire scope. No continuation is needed for this measurement.
+    if body['next_cursor']:
+        service.workspace.discard_cursor(body['next_cursor'])
     start = perf_counter()
-    result = CallToolResult(content=[TextContent(type='text', text=json.dumps(body, ensure_ascii=True))],
-                            structuredContent=body, isError=False)
-    encoded = result.model_dump_json(by_alias=True, exclude_none=True).encode()
+    encoded = tool_result(body, False).model_dump_json(by_alias=True, exclude_none=True).encode()
     return {'open_count': body['matched_count'], 'scanned_count': body['scanned_count'],
             'wall_seconds': query_wall, 'serialization_seconds': perf_counter() - start,
-            'result_bytes': len(encoded), 'layers_seconds': dict(service._measurements.metrics)}
+            'result_bytes': len(encoded), 'layers_seconds': layers}
 
 
 def main():
@@ -217,9 +226,10 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--repeats', type=int, choices=(1, 2, 3), default=2)
     parser.add_argument('--profile', action='store_true')
-    parser.add_argument('--summary-only', action='store_true')
-    parser.add_argument('--wire-only', action='store_true')
-    parser.add_argument('--compare', action='store_true', help='Compare discovery plus concurrent legacy queries with one count discovery on the same source.')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--summary-only', action='store_true')
+    mode.add_argument('--wire-only', action='store_true')
+    mode.add_argument('--compare', action='store_true', help='Compare discovery plus concurrent scoped queries with one count discovery on the same source.')
     args = parser.parse_args()
     if args.wire_only:
         import anyio
@@ -230,10 +240,8 @@ def main():
     report = {'notes_accessed': False, 'mutations': 0, 'ui_actions': 0, 'runs': []}
     projects = []
     for repeat in range(args.repeats):
-        service = live_service(read_only=True)
         run = {'temperature': 'fresh_service' if repeat == 0 else 'warm_app_fresh_service'}
         for mode in (() if args.summary_only else ('concurrent',) if args.compare else ('sequential', 'concurrent')):
-            # each workload gets a fresh cursor store; discarded count pages are not continued.
             service = measured_service()
             service._measurements.metrics = {}
             with timer(run, mode + '_seconds'):
@@ -252,9 +260,10 @@ def main():
         if args.profile:
             run['native_profile'] = native_profile(projects, summary=args.summary_only)
         if args.summary_only or args.compare:
-            run['summary'] = measured_summary(measured_service())
-            if args.compare and [r['open_count'] for r in run['concurrent']] != run['summary']['open_counts']:
-                raise RuntimeError('Counts changed; comparison rejected')
+            expected = None
+            if args.compare:
+                expected = [(p['id'], r['open_count']) for p, r in zip(projects, run['concurrent'], strict=True)]
+            run['summary'] = measured_summary(measured_service(), expected_projects=expected)
         report['runs'].append(run)
         args.output.write_text(json.dumps(report, indent=2) + '\n')
         print(json.dumps({'run': repeat, **{k: v for k, v in run.items() if k.endswith('_seconds') or k == 'summary'}}), flush=True)

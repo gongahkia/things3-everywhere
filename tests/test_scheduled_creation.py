@@ -213,6 +213,7 @@ class ScheduledRequestTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report['status'], 'PASS')
+        self.assertEqual((report['tools'], report['operations']), (34, 74))
         self.assertEqual(report['preview_cases'], 2)
         self.assertFalse(report['scheduled_execution'])
         self.assertEqual(result.stderr, '')

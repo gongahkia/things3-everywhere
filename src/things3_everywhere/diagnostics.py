@@ -15,7 +15,7 @@ from .capabilities import operation_capabilities
 from . import validation as v, workspace as w
 from .transport import find_app
 
-SCHEMA_VERSION = 'tranche37d.0'
+SCHEMA_VERSION = 'tranche39.1'
 PACKAGE_VERSION = version('things3-everywhere')
 
 
@@ -55,7 +55,8 @@ class RuntimeInfo:
         self.startup_source_hash = source_hash()
         self.startup_revision = revision()
 
-    def read(self):
+    def read(self, *, approved_creation=False, compact=False):
+        v.boolean(compact, 'compact')
         try:
             app = find_app(os.environ.get("THINGS_APP_PATH"))
             detection = {'detected': True, 'error_code': None}
@@ -75,17 +76,27 @@ class RuntimeInfo:
         with self.handoffs._lock:
             active = sum(session['expires'] > self.handoffs.clock()
                          for session in self.handoffs._sessions.values())
-        return {
+        result = {
             'package_version': PACKAGE_VERSION, 'schema_version': SCHEMA_VERSION,
             'python_version': platform.python_version(), 'platform': sys.platform,
             'instance_id': self.handoffs.instance_id, 'started_at': self.started,
             'uptime_seconds': max(0, int(monotonic() - self.clock_start)),
-            'writes_enabled': self.policy.enabled, 'things': detection,
+            'writes_enabled': self.policy.enabled, 'approved_creation': {'enabled': approved_creation},
+            'things': detection,
             'source': {'revision_at_start': self.startup_revision,
                        'disk_hash_at_start': self.startup_source_hash,
                        'disk_changed_since_start': (current != self.startup_source_hash)
                        if current and self.startup_source_hash else None,
                        'evidence': 'startup_disk_only_not_loaded_code'},
+            'handoffs': {'active_sessions': active, 'ttl_seconds': self.handoffs.TTL,
+                         'capacity': self.handoffs.CAPACITY,
+                         'tombstone_capacity': self.handoffs.TOMBSTONE_CAPACITY},
+        }
+        if compact:
+            return result
+        operations = operation_capabilities(self.policy, approved_creation=approved_creation)
+        return {
+            **result,
             'capabilities': {'typed_details': {'collections': ['project', 'area'], 'collection_notes': 'explicit_opt_in_project_only', 'task_parent': 'optional_direct_ids', 'membership': 'application_typed_collections', 'consistency': 'sequential_non_atomic'}, 'reads': ['today', 'inbox', 'title_search', 'stable_id'],
                              'workspace_reads': {'backend_availability': 'not_probed_by_server_info', 'collections': ['builtin', 'project', 'area', 'tag'],
                                                  'task_scopes': ['builtin', 'project', 'area'],
@@ -132,7 +143,7 @@ class RuntimeInfo:
                              'creation_acceptance': {'Inbox': 'historical_acceptance_preserved',
                                                      'project_title_only': 'integrated_live_pass_after_readonly_reconciliation',
                                                      'project_combined_fields': 'integrated_live_pass',
-                                                     'area': 'implemented_live_placement_untested'},
+                                                     'area': operations['operations']['create.area_title']['evidence_scope']},
                              'url_callbacks': {'host': '127.0.0.1', 'port': 'dynamic', 'ttl_seconds': 60, 'request_byte_cap': 8192},
                              'creation_verification': 'exact_id_content_and_direct_placement',
                              'existing_update_completion': 'ordinary_exact_id_on_reviewed_build_with_explicit_opt_in',
@@ -142,8 +153,5 @@ class RuntimeInfo:
                                     'selection_notes': 'explicit_opt_in',
                                     'navigation_acceptance': 'no_live_show_control'},
                              'manual_handoff': True, 'verification_scopes': ['active', 'logbook'],
-                             'operation_capabilities': operation_capabilities(self.policy)},
-            'handoffs': {'active_sessions': active, 'ttl_seconds': self.handoffs.TTL,
-                         'capacity': self.handoffs.CAPACITY,
-                         'tombstone_capacity': self.handoffs.TOMBSTONE_CAPACITY},
+                             'operation_capabilities': operations},
         }

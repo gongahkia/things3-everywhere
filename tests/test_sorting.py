@@ -402,7 +402,7 @@ class LifecycleSortingTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report['status'], 'PASS')
-        self.assertEqual(report['schema_version'], 'tranche37d.0')
+        self.assertEqual(report['schema_version'], 'tranche39.1')
         self.assertEqual(report['tools'], 34)
         for private in ('history-0000', 'task-0000', 'PRIVATE', 'needle', 'Synthetic work', 'p1.'):
             self.assertNotIn(private, result.stdout + result.stderr)

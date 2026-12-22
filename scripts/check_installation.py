@@ -55,7 +55,8 @@ def main():
             check('setup_preflight', ['/usr/bin/env', 'python3', 'scripts/setup.py'])
             check('setup_apply', ['/usr/bin/env', 'python3', 'scripts/setup.py', '--apply'])
             check('setup_repeat', ['/usr/bin/env', 'python3', 'scripts/setup.py', '--apply'])
-            check('locked_environment', [uv, 'sync', '--frozen', '--check', '--python', '3.11.16'])
+            pinned = (checkout / '.python-version').read_text().strip()
+            check('locked_environment', [uv, 'sync', '--frozen', '--check', '--python', pinned])
             python = str(checkout / '.venv/bin/python')
             check('bootstrap_clean_shell_eof', [str(checkout / 'scripts/run_mcp.sh')])
             expected_manifest = json.loads(check('sdist_manifest', [python, 'scripts/declaration_manifest.py']))
@@ -63,7 +64,7 @@ def main():
             req = folder / 'requirements.txt'
             req.write_bytes(requirements)
             wheel_env = folder / 'wheel environment 雪'
-            check('wheel_venv', [uv, 'venv', '--python', '3.11.16', str(wheel_env)])
+            check('wheel_venv', [uv, 'venv', '--python', pinned, str(wheel_env)])
             wheel_python = str(wheel_env / 'bin/python')
             check('wheel_locked_dependencies', [uv, 'pip', 'install', '--python', wheel_python, '--require-hashes', '-r', str(req)])
             check('wheel_install', [uv, 'pip', 'install', '--python', wheel_python, '--no-deps', str(args.wheel.resolve())])
