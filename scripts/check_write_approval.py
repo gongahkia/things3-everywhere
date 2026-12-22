@@ -58,7 +58,7 @@ async def check():
                                 require(body['normalized_request']['fields'] == request['fields'])
                                 require(body['normalized_request']['destination'] == request.get('destination', {'kind': 'builtin', 'id': 'Inbox'}))
                             else:
-                                require('SCHEDULING_UNVERIFIED' in body['execution_blockers'])
+                                require('READ_ONLY' in body['execution_blockers'])
                         else:
                             require(result.isError and body['error']['code'] == 'READ_ONLY')
                         measurements.append({'prompt': prompt, 'execution': execution,

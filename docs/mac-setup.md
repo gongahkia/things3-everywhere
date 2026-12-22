@@ -216,7 +216,7 @@ Stdout contains only protocol traffic; redacted diagnostics use stderr.
 | `things_tag_usage` | Observed counts in one scope for an exact tag. Item IDs and statuses are opt-in. |
 | `things_get_selected_tasks` | Read up to 25 selected ordinary tasks without changing selection. |
 | `things_show_item` | Preview a typed task, project or Area. Showing it requires explicit UI approval. |
-| `things_create_task` | `fields` with required title; optional top-level destination and execution. Inbox retains existing fields; project execution supports title, notes (10,000 characters), existing tags and date-only deadline; direct Area execution supports title only. `when` may be `today`, `evening`, `anytime` or `someday`; a calendar date stays preview-only. Defaults to preview. |
+| `things_create_task` | `fields` with required title; optional top-level destination and execution. Inbox retains existing fields; project execution supports title, notes (10,000 characters), existing tags and date-only deadline; direct Area execution supports title only. With `when` (`today`, `evening`, `anytime`, `someday` or a date from today on) or `checklist` (1–100 item titles), any field works in every destination, including an Area. Defaults to preview. |
 | `things_create_task_approved` | Create one task after approval of the exact request. Used when `approved_creation.enabled` is true. |
 | `things_create_tasks` | Preview 1–5 requests. A separately approved batch stops on the first unverified item. |
 | `things_create_project` | Preview a new unfiled project or a title-only project in an exact Area. |
@@ -260,13 +260,14 @@ this live adapter). A missing start-date field means unsupported, not unschedule
 | `notes` | Text, at most 20,000 characters. Replacement only; `""` explicitly clears. |
 | `tags` | Up to 25 distinct existing names, each at most 80 characters. Updates replace the task's tags, and `[]` clears them. |
 | `deadline` | A local date in `YYYY-MM-DD`. On update, `null` clears the due date. |
-| `when` | On update, schedule an open task without a reminder for a local date in `YYYY-MM-DD`. On creation, scheduling remains preview-only. |
+| `when` | On update, schedule an open task without a reminder for a local date in `YYYY-MM-DD`. On creation, also `evening`, and dates from today on. |
+| `checklist` | On creation only: 1–100 item titles in order. |
 | `status` | Use `canceled` or `completed` on an open task and `open` on a completed or canceled task. |
 | `project_id` | Move an open task from Inbox or an open ordinary project without an area to another such project. Supply the exact destination ID. |
 | `destination` | Move an unheaded, open, unscheduled project task to Inbox with `{"kind":"builtin","id":"Inbox"}`. |
 
 Executed updates take one field at a time and verify the exposed unchanged
-fields. Reminder, checklist, heading and recurrence changes are unavailable.
+fields. Reminder, existing-checklist, heading and recurrence changes are unavailable.
 Destination is a separate top-level creation
 argument. Project notes are capped at 10,000 characters, retaining the 20,000
 Inbox limit. One combined project request passed live acceptance. Direct areas

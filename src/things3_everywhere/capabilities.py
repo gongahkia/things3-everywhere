@@ -184,7 +184,7 @@ def operation_capabilities(policy, *, approved_creation=False):
                 sort_modes=list(w.SORT_MODES), default_sort='stable_id_asc',
                 selected_order='selected_sort_with_stable_id_ascending_ties')
 
-    fields = [name for name in schemas['things_create_task']['fields']['properties'] if name != 'when']
+    fields = [name for name in schemas['things_create_task']['fields']['properties'] if name not in ('when', 'checklist')]
     for label, kind, supplied in (
             ('inbox', 'builtin', fields), ('project', 'project', fields),
             ('area_title', 'area', ['title']), ('area_optional', 'area', fields)):
@@ -238,12 +238,11 @@ def operation_capabilities(policy, *, approved_creation=False):
         operations['approved_create.' + name]['constraints'] = {'shared_contract': 'approved_create.inbox',
             **{key: value for key, value in current.items() if base.get(key) != value}}
 
-    add('things_create_task', 'create.scheduled', implementation='preview_only',
-        authorization='blocked_regardless_of_write_policy', acceptance='synthetically_tested_only',
-        evidence_scope='offline_only_no_start_reader',
-        preview=True, blockers=write_blockers + ['SCHEDULING_UNVERIFIED'], backend='things_url',
-        field='fields.when', values=['today', 'YYYY-MM-DD'],
-        independent_start_reader=False, live_execution=False)
+    add('things_create_task', 'create.scheduled', authorization='process_local_write_opt_in',
+        evidence_scope='native_fixture_json_link',
+        preview=True, blockers=write_blockers, backend='things_json',
+        field='fields.when', values=['today', 'evening', 'anytime', 'someday', 'YYYY-MM-DD_from_today'],
+        checklist='fields.checklist_1_to_100_titles', independent_start_reader=True, live_execution=True)
 
     manual_operations = schemas['things_prepare_manual_change']['operation']['enum'][:]
     mutation_fields = {'rename': 'title', 'replace_notes': 'notes', 'change_deadline': 'deadline',

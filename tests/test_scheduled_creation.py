@@ -22,6 +22,7 @@ from things3_everywhere.service import ThingsService
 from things3_everywhere.tools import TOOL_DEFINITIONS, SCHEDULE_PREVIEW_SUFFIX, dispatch
 from things3_everywhere.transport import AppleScriptTransport
 from things3_everywhere.url_creation import AddAttempt, CallbackAddress, CallbackResult, ProjectURLTransport, prepare_add, parse_callback
+from contract_fixture import OLD_SCHEDULE_SUFFIX
 from test_project_creation import ReadTransport
 from test_service import FakeAdapter
 
@@ -40,8 +41,9 @@ def normalize_scheduled_definitions(definitions):
             # start lists (evening, anytime, someday) were added later; today and dates stay as before.
             assert when['pattern'] in ('^(today|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
                                        '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$')
-            assert tool['description'].endswith(SCHEDULE_PREVIEW_SUFFIX)
-            tool['description'] = tool['description'][:-len(SCHEDULE_PREVIEW_SUFFIX)]
+            # contract_fixture restores the wording from before dates and checklists could execute.
+            suffix = next(x for x in (OLD_SCHEDULE_SUFFIX, SCHEDULE_PREVIEW_SUFFIX) if tool['description'].endswith(x))
+            tool['description'] = tool['description'][:-len(suffix)]
 
 
 class ScheduledRequestTests(unittest.TestCase):
@@ -138,23 +140,21 @@ class ScheduledRequestTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'URL_NOTES_LIMIT')
         v.creation_fields({'title': 'T', 'notes': '雪' * 20000}, INBOX)
 
-    def test_scheduled_preview_strips_when_from_native_eligibility_and_blocks(self):
+    def test_scheduled_preview_strips_when_from_native_eligibility(self):
         reads = ReadTransport()
         adapter = ThingsAppleScriptAdapter(transport=reads)
         for destination in (None, PROJECT, AREA, INBOX):
             result = ThingsService(adapter).create_task(FIELDS, destination=destination)
-            self.assertEqual(result['creation_backend'], 'things_url')
-            self.assertEqual(result['normalized_request']['destination'], destination)
-            self.assertIn('SCHEDULING_UNVERIFIED', result['execution_blockers'])
-            self.assertIn('READ_ONLY', result['execution_blockers'])
-            self.assertEqual('AREA_FIELDS_UNVERIFIED' in result['execution_blockers'], destination == AREA)
-            self.assertEqual('INBOX_WHEN_CONFLICT' in result['execution_blockers'], destination == INBOX)
+            self.assertEqual(result['creation_backend'], 'things_json')
+            self.assertEqual(result['normalized_request']['destination'], destination or INBOX)
+            self.assertEqual(result['execution_blockers'], ['READ_ONLY'])
+            self.assertEqual(result['destination']['kind'] == 'unfiled', destination in (None, INBOX))
             self.assertFalse(result['mutated'])
             self.assertNotIn('when', reads.calls[-1][1]['fields'])
         self.assertTrue(all(op == 'prepare_creation' for op, _ in reads.calls))
         self.assertIsNone(adapter.url_transport)
 
-    def test_all_scheduled_execute_entry_points_fail_without_dispatch(self):
+    def test_scheduled_execute_outside_the_json_link_fails_without_dispatch(self):
         for destination in (None, INBOX, PROJECT, AREA):
             for enabled in (False, True):
                 policy = WritePolicy(enabled)
@@ -164,7 +164,7 @@ class ScheduledRequestTests(unittest.TestCase):
                 runner, receiver = Mock(), Mock()
                 transport = ProjectURLTransport(policy, validate_destination=Mock(), run=runner, receiver_factory=receiver)
                 for execute in (
-                    lambda: service.create_task(FIELDS, 'execute', destination),
+                    lambda: service.create_task(FIELDS, 'execute', destination, start_lists=False),
                     lambda: adapter.create_task(FIELDS, execution='execute', destination=destination),
                     lambda: transport.create_task(FIELDS, destination, execution='execute'),
                     lambda: AppleScriptTransport(policy, run=runner, preflight=Mock()).call('create',
@@ -189,14 +189,14 @@ class ScheduledRequestTests(unittest.TestCase):
         self.assertEqual(result['error']['code'], 'UNSUPPORTED_FIELD')
         adapter.get_task.assert_not_called()
 
-    def test_capabilities_describe_preview_without_granting_execution(self):
+    def test_capabilities_describe_scheduled_creation(self):
         for enabled in (False, True):
             ops = operation_capabilities(WritePolicy(enabled))['operations']
             descriptor = ops['create.scheduled']
             self.assertEqual(len(ops), 74)
-            self.assertEqual(descriptor['implementation'], 'preview_only')
-            self.assertIn('SCHEDULING_UNVERIFIED', descriptor['execution_blockers'])
-            self.assertFalse(descriptor['constraints']['live_execution'])
+            self.assertEqual(descriptor['implementation'], 'supported')
+            self.assertEqual(descriptor['execution_blockers'], [] if enabled else ['READ_ONLY'])
+            self.assertTrue(descriptor['constraints']['live_execution'])
             self.assertEqual(ops['existing.schedule']['implementation'], 'supported')
 
     def test_registered_style_dispatch_accepts_scheduled_preview(self):
@@ -205,7 +205,6 @@ class ScheduledRequestTests(unittest.TestCase):
         self.assertFalse(failed)
         self.assertEqual(result['destination'], {'kind': 'unfiled', 'id': None})
         self.assertEqual(result['normalized_request']['fields']['when'], '2032-02-29')
-        self.assertNotIn('when', result['default_properties'])
 
     def test_synthetic_mcp_checker_has_no_live_mode_and_returns_counts_only(self):
         result = subprocess.run([sys.executable, 'scripts/check_scheduled_creation.py', '--fake'],
@@ -274,8 +273,6 @@ class ScheduledVerificationTests(unittest.TestCase):
         result = self.assess(start=self.start, today=False, upcoming=True, activation=activation_value(None))
         self.assertEqual(result['outcome'], 'verified')
         self.assertEqual(set(result['dimensions'].values()), {'verified'})
-        # This synthetic input seam has no production Start reader and cannot enable execution.
-        self.assertFalse(operation_capabilities(WritePolicy(True))['operations']['create.scheduled']['constraints']['live_execution'])
 
     def test_deadline_never_proves_start(self):
         fields = {**FIELDS, 'deadline': FIELDS['when']}

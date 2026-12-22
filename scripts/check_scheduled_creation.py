@@ -35,9 +35,9 @@ async def run():
                         request = {'fields': {'title': 'Synthetic 雪 &+#', 'when': when, 'deadline': '2032-03-03'}}
                         preview = await call(session, 'things_create_task', request)
                         require(preview['outcome'] == 'preview' and preview['mutated'] is False)
-                        require(preview['creation_backend'] == 'things_url')
-                        require(preview['normalized_request']['destination'] is None)
-                        require('SCHEDULING_UNVERIFIED' in preview['execution_blockers'])
+                        require(preview['creation_backend'] == 'things_json')
+                        require(preview['destination'] == {'kind': 'unfiled', 'id': None})
+                        require('READ_ONLY' in preview['execution_blockers'])
                         require(preview['fields']['deadline'] != preview['fields']['when'])
                         blocked = await session.call_tool('things_create_task', {**request, 'execution': 'execute'})
                         require(blocked.isError and blocked.structuredContent['error']['code'] == 'READ_ONLY')

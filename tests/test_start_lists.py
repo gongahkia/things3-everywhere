@@ -219,6 +219,150 @@ class OutlineVerifyTests(Store):
             self.assertFalse(jc.verify_started_task(db, 'T', {'title': 'x', 'when': 'someday'}, {'kind': 'area', 'id': 'Area-a'}))
 
 
+class ChecklistAndDateTests(Store):
+    INBOX = {'kind': 'builtin', 'id': 'Inbox'}
+    LATER = date(2031, 5, 9)
+    LATER_PACKED = LATER.year << 16 | LATER.month << 12 | LATER.day << 7
+
+    def tick(self, task, *titles, status=0):
+        with closing(sqlite3.connect(self.path)) as db:
+            for index, title in enumerate(titles):
+                db.execute('INSERT INTO TMChecklistItem (uuid, title, status, "index", task) VALUES (?, ?, ?, ?, ?)',
+                           (f'{task}-{index}', title, status, index, task))
+            db.commit()
+
+    def test_checklist_validation(self):
+        ok = v.creation_fields({'title': 'x', 'checklist': [' One ', 'Two', 'Two']}, self.INBOX, allow_checklist=True)
+        self.assertEqual(ok['checklist'], ['One', 'Two', 'Two'])
+        for bad in ([], 'One', [''], ['  '], ['a\nb'], [1], ['x'] * 101, ['x' * 501], None):
+            with self.subTest(bad=str(bad)[:20]), self.assertRaises(BridgeError):
+                v.creation_fields({'title': 'x', 'checklist': bad}, self.INBOX, allow_checklist=True)
+
+    def test_only_single_task_creation_takes_a_checklist(self):
+        fields = {'title': 'x', 'checklist': ['One']}
+        validate_call('things_create_task', {'fields': fields})
+        with self.assertRaises(BridgeError):
+            v.creation_fields(fields, self.INBOX)
+        for name, arguments in (('things_create_task_approved', {'fields': fields}),
+                                ('things_create_task_under_heading', {'fields': fields, 'heading_id': 'H'}),
+                                ('things_update_task', {'id': 'T', 'fields': {'checklist': ['One']}})):
+            with self.subTest(name=name), self.assertRaises(BridgeError):
+                validate_call(name, arguments)
+
+    def test_link_carries_ordered_items_and_date(self):
+        attributes = jc.task_data({'title': 'x', 'when': '2031-05-09', 'checklist': ['One', 'Two']}, self.INBOX)[0]['attributes']
+        self.assertEqual(attributes['when'], '2031-05-09')
+        self.assertEqual([i['attributes']['title'] for i in attributes['checklist-items']], ['One', 'Two'])
+        self.assertEqual({i['type'] for i in attributes['checklist-items']}, {'checklist-item'})
+
+    def test_past_start_is_refused(self):
+        for when in ('2031-05-06', '2031-05-07', 'evening', 'someday'):
+            jc.future_start(when)
+        with self.assertRaises(BridgeError):
+            jc.future_start('2031-05-05')
+        with self.assertRaises(BridgeError):
+            jc.outline_request({'title': 'P'}, [{'type': 'task', 'title': 'x', 'when': '2031-05-05'}])
+
+    def test_verifies_date_and_exact_checklist(self):
+        fields = {'title': 'x', 'when': '2031-05-09', 'checklist': ['One', 'Two']}
+        self.add('T', title='x', start=2, startDate=self.LATER_PACKED)
+        with self.db() as db:
+            self.assertFalse(jc.verify_started_task(db, 'T', fields, self.INBOX))
+        self.tick('T', 'One', 'Two')
+        with self.db() as db:
+            self.assertTrue(jc.verify_started_task(db, 'T', fields, self.INBOX))
+            for change in ({'checklist': ['Two', 'One']}, {'checklist': ['One']}, {'when': '2031-05-10'}):
+                with self.subTest(change=change):
+                    self.assertFalse(jc.verify_started_task(db, 'T', {**fields, **change}, self.INBOX))
+            self.assertFalse(jc.verify_started_task(db, 'T', {'title': 'x', 'when': '2031-05-09'}, self.INBOX))
+
+    def test_checklist_without_a_start_stays_in_the_inbox(self):
+        fields = {'title': 'x', 'checklist': ['One']}
+        self.add('T', title='x', start=0)
+        self.add('Moved', title='x', start=1)
+        self.tick('T', 'One')
+        self.tick('Moved', 'One')
+        with self.db() as db:
+            self.assertTrue(jc.verify_started_task(db, 'T', fields, self.INBOX))
+            self.assertFalse(jc.verify_started_task(db, 'Moved', fields, self.INBOX))
+
+    def test_ticked_item_fails(self):
+        self.add('T', title='x', start=0)
+        self.tick('T', 'One', status=3)
+        with self.db() as db:
+            self.assertFalse(jc.verify_started_task(db, 'T', {'title': 'x', 'checklist': ['One']}, self.INBOX))
+
+    def test_outline_task_checklist(self):
+        request = jc.outline_request({'title': 'P'}, [{'type': 'task', 'title': 'x', 'checklist': ['One']}])
+        self.add('P', type=1, title='P')
+        self.add('T', title='x', project='P')
+        with self.db() as db:
+            self.assertFalse(jc.verify_outline(db, 'P', request))
+        self.tick('T', 'One')
+        with self.db() as db:
+            self.assertTrue(jc.verify_outline(db, 'P', request))
+
+    def test_outline_order_ignores_separately_numbered_later_tasks(self):
+        # Things numbers scheduled and Someday tasks in their own section, so both sections start at 0.
+        request = jc.outline_request({'title': 'P'}, [
+            {'type': 'task', 'title': 'Dated', 'when': '2031-05-09'}, {'type': 'task', 'title': 'First'},
+            {'type': 'task', 'title': 'Someday', 'when': 'someday'}, {'type': 'task', 'title': 'Second'}])
+        self.add('P', type=1, title='P')
+        self.add('First', title='First', project='P')
+        self.add('Second', title='Second', project='P')
+        self.add('Someday', title='Someday', project='P', start=2)
+        with self.db() as db:
+            self.assertFalse(jc.verify_outline(db, 'P', request))
+        self.add('Dated', title='Dated', project='P', start=2, startDate=self.LATER_PACKED)
+        with self.db() as db:
+            self.assertTrue(jc.verify_outline(db, 'P', request))
+            swapped = {**request, 'items': [request['items'][i] for i in (0, 3, 2, 1)]}
+            self.assertFalse(jc.verify_outline(db, 'P', swapped))
+        self.add('Extra', title='Dated', project='P', start=2, startDate=self.LATER_PACKED)
+        with self.db() as db:
+            self.assertFalse(jc.verify_outline(db, 'P', request))
+
+    def test_service_creates_once_and_reports_a_mismatch(self):
+        from things3_everywhere.model import Task
+        from things3_everywhere.safety import WritePolicy
+        from things3_everywhere.service import ThingsService
+        path = self.path
+
+        class Adapter:
+            sent = []
+
+            def prepare_creation(self, destination, fields):
+                assert not {'when', 'checklist'} & set(fields)
+                return {**destination, 'name': 'Inbox'}
+
+            def create_json(self, data, capability, check):
+                check()
+                self.sent.append((data, capability))
+                return 'T'
+
+            def get_task(self, id, **_):
+                return Task('T', 'x', '', [], None, 'open')
+        service = ThingsService(Adapter(), WritePolicy(True))
+        fields = {'title': 'x', 'when': '2031-05-09', 'checklist': ['One']}
+        self.add('T', title='x', start=2, startDate=self.LATER_PACKED)
+        with patch.object(service, '_native', return_value=NativeObserver(path)):
+            with self.assertRaises(BridgeError) as caught:
+                service.create_task(fields, 'execute')
+            self.assertEqual((caught.exception.code, caught.exception.affected_id), ('WRITE_UNVERIFIED', 'T'))
+            self.tick('T', 'One')
+            self.assertEqual(service.create_task(fields, 'execute')['outcome'], 'verified')
+            with self.assertRaises(BridgeError):
+                service.create_task({**fields, 'when': '2031-05-05'}, 'execute')
+        self.assertEqual([capability for _, capability in Adapter.sent], ['create_tasks'] * 2)
+
+    def test_approval_wording(self):
+        fields = {'title': 'Pack', 'when': '2031-05-09', 'checklist': ['a', 'b']}
+        self.assertEqual(assistant.describe(None, 'things_create_task', {'fields': fields}, {}),
+                         'Create task "Pack" (starts 2031-05-09; 2 checklist items)')
+        self.assertEqual(assistant.describe(None, 'things_create_task', {'fields': {'title': 'Pack', 'checklist': ['a']}}, {}),
+                         'Create task "Pack" in Inbox (1 checklist item)')
+
+
 class TransportTests(unittest.TestCase):
     """The json transport sends once, through the opener, and returns the callback's single ID."""
 

@@ -137,8 +137,8 @@ class RuntimeInfo:
                              'area_optional_fields': 'preview_only_unverified',
                              'creation_notes_limits': {name: v.creation_notes_limit({'kind': kind})
                                                        for name, kind in (('Inbox', 'builtin'), ('project', 'project'), ('area', 'area'))},
-                             'creation_fields': ['title', 'notes', 'tags', 'deadline'],
-                             'creation_preview_only_fields': ['when'],
+                             'creation_fields': ['title', 'notes', 'tags', 'deadline', 'when', 'checklist'],
+                             'creation_preview_only_fields': [],
                              'creation_tag_verification': 'exact_observed_set_no_provenance',
                              'creation_acceptance': {'Inbox': 'historical_acceptance_preserved',
                                                      'project_title_only': 'integrated_live_pass_after_readonly_reconciliation',

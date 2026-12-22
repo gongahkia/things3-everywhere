@@ -144,10 +144,9 @@ class ThingsService:
     def create_task(self, fields, execution="preview", destination=None, *, start_lists=True):
         destination_supplied = destination is not None
         destination = v.destination(destination)
-        fields = v.creation_fields(fields, destination)
+        fields = v.creation_fields(fields, destination, allow_checklist=start_lists)
         v.execution(execution)
-        from .json_creation import TASK_STARTS
-        if start_lists and fields.get('when') in TASK_STARTS:
+        if start_lists and ('when' in fields or 'checklist' in fields):
             return self._create_started_task(fields, destination, execution)
         backend, support_blockers = v.creation_support(fields, destination)
         if execution == "execute":
@@ -180,23 +179,28 @@ class ThingsService:
         return NativeObserver.local(getattr(getattr(self.adapter, "transport", None), "app_path", None))
 
     def _create_started_task(self, fields, destination, execution):
-        """One task straight into This Evening, Today, Anytime or Someday, through Things' json link."""
+        """One task with a start (a date or list) or a checklist, through Things' json link."""
         from . import json_creation as jc
-        content = {k: val for k, val in fields.items() if k != 'when'}
+        if 'when' in fields:
+            jc.future_start(fields['when'])
+        content = {k: val for k, val in fields.items() if k not in ('when', 'checklist')}
         if execution == 'execute':
             self.policy.require(execution)
         available = getattr(self.adapter, 'create_json', None) is not None
         with self._writes:
             resolved = self.adapter.prepare_creation(destination, content)
+            if 'when' in fields and destination['kind'] == 'builtin':
+                resolved = {'kind': 'unfiled', 'id': None}  # a start moves the task out of the Inbox
             result = {'operation': 'create', 'fields': fields, 'destination': resolved,
                       'creation_backend': 'things_json', 'retry_safe': False}
             if execution == 'preview':
                 blocker = self.policy.preview_blocker('create_tasks')
                 blockers = ([blocker] if blocker else []) + ([] if available else ['UNSUPPORTED_CREATION_COMBINATION'])
-                return {**result, 'outcome': 'preview', 'mutated': False, 'execution_blockers': blockers,
-                        'semantics': 'One json-link creation; content, start list and placement are verified afterwards.'}
+                return {**result, 'id': None, 'outcome': 'preview', 'mutated': False, 'execution_blockers': blockers,
+                        'normalized_request': {'fields': fields, 'destination': destination},
+                        'semantics': 'One json-link creation; content, start, checklist and placement are verified afterwards.'}
             if not available:
-                raise BridgeError('UNSUPPORTED_CREATION_COMBINATION', 'Start lists on creation need the Things link creator.')
+                raise BridgeError('UNSUPPORTED_CREATION_COMBINATION', 'A start or checklist on creation needs the Things link creator.')
             observer = self._native()
             affected = self.adapter.create_json(jc.task_data(fields, destination), 'create_tasks',
                                                 lambda: self.adapter.prepare_creation(destination, content))
@@ -211,7 +215,7 @@ class ThingsService:
                     if not jc.verify_started_task(db, affected, fields, destination):
                         raise ValueError()
             except (BridgeError, ValueError, KeyError):
-                raise BridgeError('WRITE_UNVERIFIED', 'Things created a task, but its content, start or placement could not be '
+                raise BridgeError('WRITE_UNVERIFIED', 'Things created a task, but its content, start, checklist or placement could not be '
                                   'confirmed. Inspect it before any retry.', outcome='accepted_unverified',
                                   affected_id=affected, creation_acknowledged=True) from None
             return {**result, 'id': affected, 'task': actual, 'outcome': 'verified', 'mutated': True}

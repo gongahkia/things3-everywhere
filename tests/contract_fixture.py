@@ -1,12 +1,17 @@
 """Exact normalization of the authorized manual-schema extensions."""
 from copy import deepcopy
 
+from things3_everywhere.tools import SCHEDULE_PREVIEW_SUFFIX
+
 
 def resolved_constraints(operations, name):
     value = dict(operations[name]['constraints'])
     parent = value.pop('shared_contract', None)
     return {**resolved_constraints(operations, parent), **value} if parent else value
 
+
+# Creation with a date or checklist replaced this preview-only wording.
+OLD_SCHEDULE_SUFFIX = ' Optional fields.when accepts today or YYYY-MM-DD for preview only; every scheduled execution is blocked by SCHEDULING_UNVERIFIED. With when, omitted destination means no list-id, not Inbox; explicit Inbox conflicts with scheduling. URL notes max 10000. Today is a date-based view, never an organizational destination.'
 
 DELETE_TOOLS = ('things_delete_task', 'things_delete_project', 'things_restore_task', 'things_restore_project')
 
@@ -42,6 +47,9 @@ def before_delete(definitions):
     # Start lists (today / anytime / someday, and evening on creation), added with Someday and This Evening.
     for tool in definitions:
         fields = tool['inputSchema']['properties'].get('fields', {}).get('properties', {})
+        if tool['name'] == 'things_create_task' and 'checklist' in fields:
+            assert fields.pop('checklist')['maxItems'] == 100
+            tool['description'] = tool['description'].replace(SCHEDULE_PREVIEW_SUFFIX, OLD_SCHEDULE_SUFFIX)
         when = fields.get('when')
         if when is None:
             continue
@@ -71,6 +79,14 @@ def before_delete_capabilities(capabilities):
         if tool in capabilities['tools']:
             assert capabilities['tools'].pop(tool) == [operation]
             operations.pop(operation)
+    scheduled = operations.get('create.scheduled')
+    if scheduled and scheduled['implementation'] == 'supported':  # dates and checklists on creation
+        assert scheduled['constraints']['live_execution'] is scheduled['constraints']['independent_start_reader'] is True
+        scheduled.update(implementation='preview_only', authorization='blocked_regardless_of_write_policy',
+                         acceptance='synthetically_tested_only', evidence_scope='offline_only_no_start_reader',
+                         execution_blockers=scheduled['execution_blockers'] + ['SCHEDULING_UNVERIFIED'],
+                         constraints={'field': 'fields.when', 'values': ['today', 'YYYY-MM-DD'],
+                                      'independent_start_reader': False, 'live_execution': False, 'backend': 'things_url'})
     names = {'unsupported.delete_areas_tags': 'unsupported.delete', 'unsupported.checklist_writes': 'unsupported.checklists'}
     if set(names) & set(operations):
         capabilities['operations'] = {names.get(name, name): value for name, value in operations.items()}

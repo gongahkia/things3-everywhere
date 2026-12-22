@@ -23,12 +23,12 @@ def _quote(text):
     return '"' + (text if len(text) <= TITLE_CHARS else text[:TITLE_CHARS - 1] + '…') + '"'
 
 
-def _where(preview, destination):
+def _where(preview, destination, fields=None):
     resolved = preview.get('destination') if isinstance(preview.get('destination'), dict) else None
     if destination in (None, {'kind': 'builtin', 'id': 'Inbox'}):
-        return 'Inbox'
+        return '' if (fields or {}).get('when') else ' in Inbox'
     name = (resolved or {}).get('name')
-    return f"{destination['kind']} {_quote(name)}" if name else f"{destination['kind']} {destination['id']}"
+    return f" in {destination['kind']} {_quote(name)}" if name else f" in {destination['kind']} {destination['id']}"
 
 
 def _count(n, noun):
@@ -41,9 +41,11 @@ def _extras(fields):
         parts.append('deadline ' + fields['deadline'])
     if fields.get('when'):
         lists = {'today': 'in Today', 'evening': 'in This Evening', 'anytime': 'in Anytime', 'someday': 'in Someday'}
-        parts.append(lists.get(fields['when'], 'when ' + fields['when']))
+        parts.append(lists.get(fields['when'], 'starts ' + fields['when']))
     if fields.get('tags'):
         parts.append('tags ' + ', '.join(fields['tags']))
+    if fields.get('checklist'):
+        parts.append(_count(len(fields['checklist']), 'checklist item'))
     if fields.get('notes'):
         parts.append('with notes')
     return f" ({'; '.join(parts)})" if parts else ''
@@ -72,7 +74,7 @@ def describe(service, name, args, preview):
     """A one-line, human-readable statement of what the step will change."""
     fields = args.get('fields', {})
     if name == 'things_create_task':
-        return f"Create task {_quote(fields['title'])} in {_where(preview, args.get('destination'))}{_extras(fields)}"
+        return f"Create task {_quote(fields['title'])}{_where(preview, args.get('destination'), fields)}{_extras(fields)}"
     if name == 'things_create_tasks':
         items = [f"{_quote(t['fields']['title'])}{_extras(t['fields'])}" for t in args['tasks']]
         return f"Create {len(items)} tasks: " + '; '.join(items)

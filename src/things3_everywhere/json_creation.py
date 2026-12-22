@@ -1,5 +1,5 @@
-"""Creation through Things' json link: a task with a list start (This Evening, Today, Anytime,
-Someday), or one project laid out with headings and tasks.
+"""Creation through Things' json link: a task with a start (a date, This Evening, Today, Anytime,
+Someday) or a checklist, or one project laid out with headings and tasks.
 
 Things' scripting has no headings and no This Evening, but its json link creates both without the
 separate Things token. The success callback returns only the top-level item's ID, so everything
@@ -22,18 +22,25 @@ PROJECT_STARTS = ('today', 'anytime', 'someday')
 MAX_HEADINGS = 20
 MAX_TASKS = 100
 DATA_BYTES = 60000
-TASK_KEYS = {'title', 'notes', 'deadline', 'when'}
+TASK_KEYS = {'title', 'notes', 'deadline', 'when', 'checklist'}
 
 
 def _when(value, allowed, field_name='when'):
     if type(value) is str and value in allowed:
         return value
-    return v.iso_date(value, field_name)
+    return future_start(v.iso_date(value, field_name))
+
+
+def future_start(when):
+    """Things silently files a past start under Today, so a past date is refused before dispatch."""
+    if when not in TASK_STARTS and when < date.today().isoformat():
+        v.invalid('when is in the past; Things would put it in Today. Use today or a later date.')
+    return when
 
 
 def _task_item(value, index):
     if type(value) is not dict or value.get('type') != 'task' or set(value) - TASK_KEYS - {'type'}:
-        v.invalid(f'Item {index}: a task is {{"type": "task", "title": ...}} with optional notes, deadline and when.')
+        v.invalid(f'Item {index}: a task is {{"type": "task", "title": ...}} with optional notes, deadline, when and checklist.')
     item = {'type': 'task', 'title': v.text(value.get('title'), 'title', 500, nonempty=True)}
     if 'notes' in value:
         item['notes'] = v.text(value['notes'], 'notes', 10000)
@@ -41,6 +48,8 @@ def _task_item(value, index):
         item['deadline'] = v.iso_date(value['deadline'])
     if 'when' in value:
         item['when'] = _when(value['when'], TASK_STARTS)
+    if 'checklist' in value:
+        item['checklist'] = v.checklist(value['checklist'])
     return item
 
 
@@ -80,6 +89,14 @@ def outline_request(fields, items, area_id=None):
     return request
 
 
+def _todo(fields):
+    attributes = {key: fields[key] for key in ('title', 'notes', 'deadline', 'when') if key in fields}
+    if fields.get('checklist'):
+        attributes['checklist-items'] = [{'type': 'checklist-item', 'attributes': {'title': title}}
+                                         for title in fields['checklist']]
+    return attributes
+
+
 def outline_data(request):
     project = request['project']
     attributes = {key: project[key] for key in ('title', 'notes', 'deadline', 'when') if key in project}
@@ -87,13 +104,13 @@ def outline_data(request):
         attributes['area-id'] = request['area_id']
     attributes['items'] = [
         {'type': 'heading', 'attributes': {'title': item['title']}} if item['type'] == 'heading' else
-        {'type': 'to-do', 'attributes': {key: item[key] for key in ('title', 'notes', 'deadline', 'when') if key in item}}
+        {'type': 'to-do', 'attributes': _todo(item)}
         for item in request['items']]
     return [{'type': 'project', 'attributes': attributes}]
 
 
 def task_data(fields, destination):
-    attributes = {key: fields[key] for key in ('title', 'notes', 'deadline', 'when') if key in fields}
+    attributes = _todo(fields)
     if fields.get('tags'):
         attributes['tags'] = list(fields['tags'])
     if destination['kind'] != 'builtin':
@@ -193,7 +210,13 @@ def start_ok(row, when, today=None):
     today = today or date.today()
     if when == 'evening':
         return row['start'] == 1 and row['startBucket'] == 1 and things_date(row['startDate']) == today.isoformat()
-    return start_matches(row, when, today) and (when != 'today' or row['startBucket'] == 0)
+    return start_matches(row, when, today) and (when in ('anytime', 'someday') or row['startBucket'] == 0)
+
+
+def checklist_ok(db, task_id, fields):
+    """Exactly the requested checklist items, in order and all open; none when none were requested."""
+    items = db.checklist(task_id)
+    return [item['title'] for item in items] == fields.get('checklist', []) and all(item['status'] == 0 for item in items)
 
 
 ROW = 'SELECT uuid, type, status, trashed, title, notes, deadline, start, startDate, startBucket, area, project, heading FROM main.TMTask'
@@ -249,17 +272,42 @@ def verify_outline(db, project_id, request):
         else:
             return False
     for title, expected in expected_groups.items():
-        actual = actual_groups[title]
-        if len(actual) != len(expected) or not all(_matches(row, item, 0) for row, item in zip(actual, expected)):
+        if not _same_tasks(db, actual_groups[title], expected):
             return False
     return True
 
 
+def _same_tasks(db, actual, expected):
+    """Things lists scheduled and Someday tasks apart from the rest, numbered separately, so only
+    the other tasks have a comparable order; the later ones must each be there exactly once."""
+    def same(row, item):
+        return _matches(row, item, 0) and checklist_ok(db, row['uuid'], item)
+
+    def is_later(item):
+        when = item.get('when')
+        return when == 'someday' or (when is not None and when not in TASK_STARTS and when > date.today().isoformat())
+    current, wanted = [row for row in actual if row['start'] != 2], [item for item in expected if not is_later(item)]
+    if len(current) != len(wanted) or not all(same(row, item) for row, item in zip(current, wanted)):
+        return False
+    later = [row for row in actual if row['start'] == 2]
+    for item in filter(is_later, expected):
+        match = next((row for row in later if same(row, item)), None)
+        if match is None:
+            return False
+        later.remove(match)
+    return not later
+
+
 def verify_started_task(db, task_id, fields, destination):
     row = db.db.execute(ROW + ' WHERE uuid = ?', (task_id,)).fetchone()
-    if row is None or row['type'] != 0 or row['trashed'] != 0 or row['heading'] is not None or not start_ok(row, fields['when']):
+    if row is None or row['type'] != 0 or row['trashed'] != 0 or row['heading'] is not None or not checklist_ok(db, task_id, fields):
         return False
     kind = destination['kind']
+    if 'when' in fields:
+        if not start_ok(row, fields['when']):
+            return False
+    elif row['startDate'] is not None or (kind == 'builtin' and row['start'] != 0):
+        return False
     return ((kind == 'builtin' and row['project'] is None and row['area'] is None)
             or (kind == 'project' and row['project'] == destination['id'])
             or (kind == 'area' and row['area'] == destination['id'] and row['project'] is None))

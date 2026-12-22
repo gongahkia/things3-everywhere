@@ -32,6 +32,13 @@ CREATE_FIELDS = {**FIELDS, "required": ["title"], "properties": {**FIELDS['prope
     'when': {'type': 'string', 'pattern': '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
              'description': 'Start the new task in Today, This Evening, Anytime or Someday (created through a Things link and '
                             'verified). A YYYY-MM-DD date stays preview-only.'}}}
+CHECKLIST = {'type': 'array', 'minItems': 1, 'maxItems': 100, 'items': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+             'description': 'Titles of open checklist items, in order. Set only when creating; existing checklists are read-only.'}
+TASK_CREATE_FIELDS = {**CREATE_FIELDS, 'properties': {**CREATE_FIELDS['properties'],
+    'when': {**CREATE_FIELDS['properties']['when'],
+             'description': 'Start the new task in Today, This Evening, Anytime or Someday, or on a YYYY-MM-DD date '
+                            '(today or later). Not the deadline.'},
+    'checklist': CHECKLIST}}
 UPDATE_FIELDS = {**FIELDS, "properties": {**FIELDS["properties"],
     "deadline": {"anyOf": [FIELDS["properties"]["deadline"] | {"description": "Set the local calendar deadline."},
                            {"type": "null", "description": "Clear the deadline."}]},
@@ -60,7 +67,7 @@ TOOL_DEFINITIONS = [
                object_schema({**LIST, "query": {"type": "string", "minLength": 1, "maxLength": 500}}, ["query"])),
     definition("things_get_task", "Retrieve one ordinary task by stable ID. Notes are fetched and included by default; include_notes=false omits them at the source. Projects and areas require things_get_collection. Optional include_parent returns direct parent IDs without parent notes.", object_schema({"id": ID, "include_parent": {"type": "boolean", "default": False}, "include_notes": {"type": "boolean", "default": True}}, ["id"])),
     definition("things_create_task", "Preview one task. Without fields.when, omitted destination defaults to Inbox; no discovery is needed. Simplest Inbox preview: {\"fields\":{\"title\":\"Example task\"},\"execution\":\"preview\"}. Explicit Inbox destination is {\"kind\":\"builtin\",\"id\":\"Inbox\"}; native collection ID TMInboxListSource is invalid here. Project and area destinations require their exact stable IDs. Execute supports title, notes, existing tags and date-only deadline in Inbox or an exact project ID. Direct area execution supports title only; optional area fields remain preview-only. Notes max 10000 Unicode characters for URL destinations, 20000 for Inbox. Recurrence remains unknown. Title required; start_date unsupported. Execute requires process-local write opt-in and read-back verification. Never retry an uncertain write automatically.",
-               object_schema({"fields": CREATE_FIELDS, "execution": EXECUTION, "destination": object_schema({"kind": {"enum": ["builtin", "project", "area"]}, "id": ID}, ["kind", "id"])}, ["fields"]), writing=True),
+               object_schema({"fields": TASK_CREATE_FIELDS, "execution": EXECUTION, "destination": object_schema({"kind": {"enum": ["builtin", "project", "area"]}, "id": ID}, ["kind", "id"])}, ["fields"]), writing=True),
     definition("things_update_task", "Preview or change one field on an exact ordinary task. Tags replace the current set. Use existing exact names or [] to clear. Use deadline=null to clear, when to schedule a task without a reminder, and status=canceled or status=open to cancel or reopen. Use project_id to move from Inbox or an open unfiled project. To move an unscheduled unfiled project task to Inbox, set destination kind=builtin and id=Inbox. Heading-bound tasks with verified ancestry are eligible for edits. Movement requires an unheaded task. Execution requires local write opt-in and a reviewed Things build. Never retry an uncertain write.",
                object_schema({"id": ID, "fields": UPDATE_FIELDS, "execution": EXECUTION}, ["id", "fields"]), writing=True),
     definition("things_complete_task", "Preview or complete one exact ordinary task. Execution requires local write opt-in, a reviewed Things build and ordinary task and project evidence. Never retry an uncertain write.",
@@ -179,7 +186,7 @@ METHODS.update({"things_list_collections": "list_collections", "things_query_tas
 METHODS.update({"things_prepare_manual_change": "prepare_manual_change",
                 "things_reveal_manual_change": "reveal_manual_change",
                 "things_verify_manual_change": "verify_manual_change"})
-SCHEDULE_PREVIEW_SUFFIX = ' Optional fields.when accepts today or YYYY-MM-DD for preview only; every scheduled execution is blocked by SCHEDULING_UNVERIFIED. With when, omitted destination means no list-id, not Inbox; explicit Inbox conflicts with scheduling. URL notes max 10000. Today is a date-based view, never an organizational destination.'
+SCHEDULE_PREVIEW_SUFFIX = ' Optional fields.when (today, evening, anytime, someday or a date from today on) and fields.checklist (item titles in order) execute in every destination, direct areas included, with any other field; both are verified afterwards. With when, a task without a project or area leaves the Inbox. Notes max 10000 with either.'
 for tool in TOOL_DEFINITIONS:
     if tool['name'] == 'things_create_task':
         tool['description'] += SCHEDULE_PREVIEW_SUFFIX
@@ -317,14 +324,15 @@ METHODS['things_create_task_under_heading'] = 'create_task_under_heading'
 OUTLINE_TASK = object_schema({
     'type': {'const': 'task'}, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 500},
     'notes': {'type': 'string', 'maxLength': 10000}, 'deadline': FIELDS['properties']['deadline'],
-    'when': {'type': 'string', 'pattern': '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$'}}, ['type', 'title'])
+    'when': {'type': 'string', 'pattern': '^(today|evening|anytime|someday|[0-9]{4}-[0-9]{2}-[0-9]{2})$'},
+    'checklist': CHECKLIST}, ['type', 'title'])
 OUTLINE_HEADING = object_schema({'type': {'const': 'heading'}, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 500}},
                                 ['type', 'title'])
 TOOL_DEFINITIONS.append(definition(
     'things_create_project_with_headings',
     'Preview or create ONE new project laid out in order: headings, and tasks under the heading before them '
     '(tasks before the first heading sit at the top of the project). Project: title, optional notes, deadline, '
-    'when (today, anytime, someday or a date) and area_id. Tasks: title, optional notes, deadline and when '
+    'when (today, anytime, someday or a date) and area_id. Tasks: title, optional notes, deadline, checklist and when '
     '(including evening). At most 20 headings and 100 tasks; no tags. An open project with the same exact title '
     'is refused. Created through one Things link, then the project, every heading and every task are checked '
     'by exact ID. Execution requires approval for create_projects. Never retry an uncertain write.',
@@ -348,7 +356,7 @@ def validate_call(name, arguments):
     if type(arguments) is not dict:
         raise BridgeError("INVALID_INPUT", "Tool arguments must be an object.")
     if name == "things_create_task" and "fields" in arguments:
-        v.creation_fields(arguments["fields"], v.destination(arguments.get("destination")))
+        v.creation_fields(arguments["fields"], v.destination(arguments.get("destination")), allow_checklist=True)
     elif name == 'things_create_project' and 'fields' in arguments:
         from .project_creation import request_value
         request_value(arguments['fields'], arguments.get('area_id'))

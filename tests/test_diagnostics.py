@@ -37,7 +37,7 @@ class DiagnosticsTests(unittest.TestCase):
                              {'Inbox': 'applescript', 'project': 'things_url', 'area': 'things_url_title_only'})
             self.assertEqual(first['capabilities']['creation_acceptance']['project_title_only'],
                              'integrated_live_pass_after_readonly_reconciliation')
-            self.assertEqual(first['capabilities']['creation_fields'], ['title', 'notes', 'tags', 'deadline'])
+            self.assertEqual(first['capabilities']['creation_fields'], ['title', 'notes', 'tags', 'deadline', 'when', 'checklist'])
             self.assertEqual(first['capabilities']['creation_notes_limits'], {'Inbox': 20000, 'project': 10000, 'area': 10000})
             self.assertEqual(first['capabilities']['project_optional_fields'], 'combined_fields_live_pass')
             self.assertEqual(first['capabilities']['area_optional_fields'], 'preview_only_unverified')

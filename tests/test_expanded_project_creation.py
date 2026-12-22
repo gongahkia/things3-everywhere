@@ -405,7 +405,7 @@ class ExpandedProjectTests(unittest.TestCase):
             self.assertEqual(fields['execution_blockers'], [] if enabled else ['READ_ONLY'])
             self.assertEqual('PROJECT_AREA_UNVERIFIED', ops['create.project_container_area']['constraints']['optional_fields_blocker'])
             self.assertIn('RECURRENCE_UNSAFE', ops['existing.complete']['execution_blockers'])
-            self.assertIn('SCHEDULING_UNVERIFIED', ops['create.scheduled']['execution_blockers'])
+            self.assertEqual(ops['create.scheduled']['execution_blockers'], [] if enabled else ['READ_ONLY'])
             self.assertEqual(len(ops), 74)
 
     def test_other_eighteen_tranche30_tool_contracts_are_byte_exact(self):

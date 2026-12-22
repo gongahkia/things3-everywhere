@@ -152,6 +152,10 @@ operation descriptors**. See the [Tranche 25 report](tranche-25-report.md).
 
 ## Scheduled creation previews (Tranche 24B)
 
+This section is historical. `things_create_task` now creates tasks with a start
+or a checklist; see [command-line assistants](command-line-assistants.md). The
+preview-only rules below still apply to batches.
+
 The same public tool accepts optional `fields.when`: exact lowercase `today` or a
 validated `YYYY-MM-DD`. This names the URL request, not an activation-date alias.
 Omission preserves all existing creation behavior. Null, empty, boolean, invalid

@@ -217,7 +217,7 @@ class TagCreationTests(unittest.TestCase):
         self.assertEqual(ops['create.tag']['constraints']['organization'],'unsupported')
         self.assertEqual(ops['discover.collections']['constraints']['tag_hierarchy'],'checked;live_roots')
         self.assertIn('RECURRENCE_UNSAFE',ops['existing.complete']['execution_blockers'])
-        self.assertIn('SCHEDULING_UNVERIFIED',ops['create.scheduled']['execution_blockers'])
+        self.assertEqual(ops['create.scheduled']['execution_blockers'],['READ_ONLY'])
 
     def test_synthetic_mcp_checker_has_no_live_mode(self):
         import os,sys

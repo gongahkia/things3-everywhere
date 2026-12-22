@@ -107,8 +107,14 @@ canceling a project also closes every open task inside it, and reopening the
 project does not reopen them, so say how many open tasks are affected (the
 preview's `contents.open_tasks`) before asking for approval.
 
-Checklists: `things_get_checklist` reads a task's checklist. Checklists cannot
-be changed through the bridge; tell the person to edit them in Things.
+New tasks: `things_create_task` takes `fields.when` (`today`, `evening`,
+`anytime`, `someday` or a date from today on) and `fields.checklist` (item titles
+in order), so create the task complete in one step. `when` is when to start;
+`deadline` is when it is due.
+
+Checklists: `things_get_checklist` reads a task's checklist. An existing
+checklist cannot be changed through the bridge; tell the person to edit it in
+Things.
 
 ## First-time setup (the person runs this once)
 

@@ -185,12 +185,27 @@ def creation_when(value):
     return iso_date(value, 'when')
 
 
+def checklist(value):
+    """Titles for a new task's checklist, in order. Things reads back at most 100 items."""
+    if type(value) is not list or not 1 <= len(value) <= 100:
+        invalid("checklist is a list of 1 to 100 item titles.")
+    items = [text(item, "checklist item", 500, nonempty=True).strip() for item in value]
+    if any(len(item.splitlines()) != 1 for item in items):
+        invalid("Each checklist item is a single line.")
+    return items
+
+
 def creation_notes_limit(destination, fields=None):
-    return 10000 if destination["kind"] in ("project", "area") or (fields is not None and 'when' in fields) else 20000
+    return 10000 if (destination["kind"] in ("project", "area")
+                     or (fields is not None and ('when' in fields or 'checklist' in fields))) else 20000
 
 
-def creation_fields(value, destination):
+def creation_fields(value, destination, *, allow_checklist=False):
     """Creation limits depend on the selected backend; update fields keep their defaults."""
+    if allow_checklist and type(value) is dict and 'checklist' in value:
+        rest = creation_fields({k: val for k, val in value.items() if k != 'checklist'},
+                               {**destination, "kind": "project"} if destination["kind"] == "builtin" else destination)
+        return {**rest, 'checklist': checklist(value['checklist'])}
     maximum = creation_notes_limit(destination, value if type(value) is dict else None)
     if type(value) is dict and isinstance(value.get("notes"), str) and len(value["notes"]) > maximum:
         backend = {"project": "Project URL", "builtin": "Inbox", "area": "Area URL"}[destination["kind"]]

@@ -97,21 +97,33 @@ Start lists: `when` on `things_update_task` and `things_update_project` also
 takes `today`, `anytime` or `someday`, which moves the item to that list
 (`schedule_tasks` for tasks, `edit_projects` for projects). Things' scripting
 cannot put an existing item in This Evening, so `when: "evening"` is refused
-there. A new task can start in This Evening: `things_create_task` with `when`
-`evening` (or `today`, `anytime`, `someday`) is created through Things' json
-link, and its content, start list and placement are checked afterwards. A date
-in `when` on creation stays preview-only, and batch creation is unchanged.
+there. A new task can start in This Evening: `things_create_task` takes `when`
+as `evening`, `today`, `anytime`, `someday` or a date. Things files a past date
+under Today without saying so, so a past date is refused before anything is sent.
+
+Checklists on new tasks: `fields.checklist` on `things_create_task` is a list of
+1 to 100 item titles, in order. For example:
+
+```json
+{"fields":{"title":"Pack","when":"2030-01-04","checklist":["Passport","Charger"]},"execution":"preview"}
+```
+
+Tasks with `when` or a checklist are created through Things' json link, in the
+Inbox, a project or an Area. Their content, start, checklist and placement are
+checked afterwards. `things_create_tasks` (batches), `things_create_task_approved`
+and `things_create_task_under_heading` do not take checklists or run a `when`;
+put several `things_create_task` steps in one plan instead.
 
 Projects with headings: `things_create_project_with_headings` creates one new
 project with headings and tasks in order (`create_projects`): tasks before the
 first heading sit at the top, and each later task goes under the heading before
-it. Tasks may have notes, a deadline and a start, including This Evening; tags
+it. Tasks may have notes, a deadline, a checklist and a start, including This Evening; tags
 are not supported. An open project with the same exact title is refused. It is
 created through one Things json link, which needs no Things token, then the
 project, every heading and every task are checked against the local store by
 the project's exact ID.
 
-`things_get_checklist` reads a task's checklist items in order. Checklists are
+`things_get_checklist` reads a task's checklist items in order. Existing checklists are
 read-only through the bridge: Things offers no scripting for them, and its
 link scheme can only replace a whole checklist using a separate Things token.
 
