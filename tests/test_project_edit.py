@@ -6,10 +6,8 @@ runner stands in for osascript, changing the store the way Things was observed t
 
 from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
 import subprocess
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -21,6 +19,7 @@ from things3_everywhere.tools import TOOL_DEFINITIONS, dispatch, validate_call
 from things3_everywhere.transport import SCRIPT, AppleScriptTransport
 
 from test_delete import FakePolicy, make_store, write
+from temp_support import temp_folder
 
 
 JAN_4_2027 = (2027 << 16) | (1 << 12) | (4 << 7)
@@ -36,7 +35,7 @@ def update(path, uuid, **fields):
 
 class ProjectTransportTests(unittest.TestCase):
     def setUp(self):
-        self.store = Path(tempfile.mkdtemp()) / "main.sqlite"
+        self.store = temp_folder(self) / "main.sqlite"
         make_store(self.store)
         write(self.store, "Project-a", type=1, start=1)
         write(self.store, "Open-1", start=1, project="Project-a")
@@ -295,7 +294,7 @@ class ClosedProjectReadTests(unittest.TestCase):
 
 class ChecklistTests(unittest.TestCase):
     def setUp(self):
-        self.store = Path(tempfile.mkdtemp()) / "main.sqlite"
+        self.store = temp_folder(self) / "main.sqlite"
         make_store(self.store)
         write(self.store, "Task-a")
         write(self.store, "Project-a", type=1)

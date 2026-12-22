@@ -7,10 +7,8 @@ runner stands in for osascript (it clears the Trash marker the way Things' move 
 from contextlib import closing
 from datetime import date, timedelta
 import json
-from pathlib import Path
 import sqlite3
 import subprocess
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +20,7 @@ from things3_everywhere.tools import TOOL_DEFINITIONS, dispatch
 from things3_everywhere.transport import SCRIPT, AppleScriptTransport
 
 from test_delete import FakePolicy, make_store, write
+from temp_support import temp_folder
 
 
 def packed(day):
@@ -42,7 +41,7 @@ def set_trashed(path, uuid, value, **fields):
 
 class RestoreTransportTests(unittest.TestCase):
     def setUp(self):
-        self.store = Path(tempfile.mkdtemp()) / "main.sqlite"
+        self.store = temp_folder(self) / "main.sqlite"
         make_store(self.store)
         with closing(sqlite3.connect(self.store)) as db:
             db.execute("ALTER TABLE TMTask ADD COLUMN startBucket INTEGER DEFAULT 0")

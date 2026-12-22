@@ -6,10 +6,8 @@ runner stands in for osascript, changing the store the way Things was observed t
 
 from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
 import subprocess
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -25,11 +23,12 @@ from things3_everywhere.tools import validate_call
 from things3_everywhere.transport import SCRIPT, AppleScriptTransport
 
 from test_delete import FakePolicy, make_store, write
+from temp_support import temp_folder
 
 
 class TagStore(unittest.TestCase):
     def setUp(self):
-        self.store = Path(tempfile.mkdtemp()) / "main.sqlite"
+        self.store = temp_folder(self) / "main.sqlite"
         make_store(self.store)
         for column in ("title TEXT", "notes TEXT", '"index" INTEGER', "startBucket INTEGER DEFAULT 0"):
             self.sql("ALTER TABLE TMTask ADD COLUMN " + column)

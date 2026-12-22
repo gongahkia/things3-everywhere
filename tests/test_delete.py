@@ -6,10 +6,8 @@ local store, and an injected runner stands in for osascript.
 
 from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
 import subprocess
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -21,6 +19,7 @@ from things3_everywhere.transport import SCRIPT, AppleScriptTransport
 
 from test_assistant_approval import SoftwareApprover
 from things3_everywhere.local_approval import Approvals
+from temp_support import temp_folder
 
 
 def make_store(path):
@@ -68,7 +67,7 @@ class FakePolicy:
 
 class DeleteTransportTests(unittest.TestCase):
     def setUp(self):
-        self.folder = Path(tempfile.mkdtemp())
+        self.folder = temp_folder(self)
         self.store = self.folder / "main.sqlite"
         make_store(self.store)
         write(self.store, "Task-a")
@@ -310,7 +309,7 @@ class DeleteServiceTests(unittest.TestCase):
 
 class DeleteApprovalTests(unittest.TestCase):
     def test_sessions_cover_delete_only_when_named(self):
-        approvals = Approvals(SoftwareApprover(), folder=Path(tempfile.mkdtemp()), clock=lambda: 1_000_000.0)
+        approvals = Approvals(SoftwareApprover(), folder=temp_folder(self), clock=lambda: 1_000_000.0)
         approvals.start_session(["create_tasks"], 5)
         self.assertFalse(approvals.session_covers(["delete_tasks"]))
         approvals.start_session(["create_tasks", "delete_tasks"], 5)

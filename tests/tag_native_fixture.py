@@ -5,6 +5,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+# Only stops a hung script; a busy machine can stretch wall time many times over.
+WALL_SECONDS = 90
+
 HANDLERS = '''
 property fixture : missing value
 property dispatchCount : 0
@@ -118,6 +121,6 @@ def native_tag(request, *, tags=(), enabled=False, returned_id='created-tag', cr
         script = Path(directory)/'synthetic-tag.applescript'
         script.write_text(source)
         result = subprocess.run(['/usr/bin/osascript', str(script)], input=json.dumps(envelope).encode(), capture_output=True,
-            timeout=10, env={**os.environ, 'THINGS_ALLOW_WRITES': 'true' if enabled else 'false'})
+            timeout=WALL_SECONDS, env={**os.environ, 'THINGS_ALLOW_WRITES': 'true' if enabled else 'false'})
     assert result.returncode == 0, result.stderr.decode()
     return json.loads(result.stdout)

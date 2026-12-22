@@ -31,6 +31,7 @@ AREA = {"kind": "area", "id": "area-a"}
 
 
 from creation_fixture import CreationTransport
+from temp_support import temp_folder
 
 
 class FakeProjectURL(ProjectURLTransport):
@@ -268,7 +269,7 @@ class CreationTests(unittest.TestCase):
         from test_assistant_approval import SoftwareApprover
         from things3_everywhere.local_approval import Approvals
         from things3_everywhere.permissions import SessionPolicy
-        approvals = Approvals(SoftwareApprover(), folder=Path(tempfile.mkdtemp()))
+        approvals = Approvals(SoftwareApprover(), folder=temp_folder(self))
         approvals.start_session(['create_tasks'], 5)
         policy = SessionPolicy({})
         transport = AppleScriptTransport(policy, run=capture, preflight=lambda: None)

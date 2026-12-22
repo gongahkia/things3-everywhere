@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 import sqlite3
 import subprocess
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +21,7 @@ from things3_everywhere.permissions import mutation_capability
 from things3_everywhere.tools import TOOL_DEFINITIONS, validate_call
 from things3_everywhere.transport import SCRIPT
 from things3_everywhere.url_creation import CallbackAddress, parse_callback
+from temp_support import temp_folder
 
 TODAY = date(2031, 5, 6)
 PACKED = TODAY.year << 16 | TODAY.month << 12 | TODAY.day << 7
@@ -139,7 +139,7 @@ class Store(unittest.TestCase):
     def setUp(self):
         from test_delete import make_store
         from things3_everywhere.native_observer import TASK_TYPES
-        self.path = Path(tempfile.mkdtemp()) / 'main.sqlite'
+        self.path = temp_folder(self) / 'main.sqlite'
         make_store(self.path)
         with closing(sqlite3.connect(self.path)) as db:
             for name, kind in (('title', 'TEXT'), ('notes', 'TEXT'), ('startBucket', 'INTEGER'), ('index', 'INTEGER')):

@@ -6,10 +6,8 @@ runner stands in for osascript, changing the store the way Things was observed t
 
 from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
 import subprocess
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +20,7 @@ from things3_everywhere.transport import SCRIPT, AppleScriptTransport
 from things3_everywhere.url_creation import CallbackAddress, prepare_add
 
 from test_delete import FakePolicy, make_store, write
+from temp_support import temp_folder
 
 
 def run_sql(path, sql, *args):
@@ -32,7 +31,7 @@ def run_sql(path, sql, *args):
 
 class Store(unittest.TestCase):
     def setUp(self):
-        self.store = Path(tempfile.mkdtemp()) / "main.sqlite"
+        self.store = temp_folder(self) / "main.sqlite"
         make_store(self.store)
         with closing(sqlite3.connect(self.store)) as db:
             db.execute('ALTER TABLE TMTask ADD COLUMN title TEXT')

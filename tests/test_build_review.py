@@ -5,13 +5,13 @@ import json
 from pathlib import Path
 import sqlite3
 import subprocess
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from things3_everywhere import build_review as br
 from things3_everywhere import native_observer
 from things3_everywhere.errors import BridgeError
+from temp_support import temp_folder
 
 SDEF = b"""<dictionary><suite>
 <command name="make" code="corecrel"><parameter name="new"/></command>
@@ -39,7 +39,7 @@ def sdef_runner(xml=SDEF):
 
 class FingerprintTests(unittest.TestCase):
     def setUp(self):
-        self.folder = Path(tempfile.mkdtemp())
+        self.folder = temp_folder(self)
 
     def test_dictionary_keeps_only_used_classes_and_commands(self):
         fingerprint = br.dictionary_fingerprint(Path("/Fake.app"), run=sdef_runner())
@@ -61,7 +61,7 @@ class FingerprintTests(unittest.TestCase):
 
 class StaticReviewTests(unittest.TestCase):
     def setUp(self):
-        self.folder = Path(tempfile.mkdtemp())
+        self.folder = temp_folder(self)
         self.reference = self.folder / "reference.sqlite"
         make_db(self.reference)
         self.file = self.folder / "reviewed.json"
@@ -96,7 +96,7 @@ class StaticReviewTests(unittest.TestCase):
 
 class AcceptTests(unittest.TestCase):
     def setUp(self):
-        self.file = Path(tempfile.mkdtemp()) / "reviewed.json"
+        self.file = temp_folder(self) / "reviewed.json"
         self.file.write_text(json.dumps({"builds": {"100": {}}}))
         self.report = {"build": "200", "version": "3.25", "result": "additions_only",
                        "fingerprint": {"schema": {"TMTask": {}}, "dictionary": {}}}

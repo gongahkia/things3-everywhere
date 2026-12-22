@@ -6,9 +6,7 @@ the helper, and the synthetic creation transport stands in for Things.
 
 import base64
 import json
-from pathlib import Path
 import subprocess
-import tempfile
 import unittest
 from unittest.mock import Mock
 
@@ -24,6 +22,7 @@ from things3_everywhere.service import ThingsService
 
 from creation_fixture import CreationTransport
 from test_creation import FakeProjectURL
+from temp_support import temp_folder
 
 
 PROJECT = {'kind': 'project', 'id': 'project-a'}
@@ -57,7 +56,7 @@ class SoftwareApprover:
 
 class AssistantApprovalTests(unittest.TestCase):
     def setUp(self):
-        self.folder = Path(tempfile.mkdtemp())
+        self.folder = temp_folder(self)
         self.now = [1_000_000.0]
         self.approver = SoftwareApprover()
         self.approvals = Approvals(self.approver, folder=self.folder, clock=lambda: self.now[0])
@@ -271,7 +270,7 @@ class AssistantApprovalTests(unittest.TestCase):
 
 class HelperApproverTests(unittest.TestCase):
     def setUp(self):
-        self.folder = Path(tempfile.mkdtemp())
+        self.folder = temp_folder(self)
         self.helper = self.folder / 'helper'
         self.helper.write_text('')
 

@@ -1,12 +1,14 @@
 from copy import deepcopy
 import json
 from pathlib import Path
+import resource
 import subprocess
 import unittest
 
 from applescript_test_support import requires_things_dictionary
 
 from things3_everywhere.errors import BridgeError
+from things3_everywhere.transport import AppleScriptTransport
 from things3_everywhere.workspace import checked_rows, WorkspaceReads
 from tag_native_fixture import native_tag
 
@@ -87,8 +89,14 @@ class NativeTagTests(unittest.TestCase):
             with self.subTest(tags=tags):self.assertFalse(native_tag(request,tags=tags)['ok'])
 
     def test_native_500_deep_parent_chain_within_unchanged_timeout(self):
+        # Processor time, not wall time: how long the script waits for a busy machine says nothing about it.
+        limit = AppleScriptTransport(None).timeout
+        self.assertEqual(limit, 20)
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
         tags=[{'id':f'tag-{i:03}','name':f'Tag {i}', 'parent':f'tag-{i-1:03}' if i else None} for i in range(500)]
         r=native_tag({'operation':'workspace_collections','kind':'tag'},tags=tags)
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        self.assertLess(after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime, limit)
         self.assertTrue(r['ok'])
         self.assertEqual(len(r['rows']),500)
         self.assertEqual(r['synthetic_dispatches'],0)

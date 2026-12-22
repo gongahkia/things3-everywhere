@@ -3,12 +3,10 @@
 A software P-256 key stands in for the Secure Enclave helper, so no real prompt can appear.
 """
 
-from pathlib import Path
 import hashlib
 import json
 from threading import Lock
 from types import SimpleNamespace
-import tempfile
 import unittest
 
 import anyio
@@ -19,6 +17,7 @@ from things3_everywhere.permissions import SessionPolicy
 from things3_everywhere.server import build_server
 
 from test_assistant_approval import SoftwareApprover
+from temp_support import temp_folder
 
 
 TASK = {'fields': {'title': 'Fictional exact title'}, 'execution': 'execute'}
@@ -27,7 +26,7 @@ TASK = {'fields': {'title': 'Fictional exact title'}, 'execution': 'execute'}
 class MCPTouchIdTests(unittest.TestCase):
     def setUp(self):
         self.approver = SoftwareApprover()
-        self.approvals = Approvals(self.approver, folder=Path(tempfile.mkdtemp()))
+        self.approvals = Approvals(self.approver, folder=temp_folder(self))
         self.forms, self.writes = [], []
 
     def service(self, method='auto', ready=True, env=None, approvals=None):
@@ -128,7 +127,7 @@ class MCPTouchIdTests(unittest.TestCase):
         self.run_calls(self.service(method='form'), form_body, forms=True)
         self.assertEqual((len(self.forms), self.approver.prompts), (1, []))
 
-        missing = Path(tempfile.mkdtemp())
+        missing = temp_folder(self)
         unset = Approvals(HelperApprover(helper=missing / 'none', folder=missing), folder=missing)
 
         async def required_body(call):
@@ -151,7 +150,7 @@ class MCPTouchIdTests(unittest.TestCase):
         self.assertEqual(MCPApproval('bogus', approvals=self.approvals).method, 'touch_id')
         self.assertFalse(MCPApproval('form', approvals=self.approvals, ready=lambda: True).active())
         self.assertTrue(MCPApproval('touch_id', approvals=self.approvals, ready=lambda: False).active())
-        empty = Path(tempfile.mkdtemp())
+        empty = temp_folder(self)
         self.assertFalse(touch_id_ready(folder=empty, helper=empty / 'helper'))
         policy = SessionPolicy({})
         self.assertEqual(policy.preview_blocker('create_tasks'), 'APPROVAL_UNAVAILABLE')

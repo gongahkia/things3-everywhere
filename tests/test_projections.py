@@ -384,7 +384,7 @@ on run
 ''' + body + '\nend run'
         self.assertNotIn('tell application', script)
         self.assertNotIn('notes of', script)
-        process = subprocess.run(['/usr/bin/osascript', '-'], input=script, text=True, capture_output=True, timeout=20)
+        process = subprocess.run(['/usr/bin/osascript', '-'], input=script, text=True, capture_output=True, timeout=90)
         self.assertEqual(process.returncode, 0, process.stderr)
         self.assertEqual(process.stdout.strip(), 'PASS')
 
