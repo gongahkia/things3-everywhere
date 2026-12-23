@@ -30,7 +30,9 @@ COMMANDS = ("make", "move", "schedule", "delete", "show")
 LIVE_CAPABILITIES = ("create_projects", "create_tasks", "edit_tasks", "change_deadlines", "schedule_tasks",
                      "complete_tasks", "reopen_tasks", "delete_tasks", "restore_tasks", "edit_projects",
                      "complete_projects", "reopen_projects", "delete_projects", "restore_projects")
+LINK_CAPABILITIES = ("move_tasks",)  # needed besides the above for the edits that use the Things token
 LIVE_TITLE = "Things3 Everywhere build review (safe to delete)"
+LINK_TITLE = "Things3 Everywhere build review, token edits (safe to delete)"
 
 
 def reviewed_builds(path=REVIEWED_FILE):
@@ -189,6 +191,59 @@ def live_review(service, call, approvals):
         step("clean up: move project to Trash", "things_delete_project", {"id": project_id})
     elif project_id:
         steps.append({"step": "cleanup skipped after a failure: delete the review project in Things",
+                      "ok": False, "outcome": None, "error": None})
+    return steps
+
+
+def link_review(change, contents):
+    """The edits Things allows only through links with the person's token, on a throwaway project of their own.
+
+    change(steps) plans and applies `things_change` steps; contents(id) lists what is in a project.
+    """
+    steps, made = [], []
+
+    def step(label, *asked):
+        """The IDs of the changed items, or None once anything has failed."""
+        if steps and not steps[-1]["ok"]:
+            return None
+        try:
+            result = change(list(asked))
+            errors = [item["error"]["code"] for item in result["results"] if item.get("error")]
+            ok = result["outcome"] == "completed" and not errors
+            steps.append({"step": label, "ok": ok, "outcome": result["outcome"], "error": errors[0] if errors else None})
+            made.extend(item["id"] for given, item in zip(asked, result["results"])
+                        if given["action"] in ("create", "copy") and item.get("id"))
+            return [item.get("id") for item in result["results"]] if ok else None
+        except BridgeError as error:
+            steps.append({"step": label, "ok": False, "outcome": None, "error": error.code})
+            return None
+
+    ids = step("create project with a heading and a checklist",
+               {"action": "create", "type": "project", "ref": "p", "fields": {"title": LINK_TITLE},
+                "items": [{"type": "heading", "title": "Build review heading"}]},
+               {"action": "create", "type": "task", "in": "$p",
+                "fields": {"title": "Build review token task", "checklist": ["One", "Two"]}})
+    if ids:
+        project, task = ids
+        heading = next((item["id"] for item in contents(project) if item["type"] == "heading"), None)
+
+        def update(id, **fields):
+            return {"action": "update", "id": id, "fields": fields}
+        step("move task under heading", {"action": "update", "id": task, "in": heading})
+        step("set reminder", update(task, when="2030-01-04@14:30"))
+        step("move to a later date, keeping the reminder", update(task, when="2030-01-05"))
+        step("move task to This Evening", update(task, when="evening"))
+        step("tick and add checklist items", update(task, edit_checklist=[{"item": "One", "status": "completed"}],
+                                                    add_checklist=["Three"]))
+        step("reorder checklist", update(task, checklist=["Three", "One"]))
+        step("move project to This Evening", update(project, when="evening"))
+        step("copy task", {"action": "copy", "id": task})
+        step("copy project", {"action": "copy", "id": project})
+    if steps[-1]["ok"]:
+        # The copied task goes with the project it is in.
+        step("clean up: move token test projects to Trash", *({"action": "delete", "id": id} for id in (made[0], made[-1])))
+    if not steps[-1]["ok"] and made:
+        steps.append({"step": "cleanup skipped after a failure: delete the token test projects in Things",
                       "ok": False, "outcome": None, "error": None})
     return steps
 

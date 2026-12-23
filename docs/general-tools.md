@@ -70,6 +70,9 @@ every change.
 
 After each link the item is read back. The asked part must be right and the rest
 unchanged, or the change is reported as unconfirmed. A copy must match its original.
+Things' own confirmation comes back through the default browser and can get lost. The
+bridge then waits up to a minute and goes by what it reads: an exact match is done,
+anything else is uncertain. It never sends the link again.
 
 Things keeps a reminder when an item moves to a later date, and drops it when the item
 moves to Today, This Evening, Anytime or Someday. The description says which.

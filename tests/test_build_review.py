@@ -163,9 +163,55 @@ class LiveReviewTests(unittest.TestCase):
         self.assertEqual(native_observer.REVIEWED_BUILDS, before)
         self.assertNotIn("99999999", before)
 
+    def fake_change(self, fail_at=None):
+        asked = []
+
+        def change(steps):
+            asked.append(steps)
+            if len(asked) == fail_at:
+                return {"outcome": "stopped", "results": [{"outcome": "failed", "error": {"code": "WRITE_UNVERIFIED"}}]}
+            return {"outcome": "completed", "results": [{"outcome": "verified", "id": step.get("id") if step["action"] in ("update", "delete")
+                                                         else f"New-{len(asked)}-{n}"} for n, step in enumerate(steps)]}
+        return change, asked
+
+    def test_token_edits_each_once_then_cleanup(self):
+        change, asked = self.fake_change()
+        steps = br.link_review(change, lambda id: [{"type": "task", "id": "x"}, {"type": "heading", "id": "Heading-a"}])
+        self.assertTrue(all(step["ok"] for step in steps))
+        flat = [step for steps in asked for step in steps]
+        fields = {name for step in flat if step["action"] == "update" for name in step.get("fields", ())}
+        self.assertEqual(fields, {"when", "checklist", "edit_checklist", "add_checklist"})
+        self.assertEqual([step["in"] for step in flat if step["action"] == "update" and "in" in step], ["Heading-a"])
+        self.assertEqual([step["id"] for step in flat if step["action"] == "copy"], ["New-1-1", "New-1-0"])
+        self.assertEqual([step["id"] for step in asked[-1]], ["New-1-0", f"New-{len(asked) - 1}-0"], "both projects")
+
+    def test_a_failed_token_edit_stops_and_says_what_is_left(self):
+        change, asked = self.fake_change(fail_at=4)
+        steps = br.link_review(change, lambda id: [{"type": "heading", "id": "Heading-a"}])
+        self.assertEqual(len(asked), 4)
+        self.assertEqual((steps[3]["ok"], steps[3]["error"]), (False, "WRITE_UNVERIFIED"))
+        self.assertIn("cleanup skipped", steps[-1]["step"])
+        change, asked = self.fake_change(fail_at=1)
+        self.assertEqual(len(br.link_review(change, lambda id: [])), 1, "nothing was made, so nothing is left")
+
+    def test_the_command_tests_token_edits_only_with_a_token(self):
+        from unittest.mock import patch
+        from things3_everywhere import cli, link_token, local_approval
+        report = {"version": "3", "build": "99999999", "already_reviewed": False, "compared_with": "1", "result": "identical",
+                  "differences": {}}
+        ok = [{"step": "x", "ok": True}]
+        for token in (True, False):
+            with (self.subTest(token=token), patch.object(br, "static_review", return_value=report), patch.object(link_token, "saved", lambda: token),
+                  patch.object(local_approval, "Approvals") as approvals, patch.object(cli, "live_service"),
+                  patch.object(br, "live_review", return_value=list(ok)), patch.object(br, "link_review", return_value=list(ok)) as links):
+                result, failed = cli.review_build(True, False)
+                self.assertFalse(failed)
+                self.assertEqual((links.called, "not_tested" in result, len(result["live_checks"])), (token, not token, 1 + token))
+                self.assertEqual("move_tasks" in approvals().start_session.call_args.args[0], token)
+
     def test_live_capabilities_are_real(self):
         from things3_everywhere.permissions import CAPABILITIES
-        self.assertTrue(set(br.LIVE_CAPABILITIES) <= set(CAPABILITIES))
+        self.assertTrue({*br.LIVE_CAPABILITIES, *br.LINK_CAPABILITIES} <= set(CAPABILITIES))
 
 
 class ShippedFileTests(unittest.TestCase):

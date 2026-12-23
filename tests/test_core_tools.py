@@ -683,6 +683,25 @@ class ChangeTests(Store):
             self.assertEqual(result['results'][0]['error']['code'], 'WRITE_UNVERIFIED')
         self.assertNotIn('delete_task', [name for name, _ in self.calls])
 
+    def test_a_lost_confirmation_is_settled_by_what_is_stored(self):
+        lost = BridgeError('WRITE_UNCERTAIN', 'synthetic', outcome='unknown')
+        steps = ({'action': 'update', 'id': 'direct', 'fields': {'when': 'evening'}}, {'action': 'copy', 'id': 'under'})
+        for step in steps:
+            for happened in (False, True):
+                with self.subTest(step=step, happened=happened):
+                    self.links.clear()
+                    self.sabotage = None if happened else lambda parameters: None
+
+                    def link(*arguments):
+                        self.things_link(*arguments)
+                        return lost
+                    with patch.object(link_edits, 'send', link):
+                        result = self.apply(step)
+                    self.assertEqual(result['outcome'], 'completed' if happened else 'stopped')
+                    if not happened:
+                        self.assertEqual(result['results'][0]['error']['code'], 'WRITE_UNCERTAIN')
+                    self.assertEqual(len(self.links), 1, 'never sent twice')
+
     def test_without_the_token_nothing_is_written_and_the_rest_still_works(self):
         with patch.object(link_token, 'saved', lambda: False):
             plain = {'action': 'update', 'id': 'inbox', 'fields': {'title': 'New name'}}

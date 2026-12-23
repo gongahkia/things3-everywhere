@@ -166,16 +166,29 @@ def review_build(live, accept):
         result["next_step"] = ("Already reviewed; writes are on." if report["already_reviewed"] else
                                "Looks compatible. Run with --live --accept to test writes on throwaway items and turn them on.")
         return result, False
-    from .assistant import execute_call
+    from . import assistant, link_token
     from .local_approval import Approvals
-    approvals = Approvals()
+    approvals, token = Approvals(), link_token.saved()
+
+    def change(steps):
+        service = live_service(mcp=True)
+        return assistant.apply(service, assistant.plan(service, {"steps": steps}, approvals)["plan_id"], approvals)
+
+    def contents(id):
+        body, failed = dispatch(live_service(read_only=True), "things_get", {"ids": [id]})
+        return [] if failed else body["items"][0].get("contents", [])
     with br.candidate(report["build"]):
-        approvals.start_session(list(br.LIVE_CAPABILITIES), 10)
+        approvals.start_session([*br.LIVE_CAPABILITIES, *(br.LINK_CAPABILITIES if token else ())], 10)
         try:
-            steps = br.live_review(live_service(mcp=True), execute_call, approvals)
+            steps = br.live_review(live_service(mcp=True), assistant.execute_call, approvals)
+            if token and all(step["ok"] for step in steps):
+                steps += br.link_review(change, contents)
         finally:
             approvals.end_session()
     result["live_checks"] = steps
+    if not token:
+        result["not_tested"] = ("Edits that need the Things token: This Evening, reminders, checklists, moves under headings and "
+                                "copies. Run `things3-everywhere token set`, then this again, to include them.")
     passed = all(step["ok"] for step in steps)
     if accept and passed:
         result["reviewed_builds"] = br.accept(report, steps)
@@ -186,7 +199,7 @@ def review_build(live, accept):
         result["next_step"] = ("Every live check passed." if report["already_reviewed"] else
                                "Every live check passed. Run again with --accept to turn writes on for this build.")
     else:
-        result["next_step"] = "A live check failed. Delete the review project in Things; writes stay off for this build."
+        result["next_step"] = "A live check failed. Delete any review projects left in Things; writes stay off for this build."
     return result, not passed
 
 

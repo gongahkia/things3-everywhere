@@ -53,7 +53,11 @@ class LinkTransport(jc.JSONTransport):
 
 
 def send(service, command, parameters, capability, check):
-    """One link, confirmed by Things. The confirmation's ID is not relied on: callers read the item itself."""
+    """One link. Returns None once Things confirms it, or the error to raise if it was sent but never confirmed.
+
+    Confirmations travel through the default browser and can get lost, so callers read the item itself:
+    only what is stored decides whether the change is done.
+    """
     config = getattr(service.adapter, 'callback_config', None)
     transport = LinkTransport(service.policy, receiver_factory=config.receiver if config else None)
     data = {'command': command, 'parameters': {'auth-token': link_token.read(), **parameters}}
@@ -61,12 +65,13 @@ def send(service, command, parameters, capability, check):
         transport.create(data, capability, check)
     except BridgeError as error:
         if error.verification_code == 'CALLBACK_ID_INVALID':
-            return  # confirmed, only without a single ID
+            return None  # confirmed, only without a single ID
         if error.outcome in ('unknown', 'accepted_unverified'):
-            raise BridgeError('WRITE_UNCERTAIN', 'Things did not confirm this change, so it may or may not have happened. '
-                              'Look at the item before trying again. If this keeps happening, the saved Things token may be wrong.',
-                              outcome='unknown') from None
+            return BridgeError('WRITE_UNCERTAIN', 'Things did not confirm this change, so it may or may not have happened. '
+                               'Look at the item before trying again. If this keeps happening, the saved Things token may be wrong.',
+                               outcome='unknown')
         raise
+    return None
 
 
 def new_checklist(current, fields):
@@ -225,7 +230,7 @@ def edit(service, id, kind, fields, execution):
             if look()[0] != before:
                 raise BridgeError('TASK_STATE_CHANGED', 'The item changed in Things just now. Read it again.')
         data = [{'type': 'project' if kind == 'project' else 'to-do', 'operation': 'update', 'id': id, 'attributes': attributes}]
-        send(service, 'json', {'data': json.dumps(data, ensure_ascii=False)}, capability(EDIT, {'fields': fields, 'kind': kind}), check)
+        unconfirmed = send(service, 'json', {'data': json.dumps(data, ensure_ascii=False)}, capability(EDIT, {'fields': fields, 'kind': kind}), check)
 
         def same(db):
             now = _state(db, id)
@@ -234,7 +239,7 @@ def edit(service, id, kind, fields, execution):
                 now['project'] = after['project']
             return now == after
         if not _settled(observer, same):
-            raise BridgeError('WRITE_UNVERIFIED', 'Things accepted the change, but the item does not look exactly as asked. '
+            raise unconfirmed or BridgeError('WRITE_UNVERIFIED', 'Things accepted the change, but the item does not look exactly as asked. '
                               'Look at it before trying again.', outcome='accepted_unverified', affected_id=id)
     return {'outcome': 'verified', 'id': id}
 
@@ -280,11 +285,11 @@ def copy(service, id, kind, execution):
         with observer.snapshot() as db:
             if look(db) != picture:
                 raise BridgeError('TASK_STATE_CHANGED', 'The item changed in Things just now. Read it again.')
-    send(service, 'update-project' if kind == 'project' else 'update', {'id': id, 'duplicate': 'true'},
-         capability(COPY, {'kind': kind}), check)
+    unconfirmed = send(service, 'update-project' if kind == 'project' else 'update', {'id': id, 'duplicate': 'true'},
+                       capability(COPY, {'kind': kind}), check)
     found = _settled(observer, lambda db: [new for new in known(db) - before if _picture(db, new) == picture])
     if not found or len(found) != 1:
-        raise BridgeError('WRITE_UNVERIFIED', 'Things accepted the copy, but one exact copy could not be found. '
+        raise unconfirmed or BridgeError('WRITE_UNVERIFIED', 'Things accepted the copy, but one exact copy could not be found. '
                           'Look in Things before trying again.', outcome='accepted_unverified')
     return {'outcome': 'verified', 'id': found[0]}
 

@@ -43,9 +43,17 @@ task content is stored.
    the Trash. Each step is checked the bridge's usual way. The candidate build
    is trusted only inside this one process while the review runs.
 
+   If a [Things token](general-tools.md#edits-that-need-the-things-token) is
+   saved, the same session then tests the edits that need it, on a second
+   project called "Things3 Everywhere build review, token edits (safe to
+   delete)": moving a task under a heading, setting and keeping a reminder,
+   This Evening, changing a checklist, and copying a task and a project. Both
+   that project and its copy end in the Trash. Without a token these edits are
+   not tested, and `not_tested` in the result says so.
+
    The build is added to `reviewed_builds.json` only if every step passes.
-   If a step fails, the review stops, nothing is recorded, and the review
-   project is left in Things for you to delete.
+   If a step fails, the review stops, nothing is recorded, and any
+   review projects are left in Things for you to delete.
 
 3. Commit `reviewed_builds.json`.
 

@@ -470,6 +470,19 @@ class TransportTests(unittest.TestCase):
         for command in link_edits.COMMANDS:
             self.assertIn(f'"things:///{command}?"', opener)
 
+    def test_only_a_link_that_was_sent_can_be_settled_by_reading(self):
+        from types import SimpleNamespace
+        from things3_everywhere import link_edits, link_token
+        service = SimpleNamespace(adapter=None, policy=None)
+        for outcome, returned in (('unknown', True), ('not_attempted', False)):
+            error = BridgeError('X', 'x', outcome=outcome)
+            with patch.object(link_token, 'read', lambda: 'synthetic-token'), patch.object(link_edits.LinkTransport, 'create', side_effect=error):
+                if returned:
+                    self.assertEqual(link_edits.send(service, 'json', {}, 'edit_tasks', None).outcome, 'unknown')
+                else:
+                    with self.assertRaises(BridgeError):
+                        link_edits.send(service, 'json', {}, 'edit_tasks', None)
+
     def test_token_links_are_checked_and_never_shown(self):
         from things3_everywhere import link_edits
         data = {'command': 'json', 'parameters': {'auth-token': 'synthetic-token', 'data': '[]'}}

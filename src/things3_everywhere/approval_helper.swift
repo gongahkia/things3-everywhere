@@ -95,6 +95,8 @@ struct Request: Decodable {
 let panelWidth: CGFloat = 460
 let rowInset = NSEdgeInsets(top: 11, left: 14, bottom: 11, right: 14)
 let maxVisibleRows = 7
+let maxListHeight: CGFloat = 300
+let listPadding: CGFloat = 5  // above the first row and below the last
 
 func symbol(for kind: String?) -> (String, NSColor) {
     switch kind ?? "" {
@@ -180,12 +182,12 @@ final class Card: NSView {
     }
 }
 
-func pin(_ child: NSView, in parent: NSView, leading: CGFloat = 0) {
+func pin(_ child: NSView, in parent: NSView, leading: CGFloat = 0, vertical: CGFloat = 0) {
     child.translatesAutoresizingMaskIntoConstraints = false
     parent.addSubview(child)
     NSLayoutConstraint.activate([
-        child.topAnchor.constraint(equalTo: parent.topAnchor),
-        child.bottomAnchor.constraint(equalTo: parent.bottomAnchor),
+        child.topAnchor.constraint(equalTo: parent.topAnchor, constant: vertical),
+        child.bottomAnchor.constraint(equalTo: parent.bottomAnchor, constant: -vertical),
         child.leadingAnchor.constraint(equalTo: parent.leadingAnchor, constant: leading),
         child.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
     ])
@@ -250,6 +252,7 @@ final class ApprovalPanel: NSObject {
         list.orientation = .vertical
         list.alignment = .leading
         list.spacing = 0
+        var rowEnds: [CGFloat] = []  // where each row ends, its bottom inset included
         for (index, row) in display.rows.enumerated() {
             if index > 0 {
                 let line = NSBox()
@@ -281,6 +284,7 @@ final class ApprovalPanel: NSObject {
                 text.bottomAnchor.constraint(equalTo: item.bottomAnchor, constant: -rowInset.bottom),
             ])
             list.addArrangedSubview(item)
+            rowEnds.append((rowEnds.last.map { $0 + 1 } ?? 0) + item.fittingSize.height)
         }
         let card = Card()
         card.translatesAutoresizingMaskIntoConstraints = false
@@ -296,10 +300,12 @@ final class ApprovalPanel: NSObject {
             scroll.autohidesScrollers = true
             scroll.documentView = document
             document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor).isActive = true
-            pin(scroll, in: card)
-            card.heightAnchor.constraint(equalToConstant: min(fullHeight, CGFloat(maxVisibleRows) * 40)).isActive = true
+            pin(scroll, in: card, vertical: listPadding)
+            // End after a whole row and before its divider, so the last one visible is never cut off.
+            let shown = rowEnds.prefix(maxVisibleRows).last { $0 <= maxListHeight } ?? maxListHeight
+            card.heightAnchor.constraint(equalToConstant: min(fullHeight, shown - 1) + 2 * listPadding).isActive = true
         } else {
-            pin(document, in: card)
+            pin(document, in: card, vertical: listPadding)
         }
 
         // Footnote and buttons. A clipped list says so: nothing is approved unseen without a hint.
