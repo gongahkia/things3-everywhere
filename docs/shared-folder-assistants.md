@@ -53,6 +53,80 @@ my Inbox.
 Muse may also ask you to allow each file it writes. That is Muse's own check;
 the Touch ID window is the one that approves a change in Things.
 
+## Start it automatically
+
+An assistant that cannot run commands cannot start `watch`, but macOS can do it when a
+request appears:
+
+```sh
+.venv/bin/things3-everywhere autostart on "$HOME/ThingsAssistant"
+.venv/bin/things3-everywhere autostart status
+.venv/bin/things3-everywhere autostart off
+```
+
+- The bridge answers what is waiting and stops after 10 minutes without a request. Answers
+  are removed then, as usual. The first answer after a pause takes longer.
+- **Anything that can write to the folder can then read your tasks whenever you are logged
+  in**, not only while you have `watch` open. Changes still need Touch ID.
+- There is no Terminal to look at, so the [detailed log](#more-detail-for-finding-faults)
+  is kept in `~/Library/Logs/things3-everywhere-watch.log`, without task names. If the
+  bridge cannot start at all, the reason is in `things3-everywhere-watch.errors.log` there.
+- `autostart on` starts the bridge once to prove that macOS lets it run, and stays off if not.
+- It covers one folder, and stays on after a restart until you turn it off. If changes are
+  locked with `THINGS_ALLOW_WRITES` or `THINGS_PERMISSION_PROFILE` when you turn it on, they
+  stay locked.
+- Turn it on again if you move the bridge or the folder. Stop an open `watch` first.
+- macOS may ask once to let Python use the folder or Things. Allow it, then turn it on again.
+
+You can still run `watch` yourself in the meantime.
+
+## What the Terminal shows
+
+Each request is logged with its time: every change by name, when the approval window
+opened, when you approved it, and what Things confirmed. For example:
+
+```txt
+09:42:33  The assistant asked to make 1 change:
+          - Delete task "Test" in Inbox (moves to Things' Trash)
+09:42:33  Approval window opened on this Mac. Nothing changes until you approve.
+09:42:39  You approved with Touch ID or your password, 6 seconds after it opened
+09:42:41  Done: 1 of 1 confirmed in Things
+```
+
+If a timed session covers a change, the log says that no window was shown. Requests are
+cyan, approvals yellow, confirmed changes green and problems red. Colour is left out when
+the output is not a terminal or `NO_COLOR` is set.
+
+### Check everything at once
+
+```sh
+.venv/bin/things3-everywhere watch --check "$HOME/ThingsAssistant"
+```
+
+This tries each part once and says how to fix what is wrong: the folder, whether `watch`
+is running, Things and its data, macOS permissions, Touch ID approval and the token. It
+changes nothing and can run while `watch` does.
+
+While `watch` runs it also keeps `status.json` in the folder, so the assistant can see
+that someone is listening.
+
+### More detail, for finding faults
+
+```sh
+.venv/bin/things3-everywhere watch --verbose "$HOME/ThingsAssistant"
+.venv/bin/things3-everywhere watch --log "$HOME/things-watch.log" "$HOME/ThingsAssistant"
+```
+
+- `--verbose` (or `-v`) adds the setup at the start (bridge, macOS and Things versions,
+  whether changes are allowed, whether the token is saved), and for each request how long
+  each part took, item IDs, and full error details.
+- `--log FILE` adds the same detail to a file, whichever mode the Terminal is in. The file
+  leaves out task names, file names and error texts, so it is safer to share. It still
+  has item IDs and times. It must be outside the assistant's folder.
+
+Reads are logged by kind and number of results, never with titles, notes or search words.
+Without `--log`, nothing is saved. The Things token is never logged.
+
 ## What the assistant can do
 
 | Request | Approval |
@@ -92,7 +166,8 @@ round. End it with `things3-everywhere session end`.
 
 | What you see | What to do |
 | --- | --- |
-| The request file stays in the folder | `watch` is not running, or the name is not `request-NAME.json`. |
+| Anything unclear | Run `watch --check` on the folder first. |
+| The request file stays in the folder | `watch` is not running, or the name is not `request-NAME.json`; the Terminal then says `Ignored a file`. |
 | `APPROVAL_NOT_SET_UP` | Run `things3-everywhere approval setup`. |
 | `READ_ONLY` | Unset `THINGS_ALLOW_WRITES` and `THINGS_PERMISSION_PROFILE`, then start `watch` again. |
 | `APPROVAL_DENIED` or `APPROVAL_CANCELED` | Nothing was written. |

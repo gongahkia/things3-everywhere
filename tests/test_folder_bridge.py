@@ -21,6 +21,7 @@ from creation_fixture import CreationTransport
 from test_assistant_approval import SoftwareApprover
 from test_creation import FakeProjectURL
 from temp_support import temp_folder
+from things3_everywhere.watch_log import Log, open_file, wants_color
 
 BUY = {'tool': 'things_create_task', 'arguments': {'fields': {'title': 'Buy milk'}}}
 
@@ -171,9 +172,132 @@ class FolderBridgeTests(unittest.TestCase):
 
     # privacy and setup -----------------------------------------------------------
 
-    def test_answers_expire_and_nothing_private_is_printed(self):
+    def test_the_log_names_each_change_and_how_it_was_approved(self):
         self.ask({'steps': [BUY]})
-        self.assertNotIn('Buy milk', ''.join(self.lines))
+        said = [line[10:] for line in self.lines]
+        self.assertEqual(said, ['The assistant asked to make 1 change:', '- Create task "Buy milk" in Inbox',
+                                'Approval window opened on this Mac. Nothing changes until you approve.',
+                                'You approved with Touch ID or your password, 0 seconds after it opened', 'Done: 1 of 1 confirmed in Things'])
+        self.assertRegex(self.lines[0], r'^\d\d:\d\d:\d\d  ')
+
+    def test_the_log_says_when_a_session_makes_the_window_unnecessary(self):
+        self.approvals.start_session(['create_tasks'], 5)
+        self.lines.clear()
+        self.ask({'steps': [BUY]})
+        said = ''.join(self.lines)
+        self.assertIn('No approval window: the timed session you approved covers this', said)
+        self.assertNotIn('You approved with', said)
+
+    def test_the_log_never_claims_approval_when_it_was_refused(self):
+        self.approver.answer = 'deny'
+        self.ask({'steps': [BUY]})
+        said = ''.join(self.lines)
+        self.assertIn('Not done: declined (APPROVAL_DENIED)', said)
+        self.assertNotIn('You approved', said)
+        self.assertNotIn('Done:', said)
+
+    def test_a_title_cannot_forge_or_hide_log_lines(self):
+        for color in (False, True):
+            self.lines.clear()
+            Log(self.lines.append, color=color).line('ask', 'x', '- a\x1b[2K\r\n09:00:00  You approved\u202e')
+            self.assertEqual(len(self.lines), 2)
+            self.assertTrue(self.lines[1].isprintable())
+
+    def test_reads_are_logged_without_what_was_searched_or_found(self):
+        self.bridge.log.verbose = True
+        self.ask({'reads': [{'tool': 'things_search', 'arguments': {'query': 'secret words'}},
+                            {'tool': 'things_find', 'arguments': {'list': 'secret Place', 'Secret key': 1}}]})
+        said = ''.join(self.lines)
+        self.assertIn('- things_search (query): ', said)
+        self.assertIn('- things_find (list, unknown): ', said)
+        self.assertNotIn('secret', said.lower())
+
+    def test_detail_is_only_shown_when_verbose_and_colour_only_when_asked(self):
+        self.ask({'steps': [BUY]})
+        self.assertNotIn('step 1', ''.join(self.lines))
+        self.assertNotIn('\x1b', ''.join(self.lines))
+        self.lines.clear()
+        self.bridge.log.verbose = self.bridge.log.color = True
+        self.ask({'steps': [BUY]})
+        said = ''.join(self.lines)
+        for part in ('request-a.json: picked up', 'checked against Things in', 'needs: create_tasks', 'step 1: verified', 'written and read back in',
+                     'response-a.json: done', '\x1b[1;36m', '\x1b[0m'):
+            self.assertIn(part, said)
+
+    def test_colour_needs_a_terminal_that_wants_it(self):
+        class Screen:
+            def isatty(self):
+                return True
+        self.assertTrue(wants_color(Screen(), {}))
+        self.assertFalse(wants_color(Screen(), {'NO_COLOR': '1'}) or wants_color(Screen(), {'TERM': 'dumb'}) or wants_color(object(), {}))
+
+    def test_the_file_has_the_detail_but_no_names(self):
+        path = temp_folder(self) / 'watch.log'
+        self.bridge.log.file = open_file(path, self.folder)
+        self.addCleanup(self.bridge.log.file.close)
+        self.ask({'steps': [BUY]}, name='buy-milk')
+        self.ask({'steps': [{'tool': 'things_delete_task', 'arguments': {'id': 'nope'}}]}, name='milk-2')
+        (self.folder / 'milk.json').write_text('{}')
+        self.bridge.poll()
+        self.bridge.describe()
+        text = path.read_text()
+        self.assertNotIn('milk', text.lower())
+        for part in ('task names left out', 'step 1: verified', 'request 1: picked up', 'Not done: ', 'Ignored a file', 'Python '):
+            self.assertIn(part, text)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_the_file_cannot_be_a_link_or_inside_the_folder(self):
+        outside = temp_folder(self)
+        (outside / 'link.log').symlink_to(outside / 'target')
+        (outside / 'into').symlink_to(self.folder)
+        for path in (self.folder / 'x.log', outside / 'into' / 'x.log', outside / 'link.log', outside / 'missing' / 'x.log', outside):
+            with self.subTest(path=path.name), self.assertRaises(BridgeError):
+                open_file(path, self.folder)
+
+    def status(self):
+        return json.loads((self.folder / 'status.json').read_text())
+
+    def test_the_assistant_can_see_that_someone_is_listening(self):
+        now = [1_000_000.0]
+        self.bridge.clock = lambda: now[0]
+        self.bridge.poll()
+        first = self.status()
+        self.assertEqual(first['state'], 'ready')
+        now[0] += 5
+        self.bridge.poll()
+        self.assertEqual(self.status(), first, 'not rewritten every second')
+        now[0] += 20
+        self.bridge.poll()
+        self.assertNotEqual(self.status(), first)
+        seen, real = [], self.bridge._answer
+        self.bridge._answer = lambda request: (seen.append(self.status()['state']), real(request))[1]
+        self.bridge.clock = __import__('time').time
+        self.ask({'reads': [{'tool': 'things_inbox'}]})
+        self.assertEqual((seen, self.status()['state']), (['working'], 'ready'))
+
+    def test_a_half_written_answer_goes_when_the_watch_stops(self):
+        folder = temp_folder(self)
+        with FolderBridge(folder, self.service, approvals=self.approvals).opened():
+            for name in ('.response-a.json.0123abcd', '.status.json.0123abcd', '.mine'):
+                (folder / name).write_text('x')
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ['.mine', 'START-HERE.md', 'tools.json'])
+
+    def test_a_misnamed_request_is_explained_once(self):
+        (self.folder / 'inbox.json').write_text('{}')
+        for _ in range(3):
+            self.bridge.poll()
+        self.assertEqual(len([line for line in self.lines if 'Ignored a file: inbox.json' in line]), 1)
+
+    def test_an_unexpected_error_says_where_but_not_what(self):
+        self.bridge.log.verbose = True
+        self.bridge.service = lambda read_only: (_ for _ in ()).throw(RuntimeError('private detail'))
+        self.ask({'reads': [{'tool': 'things_inbox'}]})
+        said = ''.join(self.lines)
+        self.assertRegex(said, r'RuntimeError at test_folder_bridge\.py:\d+')
+        self.assertNotIn('private', said)
+
+    def test_answers_expire(self):
+        self.ask({'steps': [BUY]})
         path = self.folder / 'response-a.json'
         os.utime(path, (path.stat().st_mtime - RESPONSE_SECONDS - 5,) * 2)
         self.bridge.poll()

@@ -231,6 +231,15 @@ def main():
     subcommands.add_parser("guide", help="Print instructions for command-line assistants.")
     watch = subcommands.add_parser("watch", help="Answer request files in one folder, for assistants that cannot run commands.")
     watch.add_argument("folder", help="An existing folder made only for the assistant.")
+    watch.add_argument("-v", "--verbose", action="store_true", help="Also show the setup, timings, item IDs and error details.")
+    watch.add_argument("--check", action="store_true", help="Check everything this route needs, say how to fix faults, and stop.")
+    watch.add_argument("--idle", type=int, metavar="MINUTES", choices=range(1, 1441), help="Stop after this many minutes without a request; do nothing if none is waiting.")
+    watch.add_argument("--log", metavar="FILE", help="Also add the detailed log to this file, without task names, for finding faults.")
+    auto = subcommands.add_parser("autostart", help="Let macOS start watch when a request appears in the assistant's folder.")
+    auto_commands = auto.add_subparsers(dest="autostart_action", required=True)
+    auto_commands.add_parser("on").add_argument("folder", help="An existing folder made only for the assistant.")
+    auto_commands.add_parser("off")
+    auto_commands.add_parser("status")
     review = subcommands.add_parser("review-build", help="Check whether the installed Things build is safe for writes.")
     review.add_argument("--live", action="store_true", help="Also test every write on throwaway items (one Touch ID).")
     review.add_argument("--accept", action="store_true", help="Record the build as reviewed if every check passed.")
@@ -260,11 +269,32 @@ def main():
                               "status": lambda: {"token": "saved" if link_token.saved() else "not_saved"}}[args.token_action](), False
         elif args.command == "review-build":
             result, failed = review_build(args.live, args.accept)
+        elif args.command == "autostart":
+            from .autostart import Autostart
+            auto = Autostart()
+            result = auto.on(args.folder) if args.autostart_action == "on" else getattr(auto, args.autostart_action)()
+            failed = result["autostart"] == "broken"
         elif args.command == "watch":
+            from .autostart import Autostart
             from .folder_bridge import watch as watch_folder
-            result, failed = watch_folder(
-                args.folder, lambda read_only: live_service(read_only=True) if read_only else live_service(mcp=True),
-                say=lambda line: print(line, file=sys.stderr, flush=True)), False
+            from .watch_log import wants_color
+            from .watch_check import check
+
+            def service(read_only):
+                return live_service(read_only=True) if read_only else live_service(mcp=True)
+
+            # started by macOS, stderr is a file, and what is shown here names tasks; --log has it without them.
+            unattended = args.idle and args.log and not sys.stderr.isatty()
+
+            def say(line):
+                if not unattended:
+                    print(line, file=sys.stderr, flush=True)
+            color = wants_color(sys.stderr)
+            if args.check:
+                result, failed = check(args.folder, service, say=say, color=color)
+            else:
+                result, failed = watch_folder(args.folder, service, say=say, verbose=args.verbose, color=color, log_file=args.log,
+                                              idle=args.idle, wakes=Autostart().wakes(args.folder)), False
         elif args.command == "digest":
             result, failed = briefing(fake=args.fake, zone=args.timezone), False
         elif args.command in ("plan", "apply", "session", "approval"):

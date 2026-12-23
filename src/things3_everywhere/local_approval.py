@@ -163,6 +163,7 @@ class Approvals:
     def __init__(self, approver=None, folder=APPROVAL_DIR, clock=time):
         self.approver = approver or HelperApprover(folder=folder)
         self.folder, self.clock = folder, clock
+        self.notice = lambda event: None  # told 'asking' and 'approved', for a log
 
     # storage ---------------------------------------------------------------
 
@@ -201,9 +202,11 @@ class Approvals:
     def _sign(self, payload, *, title, detail, reason, view):
         public = self.approver.public_key()
         encoded = canonical(payload)
+        self.notice('asking')
         signature = self.approver.approve(title, detail, reason, encoded, view=view)
         if not verify_signature(public, encoded, signature):
             raise BridgeError('APPROVAL_INVALID', 'The approval signature did not verify. Nothing was written.')
+        self.notice('approved')
         return {'payload': base64.b64encode(encoded).decode('ascii'),
                 'signature': base64.b64encode(signature).decode('ascii')}
 
