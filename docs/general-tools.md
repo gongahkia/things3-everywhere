@@ -92,6 +92,16 @@ and does not need approval.
 include it. The interval is shown only for rules the bridge can read with certainty;
 otherwise `repeats` is just `true`.
 
+Things keeps a repeating task as a schedule plus a copy for each time it is due.
+`repeat_role` says which one a row is. A copy can be completed, canceled, reopened,
+edited, moved or deleted like any other task. After each change the bridge checks that
+the schedule is still there with the same rule. Completing a copy of an
+after-completion task makes Things set the next date, and reopening it takes that back.
+
+The schedule itself is never changed, and neither are repeating projects, tasks inside
+them, or what is left of a schedule that was stopped. Projects that contain repeating
+tasks still cannot be completed, copied or deleted through the bridge.
+
 Things offers no way to create one from outside: not in its
 [link format](https://culturedcode.com/things/support/articles/2803573/), its
 scripting or its [Shortcuts actions](https://culturedcode.com/things/support/articles/9596775/).
@@ -109,7 +119,7 @@ them. Each item is checked in Things on its own, about
 a second or two each, so a hundred items take a few minutes. Both need a [reviewed Things build](build-review.md).
 
 These are not possible: adding or changing headings in an existing project, reordering
-items, changing repeating items, deleting areas or tags, and taking a tag out of its
+items, changing a repeating schedule, deleting areas or tags, and taking a tag out of its
 parent.
 
 ## The older tools

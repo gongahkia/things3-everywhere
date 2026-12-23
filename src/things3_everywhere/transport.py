@@ -165,9 +165,10 @@ class AppleScriptTransport:
         with observer.snapshot() as db:
             target = payload["id"]
             assessment = db.recurrence(target)
-            if assessment.own_role != "non_repeating" or assessment.project_role not in {"non_repeating", "no_project"}:
+            if assessment.own_role not in {"non_repeating", "recurring_occurrence"} or assessment.project_role not in {"non_repeating", "no_project"}:
                 raise BridgeError("RECURRENCE_UNSAFE", "Could not establish an ordinary task and ordinary project ancestry on this build.")
             row = db.task(target)
+            row["schedule"] = db.schedule(row)
             project_id = assessment.project.native_id if assessment.project is not None else None
             if (row["status"] != expected_status
                     or {"project_id": project_id, "area_id": row["area"]} != payload["parent_context"]):
@@ -211,7 +212,8 @@ class AppleScriptTransport:
             if row["trashed"] != 0:
                 raise BridgeError("IN_TRASH", "This item is already in Things' Trash.")
             assessment = db.recurrence(target, kind)
-            if assessment.own_role != "non_repeating" or assessment.project_role not in {"non_repeating", "no_project"}:
+            row["schedule"] = db.schedule(row)
+            if (assessment.own_role != "non_repeating" and row["schedule"] is None) or assessment.project_role not in {"non_repeating", "no_project"}:
                 raise BridgeError("RECURRENCE_UNSAFE", "Could not establish an ordinary, non-repeating item on this build.")
             expected_status = {"open": 0, "canceled": 2, "completed": 3}[payload["status"]]
             if kind == "task":
@@ -408,7 +410,8 @@ class AppleScriptTransport:
                 raise BridgeError("NOT_IN_TRASH", "This item is not in Things' Trash.")
             if row["type"] != {"task": 0, "project": 1}[kind]:
                 raise BridgeError("ITEM_KIND_UNSUPPORTED", "The item in Trash is not a " + kind + ".")
-            if not db.ordinary_markers(row):
+            row["schedule"] = db.schedule(row)
+            if not db.changeable(row):
                 raise BridgeError("RECURRENCE_UNSAFE", "Repeating items cannot be restored through the bridge. " + unsupported.split(": ")[0] + ".")
             if row["status"] != 0:
                 raise BridgeError("RESTORE_UNSUPPORTED", unsupported + "scripting would reopen a completed or canceled item and lose its date.")
@@ -451,7 +454,8 @@ class AppleScriptTransport:
         try:
             with observer.snapshot() as db:
                 after = db.task(target)
-            if after is None or after["trashed"] != 0 or any(after[key] != before[key] for key in (
+                schedule = db.schedule(after)
+            if after is None or schedule != before.get("schedule") or after["trashed"] != 0 or any(after[key] != before[key] for key in (
                     "type", "status", "reminderTime", "deadline", "area", "project", "heading")):
                 raise ValueError()
             if payload["list"] == "Today":
@@ -470,7 +474,8 @@ class AppleScriptTransport:
         try:
             with observer.snapshot() as db:
                 after = db.task(target)
-            if after is None or after["trashed"] != 1 or any(
+                schedule = db.schedule(after)
+            if after is None or schedule != before.get("schedule") or after["trashed"] != 1 or any(
                     after[key] != before[key] for key in ("type", "status", "area", "project", "heading")):
                 raise ValueError()
         except (BridgeError, ValueError):
@@ -486,7 +491,8 @@ class AppleScriptTransport:
         try:
             with observer.snapshot() as db:
                 after = db.task(target)
-            if after is None or after["trashed"] != 0 or after["heading"] != before["heading"]:
+                schedule = db.schedule(after)
+            if after is None or schedule != before.get("schedule") or after["trashed"] != 0 or after["heading"] != before["heading"]:
                 raise ValueError()
             if "destination" in payload["fields"] and after["start"] != 0:
                 raise ValueError()

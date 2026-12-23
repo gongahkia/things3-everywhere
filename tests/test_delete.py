@@ -146,6 +146,21 @@ class DeleteTransportTests(unittest.TestCase):
         self.error("RECURRENCE_UNSAFE", lambda: self.delete("Project-a", kind="project"))
         self.assertEqual(self.scripts, [])
 
+    def test_a_copy_can_be_deleted_if_its_schedule_survives(self):
+        for tombstone in (0, 1):
+            write(self.store, f"Copy-{tombstone}", rt1_repeatingTemplate="Repeating", leavesTombstone=tombstone)
+            self.delete(f"Copy-{tombstone}")
+        write(self.store, "Copy-c", rt1_repeatingTemplate="Repeating", leavesTombstone=1)
+        run = self.run_script
+
+        def also_stops_the_schedule(*args, **kwargs):
+            with closing(sqlite3.connect(self.store)) as db:
+                db.execute("UPDATE TMTask SET rt1_recurrenceRule=NULL WHERE uuid='Repeating'")
+                db.commit()
+            return run(*args, **kwargs)
+        self.run_script = also_stops_the_schedule
+        self.error("WRITE_UNVERIFIED", lambda: self.delete("Copy-c"))
+
     def test_unauthorized_delete_never_runs_the_script(self):
         self.policy.allowed = False
         self.error("READ_ONLY", lambda: self.delete("Task-a"))

@@ -88,6 +88,8 @@ class NativeObserverTests(unittest.TestCase):
                 write(db, "template-within-project", project="project-template", rt1_recurrenceRule=b"rule")
                 write(db, "generated", project="project-template", rt1_repeatingTemplate="template-within-project", leavesTombstone=1)
                 write(db, "stopped-survivor", leavesTombstone=1)
+                write(db, "copy", rt1_repeatingTemplate="template", leavesTombstone=1)
+                write(db, "first-copy", rt1_repeatingTemplate="template")
                 write(db, "contradiction", rt1_repeatingTemplate="template", rt1_recurrenceRule=b"rule", leavesTombstone=1)
                 write(db, "missing-parent", project="nonexistent")
                 write(db, "missing-template", rt1_repeatingTemplate="nonexistent", leavesTombstone=1)
@@ -108,6 +110,8 @@ class NativeObserverTests(unittest.TestCase):
                     "project-copy-child": ("non_repeating", "recurring_occurrence"),
                     "generated": ("recurring_occurrence", "repeating_template"),
                     "stopped-survivor": ("unknown", "no_project"),
+                    "copy": ("recurring_occurrence", "no_project"),
+                    "first-copy": ("recurring_occurrence", "no_project"),
                     "contradiction": ("unknown", "no_project"),
                     "missing-template": ("unknown", "no_project"),
                     "missing-parent": ("non_repeating", "unknown"),
@@ -120,6 +124,11 @@ class NativeObserverTests(unittest.TestCase):
                     with self.subTest(ref=ref):
                         actual = snapshot.recurrence(ref)
                         self.assertEqual((actual.own_role, actual.project_role), result)
+                for ref, allowed in {"ordinary": True, "copy": True, "first-copy": True, "template": False, "paused": False, "stopped-survivor": False,
+                                     "contradiction": False, "missing-template": False, "project-copy": False, "project-template": False}.items():
+                    self.assertEqual(snapshot.changeable(snapshot.task(ref)), allowed, ref)
+                self.assertEqual(snapshot.schedule(snapshot.task("copy")), ("template", 0, 0, 0, b"rule".hex().upper()))
+                self.assertIsNone(snapshot.schedule(snapshot.task("ordinary")))
                 self.assertIn("generated", snapshot.project_children("project-template"))
                 self.assertIn("repeating-headed-task", snapshot.project_children("project-copy"))
                 self.assertEqual(snapshot.project_children("ordinary-project"), {

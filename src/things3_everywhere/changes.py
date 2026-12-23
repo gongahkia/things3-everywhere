@@ -29,6 +29,7 @@ FIELDS = ('title', 'notes', 'tags', 'deadline', 'when', 'status', 'checklist')
 CHECKLIST_EDITS = ('add_checklist', 'edit_checklist')
 PARTIAL = ('append_notes', 'add_tags', 'remove_tags', *CHECKLIST_EDITS)
 REPEATS = 'it repeats, or is left over from an item that did, so it can only be changed in Things'
+THIS_TIME = ' (this copy only; it keeps repeating)'
 BLOCKED = {'RECURRENCE_UNSAFE': REPEATS, 'TAG_NAME_EXISTS': 'a tag with that name already exists',
            'DESTINATION_INELIGIBLE': 'the destination must be open, and only a task that is in a project, not under a heading and without '
                                      'a start date can go to the Inbox',
@@ -221,7 +222,11 @@ class Compiler:
         if record['kind'] not in ('task', 'project', 'heading'):
             return
         if record['has_rule']:
-            _fail(index, REPEATS + '.', 'RECURRENCE_UNSAFE')
+            copies = [item['uuid'] for item in self.library.items.values() if item['rt1_repeatingTemplate'] == record['uuid']
+                      and item['status'] == 0 and not self.library.trashed(item)]
+            _fail(index, 'this is a repeating schedule, which can only be changed in Things. ' + (
+                f'To complete or change it for this time only, use its open copy: {", ".join(copies[:5])}.' if copies else
+                'It has no open copy to complete or change right now.'), 'RECURRENCE_UNSAFE')
         if self.library.hidden(record):
             _fail(index, 'its project is in the Trash; restore the project first.', 'IN_TRASH')
         if self.library.trashed(record) != restoring:
@@ -343,6 +348,8 @@ class Compiler:
                 calls = [Call(f'things_{action}_{kind}', {'id': step['id']})]
                 summary = self.removal(action, kind, title, step['id'])
                 self.library.record(step['id'])['trashed'] = int(action == 'delete')
+            if calls and action != 'copy' and self.library.record(step['id']).get('rt1_repeatingTemplate'):
+                summary += THIS_TIME
             for call in calls:
                 call.later = call.later or new or step['id'] in self.touched
             if action != 'copy':

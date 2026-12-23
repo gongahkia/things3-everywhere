@@ -31,7 +31,7 @@ FIND = definition(
     'things_find',
     'Search everything in Things. All filters are optional and combine with AND; with none, it returns every open '
     'task and project. Returns short rows (type, id, title, status, list, project/area/heading, tags, dates; open_tasks and '
-    'last_activity for projects) plus "total". Repeating items show how often and, as "when", their next date. count_by returns grouped counts instead of rows. Use things_get for notes and checklists.',
+    'last_activity for projects) plus "total". Repeating items show how often, and repeat_role: the schedule (its "when" is the next date) or a copy, the one to do and tick off. count_by returns grouped counts instead of rows. Use things_get for notes and checklists.',
     object_schema({
         'types': {**_some(f.TYPES), 'default': ['task', 'project']},
         'text': {'type': 'string', 'minLength': 1, 'maxLength': 500, 'description': 'Every word must appear in the title, notes or checklist, in any order; ignores case. "matched" shows the line outside the title.'},
@@ -112,7 +112,7 @@ CHANGE = definition(
     'yet, because it depends on an earlier step. Put related changes in one call. Each change is read back from '
     'Things; it stops at the first problem and reports what was done. If an outcome is uncertain, look with '
     'things_get before trying again. delete moves to the Trash and restore puts it back. '
-    'Not possible here, so tell the person to do it in Things: changing repeating items, '
+    'Not possible here, so tell the person to do it in Things: changing a repeating schedule (its copies can be changed like any task), '
     'reordering items, adding or changing headings in an existing project, deleting areas or tags. '
     'copy duplicates a task, or a project with everything in it, including what is already completed, then applies fields and in to the copy. '
     'Things lets nobody else create a repeating task: either use dates for a fixed run of separate tasks, or create one task, '

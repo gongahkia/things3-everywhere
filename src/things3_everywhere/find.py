@@ -238,7 +238,10 @@ class Library:
             total = record['checklistItemsCount']
             result['checklist'] = f"{total - (record['openChecklistItemsCount'] or 0)}/{total} done"
         if self.has(record, 'repeats'):
-            result['repeats'] = self.rules.get(record['uuid'], True)
+            schedule = record['uuid'] if record['has_rule'] else record['rt1_repeatingTemplate']
+            result['repeats'] = self.rules.get(schedule, True)
+            if schedule in self.rules:
+                result['repeat_role'] = 'schedule' if record['has_rule'] else 'copy'
         return result
 
     def notes(self, ids=None):

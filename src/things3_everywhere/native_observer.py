@@ -198,7 +198,8 @@ class NativeSnapshot:
             return "repeating_template"
         link = row["rt1_repeatingTemplate"]
         if link is not None:
-            if (row["has_rule"] or row["leavesTombstone"] != (1 if kind == "task" else 0) or link == row["uuid"]
+            # A task turned into a repeating one stays as its first copy, without the tombstone mark.
+            if (row["has_rule"] or row["leavesTombstone"] not in ((0, 1) if kind == "task" else (0,)) or link == row["uuid"]
                     or any(row[col] != value for col, value in ORDINARY_MARKERS.items()
                            if col not in {"leavesTombstone", "rt1_repeatingTemplate"})):
                 return "unknown"
@@ -268,6 +269,24 @@ class NativeSnapshot:
         """Non-repeating markers, read directly; recurrence() only assesses untrashed rows."""
         return (row["has_rule"] == 0 and row["has_repeater"] == 0 and row["has_migration"] == 0
                 and all(row[col] == value for col, value in ORDINARY_MARKERS.items() if col != "has_rule"))
+
+    def schedule(self, row):
+        """What must survive a change to one copy of a repeating task: its schedule's identity and rule.
+
+        None if the row is not such a copy. The next date is left out, because Things moves it when a
+        copy of an after-completion task is completed or reopened.
+        """
+        if row is None or row["type"] != 0 or row["rt1_repeatingTemplate"] is None:
+            return None
+        if self._role({**row, "trashed": 0}, "task") != "recurring_occurrence":
+            return None
+        found = self.db.execute("""SELECT uuid, status, trashed, rt1_instanceCreationPaused, hex(rt1_recurrenceRule)
+                                   FROM main.TMTask WHERE uuid COLLATE BINARY = ?""", (row["rt1_repeatingTemplate"],)).fetchone()
+        return tuple(found)
+
+    def changeable(self, row):
+        """An ordinary item, or one copy of a repeating task. Never a schedule or a leftover of a stopped one."""
+        return self.ordinary_markers(row) or self.schedule(row) is not None
 
     def trash_state(self, target):
         """'missing', 'not_trashed', 'trashed', or 'project_trashed' (hidden because its project is)."""

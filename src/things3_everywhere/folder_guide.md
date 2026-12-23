@@ -87,8 +87,12 @@ Things does not let anything else create a repeating task. For a fixed run, use 
 Otherwise create one task and ask the person to select it in Things and choose
 Items > Repeat.
 
+A repeating task has two parts: its schedule, and a copy for each time it is due. To complete
+or change it for this time only, use the ID of the row with `"repeat_role": "copy"`. The
+schedule itself can only be changed in Things.
+
 Things or the bridge does not allow: adding headings to an existing project, putting
-items in a different order, changing repeating items, deleting areas or tags, and taking a
+items in a different order, changing a repeating schedule, deleting areas or tags, and taking a
 tag out of its parent. Tell the person to do those in Things.
 
 If the answer is `TOKEN_MISSING`, the change needs the Things link token. The person adds

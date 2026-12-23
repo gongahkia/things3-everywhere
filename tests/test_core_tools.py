@@ -722,6 +722,29 @@ class ChangeTests(Store):
         lines = self.changes(create('task', 'Same thing'), create('task', 'Other'), create('task', 'Same thing'))
         self.assertIn('already exists', lines[2])
 
+    # copies of repeating tasks ---------------------------------------------------
+
+    def test_a_copy_can_be_changed_and_its_schedule_cannot(self):
+        self.add('now', start=1, title='Water plants', startDate=packed(TODAY), rt1_repeatingTemplate='repeat', leavesTombstone=1)
+        rows = {row['id']: row for row in self.call('things_find', has=['repeats'])['items']}
+        self.assertEqual({id: row['repeat_role'] for id, row in rows.items()}, {'repeat': 'schedule', 'now': 'copy'})
+        self.assertEqual(self.changes({'action': 'update', 'id': 'now', 'fields': {'status': 'completed'}})[0],
+                         'Complete task "Water plants" (this copy only; it keeps repeating)')
+        self.assertTrue(self.changes({'action': 'delete', 'id': 'now'})[0].endswith('(this copy only; it keeps repeating)'))
+        body, _ = dispatch(self.service, 'things_change', {'steps': [{'action': 'update', 'id': 'repeat', 'fields': {'status': 'completed'}}]})
+        self.assertEqual(body['error']['code'], 'RECURRENCE_UNSAFE')
+        self.assertIn('use its open copy: now.', body['error']['message'])
+        self.assertEqual(self.code('things_change', steps=[{'action': 'copy', 'id': 'now'}]), 'RECURRENCE_UNSAFE')
+
+    def test_link_edits_of_a_copy_must_leave_its_schedule_alone(self):
+        self.add('now', start=1, title='Water plants', startDate=packed(TODAY), rt1_repeatingTemplate='repeat')
+        self.assertTrue(self.edit('now', {'when': 'evening'})['evening'])
+        self.sabotage = lambda parameters: self.sql("UPDATE TMTask SET startBucket=1 WHERE uuid='now'",
+                                                    "UPDATE TMTask SET rt1_recurrenceRule=x'01' WHERE uuid='repeat'")
+        self.sql("UPDATE TMTask SET startBucket=0 WHERE uuid='now'")
+        result = self.apply({'action': 'update', 'id': 'now', 'fields': {'when': 'evening'}})
+        self.assertEqual(result['results'][0]['error']['code'], 'WRITE_UNVERIFIED')
+
     def test_asking_for_a_repeat_says_what_to_do_instead(self):
         body, _ = dispatch(self.service, 'things_change', {'steps': [create('task', 'x', fields={'repeats': 'weekly'})]})
         self.assertIn('Items > Repeat', body['error']['message'])

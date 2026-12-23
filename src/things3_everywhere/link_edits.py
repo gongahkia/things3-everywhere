@@ -149,9 +149,10 @@ def _state(db, id):
         raise BridgeError('IN_TRASH', 'This item is in the Trash, or its project is.')
     if row['type'] not in KINDS.values():
         raise BridgeError('ITEM_KIND_UNSUPPORTED', 'Only tasks and projects can be changed this way.')
-    if not db.ordinary_markers(marks):
-        raise BridgeError('RECURRENCE_UNSAFE', 'This item repeats, or is left over from one that did. Change it in Things.')
-    state = {**dict(row), 'notes': row['notes'] or '', 'tags': sorted(db.item_tags(id)), 'checklist': []}
+    if not db.changeable(marks):
+        raise BridgeError('RECURRENCE_UNSAFE', 'This is a repeating schedule, or was left by one that was stopped. Change it in Things.')
+    state = {**dict(row), 'notes': row['notes'] or '', 'tags': sorted(db.item_tags(id)), 'checklist': [],
+             'schedule': db.schedule(marks)}
     if row['type'] == 0:
         state['checklist'] = [(item['title'], item['status']) for item in db.checklist(id)]
     return state
@@ -269,6 +270,8 @@ def copy(service, id, kind, execution):
         state = _state(db, id)
         if state['type'] != KINDS[kind]:
             raise BridgeError('ITEM_KIND_UNSUPPORTED', 'The item is no longer of that type.')
+        if state['schedule'] is not None:
+            raise BridgeError('RECURRENCE_UNSAFE', 'Things does not copy repeating tasks this way. Copy it in Things.')
         if kind == 'project' and db.project_contents(id)['repeating']:
             raise BridgeError('RECURRENCE_UNSAFE', 'This project contains repeating tasks, which Things does not copy. Copy it in Things.')
         return _picture(db, id)

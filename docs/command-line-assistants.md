@@ -67,8 +67,9 @@ tools the sections below describe. The rules are the same for both.
 `things_delete_task` and `things_delete_project` move one exact item to Things'
 Trash. Open, completed and canceled items all work, including those in the Logbook. A project goes with everything inside it, and the approval window says
 how many tasks and headings that is. Restore anything in Things with Put Back
-until you empty the Trash; the bridge never empties it. Repeating tasks, and
-projects that contain them, are refused. Deleting needs its own capability
+until you empty the Trash; the bridge never empties it. Repeating
+schedules, and projects that contain repeating tasks, are refused; one copy of a
+repeating task can be deleted. Deleting needs its own capability
 (`delete_tasks`, `delete_projects`), so a session covers it only when you name
 it. Areas and tags cannot be deleted through the bridge.
 
@@ -78,7 +79,7 @@ exact item returns to its project, heading or area, with its start date or list
 `restore_projects`. A start date that has passed meanwhile becomes Today, and
 This Evening comes back as Today, because Things' scripting cannot set it.
 Completed and canceled items are refused, since scripting would reopen them and
-lose their date; so are repeating items, items with a reminder, and items whose
+lose their date; so are repeating schedules, items with a reminder, and items whose
 project, heading or area is gone or closed. Put those back in Things. Reading an item that is in the Trash
 fails with `IN_TRASH` and says which restore to use. A task inside a deleted
 project stays hidden until its project is put back.
