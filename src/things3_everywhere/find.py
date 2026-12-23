@@ -31,6 +31,7 @@ CLOSED = 50
 RESULT_BYTES = 512 * 1024
 COLUMNS = {'uuid': 'TEXT', 'leavesTombstone': 'INTEGER', 'type': 'INTEGER', 'status': 'INTEGER', 'trashed': 'INTEGER', 'title': 'TEXT',
            'notes': 'TEXT', 'start': 'INTEGER', 'startDate': 'INTEGER', 'startBucket': 'INTEGER',
+           'todayIndex': 'INTEGER', 'todayIndexReferenceDate': 'INTEGER',
            'reminderTime': 'INTEGER', 'deadline': 'INTEGER', 'deadlineSuppressionDate': 'INTEGER',
            'creationDate': 'REAL', 'userModificationDate': 'REAL', 'stopDate': 'REAL', 'index': 'INTEGER',
            'project': 'TEXT', 'heading': 'TEXT', 'area': 'TEXT', 'checklistItemsCount': 'INTEGER',
@@ -270,6 +271,24 @@ class Library:
                   and not self.trashed(r)]
         return sorted(inside, key=self.position)
 
+    @staticmethod
+    def today_position(record):
+        """Today's own order: what joined it latest comes first, and This Evening is a section at the end."""
+        return record['startBucket'] or 0, -(record['todayIndexReferenceDate'] or 0), record['todayIndex'] or 0, record['uuid']
+
+    def order(self, place):
+        """What can be put in order in "today" (without This Evening), or directly in a project or heading, as it stands now.
+
+        Things shows tasks for later below the others, so they are not part of a project's order.
+        """
+        items = [r for r in self.items.values() if r['kind'] in ('task', 'project') and r['status'] == 0 and not r['has_rule']
+                 and not self.trashed(r) and not self.hidden(r)]
+        if place == 'today':
+            return sorted((r for r in items if 'today' in self.lists(r) and not r['startBucket']), key=self.today_position)
+        kind = self.items[place]['kind']
+        return sorted((r for r in items if r['kind'] == 'task' and r['start'] == 1 and r[kind] == place and (kind == 'heading' or not r['heading'])),
+                      key=lambda r: (r['index'] or 0, r['uuid']))
+
     def position(self, record):
         """Containers' order first, so items come out grouped as Things shows them."""
         path = [record, *self.ancestors(record)][::-1]
@@ -365,7 +384,9 @@ def find(library, *, types=None, text=None, count_by=None, list=None, inside=Non
         return True
 
     found = sorted((record for record in library.everything() if matches(record)), key=library.position)
-    if sort == 'title':
+    if sort == 'position' and list == 'today':
+        found.sort(key=library.today_position)
+    elif sort == 'title':
         found.sort(key=lambda r: (r['title'] or '').casefold(), reverse=descending)
     elif sort in DATES:
         # undated items stay last in either direction.

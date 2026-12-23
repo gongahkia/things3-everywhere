@@ -111,6 +111,11 @@ class Store(unittest.TestCase):
             packed_time = (int(time[:2]) << 26 | int(time[3:]) << 20) if time else row['reminderTime'] if later else None
             new = {'start': 2 if base == 'someday' or later else 1, 'startDate': packed(date.fromisoformat(day)) if day else None,
                    'startBucket': int(base == 'evening'), 'reminderTime': packed_time}
+            low, high = db.execute('SELECT MIN(COALESCE(todayIndex, 0)), MAX(COALESCE("index", 0)) FROM TMTask').fetchone()
+            if day == today and base != 'evening' and (row['startBucket'] or row['startDate'] is None):  # comes back on top of Today
+                new.update(todayIndex=low - 1, todayIndexReferenceDate=packed(TODAY))
+            if base == 'anytime' and row['start'] == 2:  # comes back last in its project
+                new['index'] = high + 1
         for key in ('checklist-items', 'append-checklist-items'):
             if key in attributes:
                 if key == 'checklist-items':
@@ -129,7 +134,7 @@ class Store(unittest.TestCase):
         if ('heading-id' in attributes or 'list-id' in attributes) and row['start'] == 0:
             new['start'] = 1
         for key, value in new.items():
-            db.execute(f'UPDATE TMTask SET {key}=? WHERE uuid=?', (value, id))
+            db.execute(f'UPDATE TMTask SET "{key}"=? WHERE uuid=?', (value, id))
 
     def duplicate(self, db, id):
         rows = db.execute('SELECT * FROM TMTask WHERE uuid=? OR (trashed=0 AND (project=? OR heading IN '
@@ -744,6 +749,94 @@ class ChangeTests(Store):
         self.sql("UPDATE TMTask SET startBucket=0 WHERE uuid='now'")
         result = self.apply({'action': 'update', 'id': 'now', 'fields': {'when': 'evening'}})
         self.assertEqual(result['results'][0]['error']['code'], 'WRITE_UNVERIFIED')
+
+    # putting items in order ------------------------------------------------------
+
+    def today_list(self):
+        return [row['id'] for row in self.call('things_find', list='today')['items'] if not row.get('evening')]
+
+    def fill_today(self):
+        for number, id in enumerate('abcd'):
+            self.add(id, start=1, title=id.upper(), startDate=packed(TODAY), todayIndex=number, todayIndexReferenceDate=packed(TODAY))
+        self.sql('UPDATE TMTask SET todayIndexReferenceDate=%d WHERE uuid IN (\'late\', \'due\')' % packed(PAST))
+
+    def reorder(self, *ids, place='today'):
+        return {'action': 'reorder', 'in': place, 'ids': list(ids)}
+
+    def test_today_is_put_in_order_and_the_rest_keeps_its_own(self):
+        self.fill_today()
+        self.sql('UPDATE TMTask SET reminderTime=%d WHERE uuid=\'c\'' % (9 << 26))
+        self.assertEqual(self.today_list(), ['a', 'b', 'c', 'd', 'due', 'late'])
+        text, = self.changes(self.reorder('c', 'a'))
+        self.assertEqual(text, 'Put these first in Today, in this order:\n• "C"\n• "A"')
+        self.assertEqual(self.apply(self.reorder('c', 'a'))['outcome'], 'completed')
+        self.assertEqual(self.today_list(), ['c', 'a', 'b', 'd', 'due', 'late'])
+        self.assertEqual(len(self.links), 2, 'only what has to move is moved')
+        self.assertEqual(self.one('c')['reminder'], '09:00')
+        self.assertEqual(self.apply(self.reorder('c', 'a'))['results'][0]['outcome'], 'unchanged')
+
+    def test_every_order_of_a_project_comes_out_right(self):
+        from itertools import permutations
+        self.add('Q', type=1, start=1, title='Queue')
+        for number, id in enumerate('wxyz'):
+            self.add(id, start=1, title=id, project='Q', index=number)
+        self.add('q-later', start=2, title='later', project='Q', startDate=packed(SOON), index=-5)
+        for wanted in permutations('wxyz', 2):
+            before = [r['id'] for r in self.call('things_find', **{'in': 'Q'})['items'] if r['id'] != 'q-later']
+            self.assertEqual(self.apply(self.reorder(*wanted, place='Q'))['outcome'], 'completed')
+            after = [r['id'] for r in self.call('things_find', **{'in': 'Q'})['items'] if r['id'] != 'q-later']
+            self.assertEqual(after, [*wanted, *(id for id in before if id not in wanted)])
+
+    def test_a_heading_is_put_in_order(self):
+        self.add('under2', start=1, title='Fold flyers', heading='H', index=5)
+        self.assertIn('Put "Fold flyers" first in heading "Later" in project "Launch"', self.changes(self.reorder('under2', place='H'))[0])
+        self.assertEqual(self.apply(self.reorder('under2', place='H'))['outcome'], 'completed')
+
+    def test_a_past_start_is_said_to_become_today(self):
+        self.fill_today()
+        self.assertIn('(start date becomes today: "Pay rent", "Started already")', self.changes(self.reorder('late', 'due'))[0])
+        self.assertEqual(self.apply(self.reorder('late', 'due'))['outcome'], 'completed')
+        self.assertEqual(self.today_list()[:2], ['late', 'due'])
+
+    def test_something_new_or_just_moved_can_go_first_today(self):
+        self.fill_today()
+        steps = [{'action': 'update', 'id': 'c', 'fields': {'when': 'today@23:59'}}, self.reorder('b', 'c')]
+        self.assertEqual(self.apply(*steps)['outcome'], 'completed')
+        self.assertEqual(self.today_list()[:2], ['b', 'c'])
+        self.changes(create('task', 'new', ref='n', fields={'when': 'today'}), self.reorder('$n', 'b'))
+
+    def test_what_cannot_be_put_in_order_is_refused_before_anything_moves(self):
+        self.fill_today()
+        self.add('dated', start=1, title='Dated', project='P', startDate=packed(TODAY), index=-9)
+        for step in (self.reorder('today'), self.reorder('soon'), self.reorder('inbox', place='P'), self.reorder('direct', place='P'),
+                     self.reorder('a', place='Home'), self.reorder('in-gone', place='Gone'), self.reorder('a', place='inbox'),
+                     self.reorder('a', place=None), {'action': 'reorder', 'ids': ['a']}, {'action': 'reorder', 'in': 'today'},
+                     self.reorder('repeat'), {**self.reorder('a'), 'fields': {'title': 'x'}}):
+            with self.subTest(step=step):
+                self.code('things_change', steps=[step])
+        self.code('things_change', steps=[create('project', 'new', ref='n'), self.reorder('direct', place='$n')])
+        self.code('things_change', steps=[create('task', 'new', **{'in': 'P'}), self.reorder('direct', place='P')])
+        self.assertEqual(self.links, [])
+
+    def test_an_interrupted_move_names_the_item_and_is_never_repeated(self):
+        self.fill_today()
+        real = self.edit_row
+        self.edit_row = lambda db, id, attributes: real(db, id, attributes) if attributes['when'].startswith('evening') else None
+        result = self.apply(self.reorder('d'), {'action': 'delete', 'id': 'inbox'})
+        entry = result['results'][0]
+        self.assertEqual((result['outcome'], entry['id'], entry['error']['code'], len(self.links)), ('stopped', 'd', 'WRITE_UNVERIFIED', 2))
+        self.assertIn('left in This Evening', entry['note'])
+        self.assertEqual(result['results'][1]['outcome'], 'not_attempted')
+
+    def test_coming_back_to_the_wrong_position_is_not_called_done(self):
+        self.fill_today()
+        real = self.edit_row
+
+        def misplaced(db, id, attributes):
+            real(db, id, attributes)
+            db.execute('UPDATE TMTask SET todayIndex=99 WHERE uuid=?', (id,))
+        self.edit_row = misplaced
+        self.assertEqual(self.apply(self.reorder('d'))['results'][0]['error']['code'], 'WRITE_UNVERIFIED')
 
     def test_asking_for_a_repeat_says_what_to_do_instead(self):
         body, _ = dispatch(self.service, 'things_change', {'steps': [create('task', 'x', fields={'repeats': 'weekly'})]})

@@ -1,6 +1,6 @@
 """One step format for every supported change, compiled to the verified single-purpose tools.
 
-A step says what to do (create, update, delete, restore), to which item, with which fields
+A step says what to do (create, update, copy, delete, restore, reorder), to which item, with which fields
 and where. Nothing here writes to Things: each compiled call goes through `dispatch`, so its
 own live checks, permission check and read-back still decide. A later step can name an item
 an earlier one creates ("ref": "trip", then "$trip"); only the ID that Things returned and
@@ -19,7 +19,7 @@ from .permissions import Permit, SessionPolicy, mutation_capability
 from .tools import dispatch, validate_call
 
 
-ACTIONS = ('create', 'update', 'copy', 'delete', 'restore')
+ACTIONS = ('create', 'update', 'copy', 'delete', 'restore', 'reorder')
 MAX_STEPS = 25
 MAX_ITEMS = 100
 MAX_DATES = 60
@@ -58,7 +58,7 @@ def is_change(steps):
 def _slots(arguments):
     """The only places that hold item IDs; a "$name" in a title or note stays plain text."""
     fields = arguments.get('fields') if isinstance(arguments.get('fields'), dict) else {}
-    for holder, keys in ((arguments, ('id', 'heading_id', 'area_id')), (fields, ('project_id', 'area_id', 'parent_id', 'in')),
+    for holder, keys in ((arguments, ('id', 'heading_id', 'area_id', 'place')), (fields, ('project_id', 'area_id', 'parent_id', 'in')),
                          (arguments.get('destination') or {}, ('id',))):
         for key in keys:
             if isinstance(holder.get(key), str) and holder[key].startswith('$'):
@@ -317,6 +317,8 @@ class Compiler:
         if type(step) is not dict or step.get('action') not in ACTIONS:
             _fail(index, f'"action" is one of {", ".join(ACTIONS)}.')
         action = step['action']
+        if action == 'reorder':
+            return self.reorder(index, step)
         if 'ids' in step:
             return self.each(index, step)
         if 'dates' in step:
@@ -393,6 +395,78 @@ class Compiler:
             _fail(index, f'"ids" is 1-{MAX_ITEMS} IDs in place of "id", for update, delete or restore.')
         shared = {key: value for key, value in step.items() if key != 'ids'}
         return [entry for id in ids for entry in self.step(index, {**shared, 'id': id})]
+
+    # reorder ------------------------------------------------------------------
+
+    def reorder(self, index, step):
+        """Put `ids` first in Today, a project or a heading, in that order, by moving as few items as possible."""
+        from .assistant import _quote
+        ids, place = step.get('ids'), step.get('in')
+        if set(step) != {'action', 'ids', 'in'} or not isinstance(ids, list) or not 1 <= len(ids) <= MAX_ITEMS or len(set(map(str, ids))) != len(ids):
+            _fail(index, f'reorder takes "ids" (1-{MAX_ITEMS} different items, first one first) and "in": "today", or a project or heading ID.')
+        today = place == 'today'
+        if not today:
+            kind, _, _ = self.item(index, place)
+            if kind not in ('project', 'heading'):
+                _fail(index, 'only Today, a project or a heading can be put in order.', 'UNSUPPORTED_OPERATION')
+            for holder in (self.library.record(place), *self.library.ancestors(self.library.record(place))):
+                self.usable(index, holder)
+                if holder.get('status'):
+                    _fail(index, 'the project is not open.', 'DESTINATION_INELIGIBLE')
+        for id in ids:
+            self.item(index, id)
+            self.usable(index, self.library.record(id))
+        now = self.library.order(place)
+        names = {record['uuid']: _quote(record['title'] or '') for record in now}
+        for id in ids:
+            if id not in names:
+                record = self.library.record(id)
+                evening = today and record.get('startBucket') and 'today' in self.library.lists(record)
+                _fail(index, f"{_quote(record['title'] or '')} is " + (
+                    'in This Evening, which keeps its own order. Move it to today in an earlier step.' if evening else
+                    'not in Today.' if today else 'not an active task directly in that project or heading. Tasks for later always come after the others.'))
+        current = [record['uuid'] for record in now]
+        wanted = [*ids, *(id for id in current if id not in ids)]
+        unsure = any(id.startswith('$') or id in self.touched for id in current)
+        if unsure and not today:
+            _fail(index, 'an earlier step changes tasks in there. Put them in order in a separate call afterwards.')
+        # Things moves an item to the top of Today, or to the end of a project; whatever is already in order at the other end stays.
+        ends = wanted[::-1] if today else wanted
+        rank = {id: number for number, id in enumerate(current[::-1] if today else current)}
+        kept = 1
+        while kept < len(ends) and rank[ends[kept - 1]] < rank[ends[kept]]:
+            kept += 1
+        moved = ids[::-1] if unsure else ends[kept:]
+        fixed = [id for id in moved if not today and self.library.record(id)['startDate'] is not None]
+        if fixed:
+            _fail(index, f'{names[fixed[0]]} has a start date and would have to move, which would also change its place in Today. '
+                  'Put it in order in Things.', 'UNSUPPORTED_OPERATION')
+        calls = []
+        for id in moved:
+            for half in ('out', 'back'):
+                kind = self.library.record(id)['kind']
+                call = Call(link_edits.ORDER, {'id': id, 'kind': kind, 'place': place, 'half': half}, later=unsure)
+                call.capability = link_edits.capability(call.tool, call.arguments)
+                calls.append(call)
+        where = 'Today' if today else self.named_place(place)
+        if len(ids) == 1:
+            summary = f'Put {names[ids[0]]} first in {where}'
+        else:
+            summary = f'Put these first in {where}, in this order:' + ''.join(f'\n• {names[id]}' for id in ids)
+        if not calls:
+            summary += ' [already so]' if len(ids) == 1 else '\n[already so]'
+        redated = [names[id] for id in moved if today and self.library.dates(self.library.record(id))['when'] != self.library.today]
+        if redated:
+            summary += f"{' ' if len(ids) == 1 else chr(10)}(start date becomes today: {', '.join(redated)})"
+        for number, id in enumerate(moved, 1):
+            record = self.library.record(id)
+            if today:
+                day = _packed(self.library.today)
+                record.update(startDate=day, start=1, todayIndexReferenceDate=day, todayIndex=min(r['todayIndex'] or 0 for r in now) - 1)
+            else:
+                record['index'] = max(r['index'] or 0 for r in now) + 1
+            self.touched.add(id)
+        return [{'step': index, 'summary': summary, 'calls': calls, 'ref': None, 'id': None}]
 
     # create -------------------------------------------------------------------
 
@@ -808,6 +882,8 @@ def prepare(service, steps):
             if call.later:
                 step['checked'] = 'when_it_runs' if len(step['calls']) == 1 or step['calls'][0].later else 'partly_now'
                 continue
+            if call.arguments.get('half') == 'back':
+                continue  # it only undoes the half just checked
             preview, failed = _run(service, call.tool, {**call.arguments, 'execution': 'preview'})
             if failed and preview.get('error', {}).get('code') == 'TIMEOUT':
                 # a preview only reads, so asking a busy Things once more is safe; writes are never retried.
@@ -863,7 +939,7 @@ def execute(service, prepared, permit_for):
             entry['outcome'] = 'not_attempted'
             continue
         if not step['calls']:
-            entry.update(outcome='unchanged', id=step['id'])
+            entry.update(outcome='unchanged', **({'id': step['id']} if step['id'] else {}))
             continue
         done, new = 0, None
         for call in step['calls']:
@@ -883,13 +959,17 @@ def execute(service, prepared, permit_for):
                 # say which part of a several-field step already happened.
                 entry.update(outcome='failed', error=body.get('error', {}), writes_done=done, writes_planned=len(step['calls']))
                 stopped = True
+                if call.arguments.get('half'):
+                    away = 'This Evening' if call.arguments['place'] == 'today' else 'Someday'
+                    entry.update(id=call.arguments['id'], note=f'The order is only partly done, and this item may have been left in {away}. '
+                                 'Look at it with things_get and tell the person.')
                 break
             done += 1
             if new is None and (call.tool.startswith('things_create_') or call.tool == link_edits.COPY):
                 new = body.get('id')
         if new is not None:
             entry['id'] = new
-        elif not stopped and 'id' in step['calls'][0].arguments:
+        elif not stopped and step['id'] and 'id' in step['calls'][0].arguments:
             entry['id'] = arguments['id']
         if not stopped:
             entry['outcome'] = 'verified'

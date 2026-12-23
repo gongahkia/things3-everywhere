@@ -48,7 +48,7 @@ FIND = definition(
         'last_activity': {**RANGE, 'description': 'Latest edit or completion of the item or anything inside it. Good for finding quiet projects.'},
         'count_by': {'enum': list(f.GROUPS), 'description': 'Return counts per value (dates: per day) instead of rows. An '
                      'item with several tags counts under each; tag counts leave out inherited and nested tags.'},
-        'sort': {'enum': list(f.SORTS), 'default': 'position', 'description': "position is Things' own order."},
+        'sort': {'enum': list(f.SORTS), 'default': 'position', 'description': "position is Things' own order; with list=today, the order of Today."},
         'descending': {'type': 'boolean', 'default': False},
         'limit': {'type': 'integer', 'minimum': 1, 'maximum': f.MAX_LIMIT, 'default': 50},
         'offset': {'type': 'integer', 'minimum': 0, 'maximum': f.MAX_ROWS, 'default': 0,
@@ -70,12 +70,13 @@ STEP = object_schema({
     'type': {'enum': ['task', 'project', 'area', 'tag'], 'description': 'For create.'},
     'id': {**TARGET, 'description': 'For update, copy, delete, restore: an item ID, or "$name" from an earlier ref.'},
     'ids': {'type': 'array', 'minItems': 1, 'maxItems': MAX_ITEMS, 'uniqueItems': True, 'items': TARGET,
-            'description': 'Instead of id: do the same to each of these.'},
+            'description': 'Instead of id: do the same to each of these. For reorder: what comes first, in order.'},
     'ref': {'type': 'string', 'pattern': '^[A-Za-z][A-Za-z0-9_-]{0,39}$',
             'description': 'For create and copy: a name later steps can use as "$name".'},
     'in': {'anyOf': [TARGET, {'type': 'null'}],
            'description': 'Where to create it or move it: a project, area, heading or parent tag ID, '
-                          '"$name", or "inbox" (also takes a task out of a project). null takes an item out of its area.'},
+                          '"$name", or "inbox" (also takes a task out of a project). null takes an item out of its area. '
+                          'For reorder: "today", or a project or heading ID.'},
     'fields': {'type': 'object', 'additionalProperties': False, 'minProperties': 1, 'properties': {
         'title': {'type': 'string', 'minLength': 1, 'maxLength': 500},
         'notes': {'type': 'string', 'maxLength': 20000, 'description': 'Replaces existing notes; "" clears.'},
@@ -113,7 +114,8 @@ CHANGE = definition(
     'Things; it stops at the first problem and reports what was done. If an outcome is uncertain, look with '
     'things_get before trying again. delete moves to the Trash and restore puts it back. '
     'Not possible here, so tell the person to do it in Things: changing a repeating schedule (its copies can be changed like any task), '
-    'reordering items, adding or changing headings in an existing project, deleting areas or tags. '
+    'adding or changing headings in an existing project, deleting areas or tags. '
+    'reorder puts ids first, in the given order, in Today, a project or a heading ("in"); the rest keep their order. '
     'copy duplicates a task, or a project with everything in it, including what is already completed, then applies fields and in to the copy. '
     'Things lets nobody else create a repeating task: either use dates for a fixed run of separate tasks, or create one task, '
     'and ask the person to select it in Things and choose Items > Repeat (things_show_item, where you have it, opens it for them). '

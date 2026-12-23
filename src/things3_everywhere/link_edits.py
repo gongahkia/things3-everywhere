@@ -1,7 +1,7 @@
 """Edits of existing items that Things' scripting cannot do, through its links and the person's token.
 
-Two general operations stand behind `things_change`: change one part of an item (its start, its
-checklist or its place) and copy an item. Each is one dispatch, never retried. The item is then read
+Three general operations stand behind `things_change`: change one part of an item (its start, its
+checklist or its place), copy an item, and move an item to one end of its list by a step out and back. Each is one dispatch, never retried. The item is then read
 back from the local store: the asked part must be right and everything else must be as it was.
 """
 from dataclasses import dataclass, field
@@ -14,8 +14,8 @@ from . import json_creation as jc, link_token, validation as v
 from .errors import BridgeError
 from .url_creation import AddAttempt, CallbackAddress
 
-EDIT, COPY = 'link_edit', 'link_copy'
-TOOLS = (EDIT, COPY)
+EDIT, COPY, ORDER = 'link_edit', 'link_copy', 'link_order'
+TOOLS = (EDIT, COPY, ORDER)
 STATUS = {'open': 0, 'canceled': 2, 'completed': 3}
 KINDS = {'task': 0, 'project': 1}
 COMMANDS = ('update', 'update-project', 'json')
@@ -118,7 +118,8 @@ def validate(tool, arguments):
 def capability(tool, arguments):
     if tool == COPY:
         return 'create_projects' if arguments['kind'] == 'project' else 'create_tasks'
-    part, project = next(iter(arguments['fields'])), arguments['kind'] == 'project'
+    project = arguments['kind'] == 'project'
+    part = 'when' if tool == ORDER else next(iter(arguments['fields']))
     return {'when': 'edit_projects' if project else 'schedule_tasks', 'checklist': 'edit_tasks', 'in': 'move_tasks'}[part]
 
 
@@ -245,6 +246,52 @@ def edit(service, id, kind, fields, execution):
     return {'outcome': 'verified', 'id': id}
 
 
+def order(service, id, kind, place, half, execution):
+    """Half of a move to one end of a list. Things offers no way to set a position, but an item that comes
+    back from This Evening is first in Today, and a task that comes back from Someday is last in its project.
+    """
+    from .find import Library
+    observer, today, out = service._native(), place == 'today', half == 'out'
+
+    def look():
+        with observer.snapshot() as db:
+            before = _state(db, id)
+            if out:
+                ready = id in [r['uuid'] for r in Library(db).order(place)] and (today or before['startDate'] is None)
+            else:
+                ready = before['status'] == 0 and (before['startBucket'] == 1 if today else before['start'] == 2 and before['startDate'] is None)
+        if before['type'] != KINDS[kind] or not ready:
+            raise BridgeError('TASK_STATE_CHANGED', 'The item is no longer where it was in this list. Read the list again.')
+        return before
+    before = look()
+    if execution != 'execute':
+        return {'outcome': 'preview', 'execution_blockers': []}
+    service.policy.require(execution)
+    packed = before['reminderTime']
+    clock = '' if packed is None or not today else f'@{packed >> 26:02d}:{packed >> 20 & 63:02d}'
+    when = (('evening' if out else 'today') if today else ('someday' if out else 'anytime')) + clock
+    after = {**before, **_start(before, when)}
+
+    def check():
+        if look() != before:
+            raise BridgeError('TASK_STATE_CHANGED', 'The item changed in Things just now. Read it again.')
+
+    def landed(db):
+        if _state(db, id) != after:
+            return False
+        if out:
+            return True
+        found = Library(db).order(place)
+        return bool(found) and found[0 if today else -1]['uuid'] == id
+    data = [{'type': 'project' if kind == 'project' else 'to-do', 'operation': 'update', 'id': id,
+             'attributes': {'when': date.today().isoformat() + clock if when.startswith('today@') else when}}]
+    unconfirmed = send(service, 'json', {'data': json.dumps(data)}, capability(ORDER, {'kind': kind}), check)
+    if not _settled(observer, landed):
+        raise unconfirmed or BridgeError('WRITE_UNVERIFIED', 'Things accepted the move, but the item is not where it should be. '
+                                         'Look at the list before trying again.', outcome='accepted_unverified', affected_id=id)
+    return {'outcome': 'verified', 'id': id}
+
+
 def _picture(db, id):
     """Everything a copy must share with its original: place, content and all it holds, without IDs."""
     def one(row):
@@ -303,7 +350,7 @@ def run(service, tool, arguments):
     try:
         validate(tool, arguments)
         with service._writes:
-            return (edit if tool == EDIT else copy)(service, **arguments), False
+            return {EDIT: edit, COPY: copy, ORDER: order}[tool](service, **arguments), False
     except BridgeError as error:
         return {'error': error.public()}, True
     except Exception:

@@ -111,6 +111,25 @@ Two ways round it:
   approval. It suits a fixed run, such as eight weeks of practice.
 - Create one task, then choose Items > Repeat in Things.
 
+## Putting items in order
+
+`{"action": "reorder", "in": "today", "ids": ["<first>", "<second>"]}` puts those items
+first, in that order. The rest keep theirs. `in` is `today`, or a project or heading ID.
+
+Things has no working command for this. Its hidden `reorder to dos in` command reports
+success and changes nothing on the build this was tried on. So the bridge uses two ordinary
+moves for each item that has to change place, one at a time, and reads each back:
+
+- **Today:** to This Evening and back, which puts it on top. Reminders are kept. An
+  overdue item's start date becomes today, and the approval says so.
+- **Project or heading:** to Someday and back, which puts it last. To put one task first,
+  every task before it has to move behind it. Tasks scheduled for later or in Someday are
+  not part of the order. A task that starts today is never moved this way, because that
+  would also change Today.
+
+If something interrupts it halfway, the result names the item that may still be in This
+Evening or Someday. It needs the Things link token.
+
 ## Limits
 
 One call takes 25 steps, 100 items and 200 separate writes. `things_find` returns
@@ -118,8 +137,8 @@ up to 200 rows at a time; pages are separate reads, so a change in between can s
 them. Each item is checked in Things on its own, about
 a second or two each, so a hundred items take a few minutes. Both need a [reviewed Things build](build-review.md).
 
-These are not possible: adding or changing headings in an existing project, reordering
-items, changing a repeating schedule, deleting areas or tags, and taking a tag out of its
+These are not possible: adding or changing headings in an existing project, putting
+the Inbox, an area or This Evening in order, changing a repeating schedule, deleting areas or tags, and taking a tag out of its
 parent.
 
 ## The older tools

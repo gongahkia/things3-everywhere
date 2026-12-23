@@ -91,8 +91,13 @@ A repeating task has two parts: its schedule, and a copy for each time it is due
 or change it for this time only, use the ID of the row with `"repeat_role": "copy"`. The
 schedule itself can only be changed in Things.
 
-Things or the bridge does not allow: adding headings to an existing project, putting
-items in a different order, changing a repeating schedule, deleting areas or tags, and taking a
+`{"action": "reorder", "in": "today", "ids": [...]}` puts those items first, in that order, and
+leaves the rest as they were. `in` is `today`, or the ID of a project or heading. See the
+current order with `list: "today"`. Each item takes a few seconds, and in a long project
+everything after the ones you name may have to move, so name only what matters.
+
+Things or the bridge does not allow: adding headings to an existing project, putting the
+Inbox, an area or This Evening in a different order, changing a repeating schedule, deleting areas or tags, and taking a
 tag out of its parent. Tell the person to do those in Things.
 
 If the answer is `TOKEN_MISSING`, the change needs the Things link token. The person adds
