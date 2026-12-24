@@ -188,15 +188,15 @@ changes task data. Each UI action needs explicit user intent.
 ## Reproducible verification
 
 ```sh
-mkdir -p .local/release-v0.1.0
+mkdir -p .local/release-v1.0.0
 .venv/bin/python scripts/verify_release.py \
-  --output .local/release-v0.1.0/verification.json \
-  --manifest .local/release-v0.1.0/declarations.json
-uv build --out-dir .local/release-v0.1.0/dist
+  --output .local/release-v1.0.0/verification.json \
+  --manifest .local/release-v1.0.0/declarations.json
+uv build --out-dir .local/release-v1.0.0/dist
 .venv/bin/python scripts/check_installation.py \
-  --sdist .local/release-v0.1.0/dist/things3_everywhere-0.1.0.tar.gz \
-  --wheel .local/release-v0.1.0/dist/things3_everywhere-0.1.0-py3-none-any.whl \
-  --output .local/release-v0.1.0/installation.json
+  --sdist .local/release-v1.0.0/dist/things3_everywhere-1.0.0.tar.gz \
+  --wheel .local/release-v1.0.0/dist/things3_everywhere-1.0.0-py3-none-any.whl \
+  --output .local/release-v1.0.0/installation.json
 ```
 
 The release verifier runs the full suite, all 18 synthetic MCP checkers,
