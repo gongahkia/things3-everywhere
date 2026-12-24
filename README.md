@@ -7,29 +7,21 @@
 <img src="./asset/logo/icon.png" width="50%" alt="Things3 Everywhere mascot, a 3D Things tray running in orange sneakers and white gloves">
 </p>
 
-A local CLI and [Model Context Protocol (MCP) server](https://modelcontextprotocol.io/docs/getting-started/intro) for [Things 3](https://culturedcode.com/things/) on macOS.
-
-## Rationale
-
-Halfway through a code review, you spot a database migration that needs a second look. Before adding a reminder, you want to know if it’s already in Things.
-
-With `Things3 Everywhere`, you can search from the terminal or ask your coding agent to check. Look up the deadline if the task exists, or preview a new Inbox item if it doesn’t.
-
-The bridge talks directly to Things on your Mac. You don’t need a custom Shortcut or a hosted service.
+Local CLI and [Model Context Protocol (MCP) server](https://modelcontextprotocol.io/docs/getting-started/intro) for [Things 3](https://culturedcode.com/things/) on MacOS.
 
 ## Stack
 
-* *Runtime* · [Python 3.11+](https://www.python.org/)
-* *Automation* · [AppleScript](https://culturedcode.com/things/support/articles/2803572/) and the [Things URL scheme](https://culturedcode.com/things/support/articles/2803573/)
-* *MCP* · [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) over stdio
-* *Package management* · [uv](https://docs.astral.sh/uv/)
+* *Runtime*: [Python 3.11+](https://www.python.org/)
+* *Automation*: [AppleScript](https://culturedcode.com/things/support/articles/2803572/), [Things URL scheme](https://culturedcode.com/things/support/articles/2803573/)
+* *MCP*: [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk)
+* *Package management*: [uv](https://docs.astral.sh/uv/)
 
 ## Usage
 
 > [!NOTE]
-> Open Things 3 on your Mac and install Python 3.11+ and a recent version of [uv](https://docs.astral.sh/uv/getting-started/installation/). **Every write needs your approval.** Reads and previews don’t.
+> `Things3 Everywhere` needs Things 3 *(duh)*, Python 3.11+ and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-1. Clone the repository and run setup. The first setup call checks prerequisites. `--apply` installs the locked dependencies in `.venv`, checks the installed Things dictionary and runs a synthetic MCP check.
+1. Clone the repository and run setup.
 
 ```sh
 git clone https://github.com/gongahkia/things3-everywhere
@@ -40,7 +32,7 @@ export THINGS_ALLOW_WRITES=false
 .venv/bin/things3-everywhere health --compact
 ```
 
-2. Read a summary of Today and preview an Inbox task. macOS may ask for Automation permission on this first live read.
+2. Read a summary of Today and preview an Inbox task.
 
 ```sh
 .venv/bin/things3-everywhere call things_today --summary </dev/null
@@ -48,9 +40,7 @@ printf '%s\n' '{"fields":{"title":"Review the database migration"},"execution":"
   .venv/bin/things3-everywhere call things_create_task --summary
 ```
 
-`--summary` prints counts and outcomes. It doesn’t limit what the CLI reads. For example, `things_get_task` reads notes by default unless you set `include_notes` to `false`.
-
-3. Set up Touch ID approval, once. This builds a small helper with the Xcode command line tools. Without it, changes need a client that can show an approval form. Step 1 locked this Terminal window to read-only; `unset` lifts that.
+3. Set up Touch ID approval once.
 
 ```sh
 unset THINGS_ALLOW_WRITES
@@ -59,7 +49,7 @@ unset THINGS_ALLOW_WRITES
 
 ### Connect an assistant
 
-Pick the first row your assistant supports. Your client may send the tasks it reads to its model provider.
+`Things3 Everywhere` currently supports the below assistants.
 
 | Your assistant | How it connects |
 | --- | --- |
