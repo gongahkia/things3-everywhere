@@ -1,5 +1,5 @@
-[![Things3 Everywhere v0.1.0 in development](https://img.shields.io/badge/Things3_Everywhere_v0.1.0-in_development-blue)](./docs/release-readiness.md)
-[![Offline checks on Linux and macOS](https://img.shields.io/badge/offline_checks-Linux_%7C_macOS-555?logo=githubactions&logoColor=white)](https://github.com/gongahkia/things3-everywhere/actions/workflows/offline.yml)
+[![Things3 Everywhere v1.0.0, done](https://img.shields.io/badge/Things3_Everywhere_v1.0.0-done-brightgreen)](https://github.com/gongahkia/things3-everywhere/releases/latest)
+[![CI/CD status](https://img.shields.io/github/actions/workflow/status/gongahkia/things3-everywhere/offline.yml?branch=main&label=CI%2FCD&logo=githubactions&logoColor=white)](https://github.com/gongahkia/things3-everywhere/actions/workflows/offline.yml)
 
 # `Things3 Everywhere`
 
@@ -149,26 +149,13 @@ export THINGS_ALLOW_WRITES=false
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    subgraph Mac["Your Mac"]
-        Terminal[Terminal] --> CLI[Things3 Everywhere CLI]
-        Agent[Claude, Codex or another MCP client] <-->|MCP over stdio| Server[MCP server]
-        Files[File-only assistant] <-->|Shared folder| CLI
-        CLI --> Service[Shared Things service]
-        Server --> Service
-        Service -->|Read and verify| Script[AppleScript]
-        Service -->|Preview| Draft[Proposed task]
-        Service -.->|Touch ID or client approval| Create[Approved change]
-        Create -->|Edits, deletes and Inbox tasks| Script
-        Create -->|New items in projects or Areas| URL[Things URL scheme]
-        Script <--> Things[Things 3]
-        URL --> Things
-    end
-```
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./asset/architecture/architecture-dark.svg">
+<img src="./asset/architecture/architecture-light.svg" width="100%" alt="How Things3 Everywhere works on your Mac. MCP apps such as Claude and Codex, the terminal, and file-only apps such as Muse connect to it. Reads from Things 3 need no approval. Changes are previewed, approved by you with Touch ID or your app's form, written to Things 3, then read back to confirm.">
+</picture>
 
 MCP clients see [six general tools](./docs/general-tools.md) by default. Underneath, schema `tranche39.2` has [35 tools and 75 operation descriptors](./docs/mac-setup.md#tool-contract). This checkout still needs [Mac and client verification](./docs/release-readiness.md).
 
 Writes default to a preview. To run them, approve each change, or a short session, with [Touch ID](./docs/permissions.md#touch-id-approval) or your client’s [approval form](./docs/permissions.md). If the outcome is uncertain, [check the exact task ID in Things](./docs/mac-setup.md#write-safety) before retrying.
 
-You can create, edit, schedule, copy, complete, delete and put back tasks and projects. Some edits, such as ticking a checklist item, need [your Things token](./docs/general-tools.md#edits-that-need-the-things-token). Edits check the local Things database first, refuse repeating tasks, and run only on a [reviewed Things build](./docs/build-review.md). Deleting moves items to Things’ Trash.
+You can create, edit, schedule, copy, complete, delete and put back tasks and projects. Some edits, such as ticking a checklist item, need [your Things token](./docs/general-tools.md#edits-that-need-the-things-token). Edits check the local Things database first, never change a [repeating schedule](./docs/general-tools.md), and run only on a [reviewed Things build](./docs/build-review.md). Deleting moves items to Things’ Trash.

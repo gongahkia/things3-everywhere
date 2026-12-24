@@ -7,7 +7,7 @@ Things 3 and the locked Python dependencies, configure an MCP client with the
 absolute launcher path, and grant normal Automation access when needed.
 
 A local bridge to Things 3 through supported automation interfaces. Version
-`0.1.0` provides a reusable Python adapter, a CLI, and a local stdio MCP server for Codex.
+`1.0.0` provides a reusable Python adapter, a CLI, and a local stdio MCP server for Codex.
 It is not an independent task manager or an official Cultured Code product.
 
 **New MCP connections start Interactive by default.** Reads and previews run
