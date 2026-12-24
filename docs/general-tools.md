@@ -2,7 +2,7 @@
 
 `things_find`, `things_get` and `things_change` are meant to be enough for any
 request Things can carry out, including ones nobody planned for. They are the
-default over [MCP](../README.md#mcp), and also work on the
+default over [MCP](mcp-assistants.md), and also work on the
 [command line](command-line-assistants.md) and through a
 [shared folder](shared-folder-assistants.md).
 

@@ -53,7 +53,7 @@ unset THINGS_ALLOW_WRITES
 
 | Your assistant | How it connects |
 | --- | --- |
-| Loads local MCP servers, such as Claude Code, Claude Desktop and Codex | [MCP](#mcp) |
+| Loads local MCP servers, such as Claude Code, Claude Desktop and Codex | [MCP](./docs/mcp-assistants.md) |
 | Runs commands on your Mac | [Command line](./docs/command-line-assistants.md) |
 | Only reads and writes files, such as the Muse Mac app | [Shared folder](./docs/shared-folder-assistants.md) |
 
