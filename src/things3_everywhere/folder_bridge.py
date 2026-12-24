@@ -24,6 +24,7 @@ from time import sleep, time
 from . import assistant, link_token
 from .errors import BridgeError, unexpected_error
 from .local_approval import DEFAULT_SESSION_MINUTES, ROOT, Approvals, iso
+from .native_observer import wait_for_access
 from .core_tools import NEW
 from .tools import dispatch
 from .watch_log import Log, open_file, overloaded, watching
@@ -91,13 +92,14 @@ def check_folder(path):
 
 
 class FolderBridge:
-    def __init__(self, folder, service, approvals=None, clock=time, say=lambda line: None, log=None, wakes=False):
+    def __init__(self, folder, service, approvals=None, clock=time, say=lambda line: None, log=None, wakes=False, access=None):
         """service(read_only=bool) returns a fresh service for one request."""
         self.path = check_folder(folder)
         self.service, self.clock = service, clock
         self.log = log or Log(say, clock=clock)
         self.ignored, self.approved, self.number = set(), None, 0
         self.told = None
+        self.access, self.readable, self.denied = access, access is None, False
         self.wakes = wakes  # macOS starts the bridge again when a request appears
         self.approvals = approvals or Approvals()
         self.approvals.notice = self._noticed
@@ -325,6 +327,16 @@ class FolderBridge:
         self.log.line('good', 'Session started: changes it covers will not ask again. End it early with: things3-everywhere session end')
         return {'status': 'done', **started}
 
+    def _allowed(self):
+        """Before the first request: macOS may ask the person whether this program may read Things."""
+        if not self.readable:
+            try:
+                self.access(lambda: self.log.line('wait', 'macOS is asking whether Python may access data from other apps. Click Allow.'))
+            except BridgeError as error:
+                self.denied = error.code == 'DATA_ACCESS_DENIED'
+                raise
+            self.readable = True
+
     def _answer(self, request):
         if not isinstance(request, dict) or len(set(request) & {'reads', 'steps', 'session'}) != 1:
             raise BridgeError('INVALID_INPUT', SHAPE)
@@ -378,6 +390,7 @@ class FolderBridge:
                                            'If this never changes, do not send it again; ask the person to check Things.'}))
                 self.busy = True
                 self.beat('working')
+                self._allowed()
                 body = self._answer(request)
             except BridgeError as error:
                 body = {'status': 'failed', 'error': error.public()}
@@ -405,7 +418,7 @@ def _stop(*_):
 
 
 def watch(folder, service, *, say, interval=1.0, verbose=False, color=False, log_file=None, idle=None, wakes=False):
-    """`idle`: minutes without a request after which to stop. macOS starts it that way, so it must leave the
+    """`idle`: minutes without a request after which to stop, or 0 for never. macOS starts it that way, so it must leave the
     folder untouched when nothing is waiting: its own changes there would start it again, without end."""
     path = check_folder(folder)
     if idle is not None and not any(REQUEST.fullmatch(name) for name in os.listdir(path)):
@@ -413,7 +426,7 @@ def watch(folder, service, *, say, interval=1.0, verbose=False, color=False, log
     if idle is not None and watching(path):
         return {'outcome': 'already_watching'}  # one the person opened; it answers
     log = Log(say, verbose=verbose, color=color, file=open_file(log_file, folder) if log_file else None)
-    bridge = FolderBridge(folder, service, log=log, wakes=wakes)
+    bridge = FolderBridge(folder, service, log=log, wakes=wakes, access=wait_for_access)
     # closing the Terminal window must also remove the answers.
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, _stop)
@@ -429,7 +442,10 @@ def watch(folder, service, *, say, interval=1.0, verbose=False, color=False, log
             while True:
                 if bridge.poll():
                     last = time()
-                if idle is not None and time() - last > idle * 60:
+                if bridge.denied and wakes:
+                    log.line('note', 'Stopped. The next request starts it again, and macOS asks again.')
+                    return {'outcome': 'access_denied'}  # macOS keeps a refusal for as long as this process runs
+                if idle and time() - last > idle * 60:
                     log.line('note', f'Stopped after {idle} quiet minutes. The next request starts it again.' if wakes else f'Stopped after {idle} quiet minutes.')
                     return {'outcome': 'idle'}
                 sleep(interval)

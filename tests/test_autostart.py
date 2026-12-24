@@ -6,6 +6,7 @@ import plistlib
 import subprocess
 import sys
 import unittest
+from unittest.mock import Mock, patch
 
 from things3_everywhere.autostart import Autostart
 from things3_everywhere.errors import BridgeError
@@ -45,7 +46,7 @@ class AutostartTests(unittest.TestCase):
         self.assertEqual(self.auto.on(self.folder)['autostart'], 'on')
         job = plistlib.loads(self.auto.plist.read_bytes())
         self.assertEqual(job['WatchPaths'], [str(self.folder)])
-        self.assertEqual(job['ProgramArguments'][:6], [sys.executable, '-m', 'things3_everywhere.cli', 'watch', '--idle', '10'])
+        self.assertEqual(job['ProgramArguments'][:6], [sys.executable, '-m', 'things3_everywhere.cli', 'watch', '--idle', '0'])
         self.assertIn('kickstart', self.asked)
         self.assertEqual(job['EnvironmentVariables'], {'THINGS_ALLOW_WRITES': 'false'})
         self.assertFalse({'KeepAlive', 'RunAtLoad', 'StartInterval'} & set(job), 'it only ever runs for a request')
@@ -101,7 +102,7 @@ class AutostartTests(unittest.TestCase):
         (box / 'request-a.json').write_text('{}')
         code = ('import sys; from unittest.mock import patch; from things3_everywhere import cli, folder_bridge; '
                 'folder_bridge.watch = lambda *a, say, **k: (say("Buy milk"), {"outcome": "idle"})[1]; '
-                'sys.argv = ["x", "watch", "--idle", "1", *sys.argv[1:]]; cli.main()')
+                'sys.argv = ["x", "watch", "--idle", "0", *sys.argv[1:]]; cli.main()')
         for extra, shown in ((['--log', str(self.home / 'w.log')], False), ([], True)):
             process = subprocess.run([sys.executable, '-c', code, *extra, str(box)], capture_output=True, text=True, timeout=60, check=False)
             self.assertEqual((process.returncode, 'milk' in process.stderr), (0, shown), process.stderr)
@@ -127,6 +128,18 @@ class AutostartTests(unittest.TestCase):
         before = self.folder.stat().st_mtime_ns, sorted(p.name for p in self.folder.iterdir())
         self.assertEqual(watch(self.folder, None, say=lambda line: None, idle=1), {'outcome': 'nothing_waiting'})
         self.assertEqual((self.folder.stat().st_mtime_ns, sorted(p.name for p in self.folder.iterdir())), before)
+
+    def test_a_refusal_ends_it_so_that_macos_can_ask_again_but_quiet_does_not(self):
+        (self.folder / 'request-a.json').write_text('{"reads": [{"tool": "things_inbox"}]}')
+        refuse = Mock(side_effect=BridgeError('DATA_ACCESS_DENIED', 'no'))
+        with patch('things3_everywhere.folder_bridge.wait_for_access', refuse), patch('things3_everywhere.folder_bridge.signal.signal'):
+            self.assertEqual(watch(self.folder, None, say=lambda line: None, idle=0, wakes=True), {'outcome': 'access_denied'})
+        self.assertEqual(self.state(), 'asleep')
+        (self.folder / 'request-a.json').write_text('{')
+        clock = iter(range(0, 10**9, 10**6))
+        with patch('things3_everywhere.folder_bridge.time', lambda: next(clock)), patch('things3_everywhere.folder_bridge.signal.signal'), \
+                patch('things3_everywhere.folder_bridge.sleep', side_effect=[None, None, KeyboardInterrupt]):
+            self.assertEqual(watch(self.folder, None, say=lambda line: None, idle=0, wakes=True), {'outcome': 'stopped_watching'})
 
     def test_a_running_watch_updates_its_status_without_changing_the_folder(self):
         now = [1_000_000.0]

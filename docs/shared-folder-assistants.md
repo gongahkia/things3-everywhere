@@ -64,8 +64,11 @@ request appears:
 .venv/bin/things3-everywhere autostart off
 ```
 
-- The bridge answers what is waiting and stops after 10 minutes without a request. Answers
-  are removed then, as usual. The first answer after a pause takes longer.
+- The first request after you log in starts the bridge, which then stays on until you log
+  out, so later answers are quick.
+- **When it starts, macOS asks whether Python may access data from other apps. Click
+  Allow.** macOS forgets the answer when the bridge stops, which is why it stays on. The
+  request waits up to two minutes for you.
 - **Anything that can write to the folder can then read your tasks whenever you are logged
   in**, not only while you have `watch` open. Changes still need Touch ID.
 - There is no Terminal to look at, so the [detailed log](#more-detail-for-finding-faults)
@@ -76,7 +79,8 @@ request appears:
   locked with `THINGS_ALLOW_WRITES` or `THINGS_PERMISSION_PROFILE` when you turn it on, they
   stay locked.
 - Turn it on again if you move the bridge or the folder. Stop an open `watch` first.
-- macOS may ask once to let Python use the folder or Things. Allow it, then turn it on again.
+- If turning it on fails and macOS asked to let Python use the folder, allow it and turn it
+  on again.
 
 You can still run `watch` yourself in the meantime.
 

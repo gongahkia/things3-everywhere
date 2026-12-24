@@ -233,7 +233,7 @@ def main():
     watch.add_argument("folder", help="An existing folder made only for the assistant.")
     watch.add_argument("-v", "--verbose", action="store_true", help="Also show the setup, timings, item IDs and error details.")
     watch.add_argument("--check", action="store_true", help="Check everything this route needs, say how to fix faults, and stop.")
-    watch.add_argument("--idle", type=int, metavar="MINUTES", choices=range(1, 1441), help="Stop after this many minutes without a request; do nothing if none is waiting.")
+    watch.add_argument("--idle", type=int, metavar="MINUTES", choices=range(0, 1441), help="Do nothing if no request is waiting; otherwise stop after this many minutes without one (0: never).")
     watch.add_argument("--log", metavar="FILE", help="Also add the detailed log to this file, without task names, for finding faults.")
     auto = subcommands.add_parser("autostart", help="Let macOS start watch when a request appears in the assistant's folder.")
     auto_commands = auto.add_subparsers(dest="autostart_action", required=True)
@@ -284,7 +284,7 @@ def main():
                 return live_service(read_only=True) if read_only else live_service(mcp=True)
 
             # started by macOS, stderr is a file, and what is shown here names tasks; --log has it without them.
-            unattended = args.idle and args.log and not sys.stderr.isatty()
+            unattended = args.idle is not None and args.log and not sys.stderr.isatty()
 
             def say(line):
                 if not unattended:

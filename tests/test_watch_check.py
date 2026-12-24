@@ -24,9 +24,11 @@ class CheckTests(unittest.TestCase):
         self.things = {'detected': True, 'build': '1', 'existing_task_build_reviewed': True}
         self.profile, self.reply, self.data_error, self.saved = None, (0, '3\n', ''), None, True
         self.busy = None
+        self.auto = SimpleNamespace(status=lambda: {'autostart': 'off'}, wakes=lambda folder: False, errors='errors.log')  # never this Mac's own
         self.approval = {'helper_installed': True, 'key': 'ready', 'session': 'none'}
         for target, name, stand_in in ((link_token, 'saved', lambda: self.saved), (local_approval, 'status', lambda: self.approval),
-                                       (watch_check, 'overloaded', lambda: self.busy)):
+                                       (watch_check, 'overloaded', lambda: self.busy),
+                                       (watch_check, 'Autostart', lambda: self.auto)):
             patcher = patch.object(target, name, stand_in)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -100,6 +102,15 @@ class CheckTests(unittest.TestCase):
         said, result, failed = self.check()
         self.assertFalse(failed)
         self.assertIn('load 36 on 8 cores', said)
+
+    def test_automatic_starting_is_reported(self):
+        for state, wakes, problems, part in (('on', True, 0, 'asleep; a request starts it'), ('on', False, 0, 'for another folder'),
+                                             ('broken', False, 1, 'not loaded by macOS'), ('failing', False, 1, 'errors.log')):
+            with self.subTest(state=state, wakes=wakes):
+                self.auto.status, self.auto.wakes = lambda state=state: {'autostart': state}, lambda folder, wakes=wakes: wakes
+                said, result, _ = self.check()
+                self.assertEqual(result['problems'], problems)
+                self.assertIn(part, said)
 
     def test_files_are_counted_but_never_named(self):
         (self.folder / 'request-ring.json').write_text('{}')

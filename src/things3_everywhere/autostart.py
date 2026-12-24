@@ -1,7 +1,7 @@
 """Lets macOS start `watch` when a file appears in the assistant's folder, and only then.
 
 One launchd job for one folder. It holds no task data and runs nothing until the folder changes;
-`watch --idle` then answers what is waiting and stops itself after some quiet minutes.
+`watch --idle 0` then answers what is waiting and stays on until logout.
 """
 
 import os
@@ -17,7 +17,7 @@ from .errors import BridgeError
 LABEL = 'com.things3everywhere.watch'
 AGENTS = Path('~/Library/LaunchAgents').expanduser()
 LOG = Path('~/Library/Logs/things3-everywhere-watch.log').expanduser()
-IDLE_MINUTES = 10
+IDLE_MINUTES = 0  # stay on until logout: macOS asks again to let Python read Things each time it starts
 START_SECONDS = 60  # macOS may first ask the person to let Python use the folder
 # A lock set where the person turns this on must also hold when macOS starts it.
 CARRIED = ('THINGS_ALLOW_WRITES', 'THINGS_PERMISSION_PROFILE', 'THINGS_APP_PATH', 'THINGS_TOOLSET')

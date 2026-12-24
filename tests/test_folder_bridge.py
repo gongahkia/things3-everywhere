@@ -282,6 +282,39 @@ class FolderBridgeTests(unittest.TestCase):
                 (folder / name).write_text('x')
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ['.mine', 'START-HERE.md', 'tools.json'])
 
+    def test_the_first_request_waits_for_macos_to_be_answered(self):
+        asked = []
+
+        def access(waiting):
+            asked.append(1)
+            if len(asked) == 1:
+                raise BridgeError('DATA_ACCESS_WAITING', 'nobody answered')
+            waiting()
+        self.bridge.access, self.bridge.readable = access, False
+        read = {'steps': [BUY], 'preview': True}
+        self.assertEqual(self.ask(read)['error']['code'], 'DATA_ACCESS_WAITING')
+        for name in ('b', 'c'):
+            self.assertEqual(self.ask(read, name=name)['status'], 'done')
+        self.assertEqual(len(asked), 2, 'not asked again once allowed')
+        self.assertIn('Click Allow', ''.join(self.lines))
+
+    def test_macos_access_is_allowed_refused_or_still_waiting(self):
+        from threading import Event
+        from unittest.mock import patch
+        from things3_everywhere import native_observer as native
+        said, answered = [], Event()
+        self.addCleanup(answered.set)
+        native.wait_for_access(lambda: said.append(1), self.folder)
+        native.wait_for_access(lambda: said.append(1), self.folder / 'missing')
+        self.assertEqual(said, [])
+        with patch.object(native.os, 'listdir', side_effect=PermissionError), self.assertRaises(BridgeError) as caught:
+            native.wait_for_access(group=self.folder)
+        self.assertEqual(caught.exception.code, 'DATA_ACCESS_DENIED')
+        with patch.object(native, 'ACCESS_SECONDS', 0.05), patch.object(native.os, 'listdir', side_effect=lambda path: answered.wait(20)), \
+                self.assertRaises(BridgeError) as caught:
+            native.wait_for_access(lambda: said.append(1), self.folder)
+        self.assertEqual((caught.exception.code, said), ('DATA_ACCESS_WAITING', [1]))
+
     def test_a_misnamed_request_is_explained_once(self):
         (self.folder / 'inbox.json').write_text('{}')
         for _ in range(3):

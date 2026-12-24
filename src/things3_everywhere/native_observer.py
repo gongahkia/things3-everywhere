@@ -1,6 +1,7 @@
 """Build-scoped, read-only inspection of exact identities in the local Things store."""
 
 from contextlib import closing, contextmanager
+import os
 from pathlib import Path
 import plistlib
 import sqlite3
@@ -83,6 +84,36 @@ def _answered(look, seconds=None):
     if error is not None:
         raise error
     return result
+
+
+ACCESS_SECONDS = 120  # long enough to notice and answer macOS's question
+
+
+def wait_for_access(waiting=lambda: None, group=None):
+    """Returns once macOS lets this process read Things. macOS remembers the answer only until the process ends."""
+    group = group or Path.home() / "Library/Group Containers" / GROUP
+
+    def look():
+        try:
+            os.listdir(group)
+        except PermissionError:
+            return False
+        except OSError:
+            pass  # not a privacy matter: the read itself says what is wrong
+        return True
+    answers = []
+    asking = Thread(target=lambda: answers.append(look()), daemon=True)
+    asking.start()
+    asking.join(min(3, ACCESS_SECONDS))
+    if not answers:
+        waiting()
+        asking.join(ACCESS_SECONDS)
+    if not answers:
+        raise BridgeError('DATA_ACCESS_WAITING', 'macOS asked whether Python may access data from other apps, and nobody answered in time. '
+                          'Ask the person to click Allow on their Mac, then send the request again.')
+    if not answers[0]:
+        raise BridgeError('DATA_ACCESS_DENIED', 'macOS was told not to let the bridge read Things. '
+                          'If that was a mistake, send the request again and ask the person to click Allow.')
 
 
 class NativeObserver:
