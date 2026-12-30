@@ -1,4 +1,4 @@
-[![Things3 Everywhere v1.0.0, release](https://img.shields.io/badge/Things3_Everywhere_v1.0.0-done-brightgreen)](https://github.com/gongahkia/things3-everywhere/releases/latest)
+[![Things3 Everywhere v1.0.0, release](https://img.shields.io/badge/Things3_Everywhere_v1.0.0-release-green)](https://github.com/gongahkia/things3-everywhere/releases/latest)
 [![CI/CD status](https://img.shields.io/github/actions/workflow/status/gongahkia/things3-everywhere/offline.yml?branch=main&label=CI%2FCD&logo=githubactions&logoColor=white)](https://github.com/gongahkia/things3-everywhere/actions/workflows/offline.yml)
 
 # `Things3 Everywhere`
